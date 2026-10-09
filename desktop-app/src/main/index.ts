@@ -1,7 +1,8 @@
-import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { describeStartupError, resolveNuxtUrl } from './nuxt-server'
+import { isTrustedSender } from './trusted-sender'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(nuxtUrl: string): void {
@@ -40,6 +41,28 @@ function createWindow(nuxtUrl: string): void {
   mainWindow.loadURL(nuxtUrl)
 }
 
+// Only answer IPC calls coming from pages on the Nuxt origin.
+function registerIpcHandlers(trustedOrigin: string): void {
+  const guard = (event: IpcMainInvokeEvent): void => {
+    if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
+      throw new Error('Untrusted IPC sender')
+    }
+  }
+
+  ipcMain.handle('desktop:ping', (event) => {
+    guard(event)
+    return 'pong'
+  })
+  ipcMain.handle('desktop:get-versions', (event) => {
+    guard(event)
+    return {
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node
+    }
+  })
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
@@ -53,13 +76,6 @@ app.whenReady().then(async () => {
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
-
-  ipcMain.handle('desktop:ping', () => 'pong')
-  ipcMain.handle('desktop:get-versions', () => ({
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    node: process.versions.node
-  }))
 
   let nuxtUrl: string
   try {
@@ -79,6 +95,8 @@ app.whenReady().then(async () => {
     return
   }
   console.log('[nuxt] listening on', nuxtUrl)
+
+  registerIpcHandlers(new URL(nuxtUrl).origin)
 
   createWindow(nuxtUrl)
 
