@@ -43,6 +43,14 @@ Start the development server on `http://localhost:3000`:
 pnpm dev
 ```
 
+## Tests
+
+Run the unit tests (vitest, plain Node; covers the Electron preset server lifecycle in `presets/electron/server.ts`):
+
+```bash
+pnpm test
+```
+
 ## Production
 
 Build the application for production:
