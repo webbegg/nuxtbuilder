@@ -1,3 +1,9 @@
+// The desktop build (NUXT_DESKTOP=1, set by desktop-app `build:nuxt`) swaps the
+// default node-server entry for one that exposes `start()`/`close()`.
+// (`process` is read through globalThis because this app does not depend on @types/node.)
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+const desktop = env?.NUXT_DESKTOP === '1'
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: [
@@ -16,6 +22,8 @@ export default defineNuxtConfig({
   },
 
   compatibilityDate: '2026-06-30',
+
+  nitro: desktop ? { preset: './presets/electron' } : {},
 
   eslint: {
     config: {

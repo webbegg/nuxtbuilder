@@ -1,5 +1,3 @@
-import { get } from 'node:http'
-import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -12,18 +10,6 @@ export type Importer = (specifier: string) => Promise<unknown>
 // The specifier is computed at runtime, so the bundler must leave `import()` untouched.
 const defaultImporter: Importer = (specifier) => import(/* @vite-ignore */ specifier)
 
-export function findFreePort(host: string = NUXT_HOST): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.unref()
-    server.once('error', reject)
-    server.listen(0, host, () => {
-      const { port } = server.address() as { port: number }
-      server.close((err) => (err ? reject(err) : resolve(port)))
-    })
-  })
-}
-
 export interface ResolveEntryOptions {
   isPackaged: boolean
   resourcesPath: string
@@ -32,7 +18,7 @@ export interface ResolveEntryOptions {
   env: NodeJS.ProcessEnv
 }
 
-/** Path to the Nitro node-server entry (`.output/server/index.mjs`). */
+/** Path to the Nitro `electron` preset entry (`.output/server/index.mjs`). */
 export function resolveNuxtEntry({
   isPackaged,
   resourcesPath,
@@ -44,56 +30,50 @@ export function resolveNuxtEntry({
   return join(dirname(appPath), 'nuxt-app', '.output', 'server', 'index.mjs')
 }
 
-function probe(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const req = get(url, (res) => {
-      res.resume()
-      resolve(true)
-    })
-    req.setTimeout(1000, () => req.destroy())
-    req.on('error', () => resolve(false))
-  })
+/** Handle to the embedded Nuxt server, owned by the main process. */
+export interface NuxtServer {
+  url: string
+  /** Stops accepting connections and runs Nitro `close` hooks. Idempotent. */
+  close(): Promise<void>
 }
 
-/** Polls `url` until any HTTP response arrives or `timeoutMs` elapses. */
-export async function waitForServer(
-  url: string,
-  timeoutMs: number,
-  intervalMs = 100
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (await probe(url)) return
-    await new Promise((r) => setTimeout(r, intervalMs))
-  }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${url}`)
-}
+type StartFn = (options: { host: string; port: number }) => Promise<NuxtServer>
 
 export interface StartOptions {
   entry: string
-  env?: NodeJS.ProcessEnv
   importer?: Importer
   timeoutMs?: number
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 /**
- * Starts the Nitro server in-process. Nitro reads NITRO_HOST/NITRO_PORT when
- * its entry module is evaluated and listens immediately, so the environment
- * must be set before the dynamic import.
+ * Starts the Nitro server in-process through the `start()` exported by the
+ * `electron` preset entry (nuxt-app/presets/electron). Port 0 lets the OS pick
+ * a free port, so there is no find-then-bind race.
  */
 export async function startNuxtServer({
   entry,
-  env = process.env,
   importer = defaultImporter,
   timeoutMs = 15000
-}: StartOptions): Promise<string> {
-  const port = await findFreePort()
-  env.NITRO_HOST = NUXT_HOST
-  env.NITRO_PORT = String(port)
-  await importer(pathToFileURL(entry).href)
-  const url = `http://${NUXT_HOST}:${port}`
-  await waitForServer(url, timeoutMs)
-  return url
+}: StartOptions): Promise<NuxtServer> {
+  const mod = (await importer(pathToFileURL(entry).href)) as { start?: StartFn } | undefined
+  if (typeof mod?.start !== 'function') {
+    throw new Error(
+      `${entry} does not export a start() function. Build nuxt-app with NUXT_DESKTOP=1 (pnpm build:nuxt).`
+    )
+  }
+  return withTimeout(
+    mod.start({ host: NUXT_HOST, port: 0 }),
+    timeoutMs,
+    `Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`
+  )
 }
 
 export interface ResolveUrlOptions extends ResolveEntryOptions {
@@ -101,11 +81,62 @@ export interface ResolveUrlOptions extends ResolveEntryOptions {
   importer?: Importer
 }
 
-/** Dev: external `nuxt dev` URL. Otherwise: start the embedded Nitro server. */
-export async function resolveNuxtUrl(options: ResolveUrlOptions): Promise<string> {
+/** Dev: external `nuxt dev` URL (nothing to close). Otherwise: start the embedded Nitro server. */
+export async function resolveNuxtUrl(options: ResolveUrlOptions): Promise<NuxtServer> {
   const { isDev, env, importer } = options
-  if (isDev) return env.NUXT_DEV_URL ?? DEFAULT_DEV_URL
-  return startNuxtServer({ entry: resolveNuxtEntry(options), env, importer })
+  if (isDev) return { url: env.NUXT_DEV_URL ?? DEFAULT_DEV_URL, close: async () => {} }
+  return startNuxtServer({ entry: resolveNuxtEntry(options), importer })
+}
+
+interface ErrorLog {
+  error(...args: unknown[]): void
+}
+
+/** Runs `close`, but never waits longer than `ms` and never throws. */
+export async function closeWithTimeout(
+  close: () => Promise<void>,
+  ms: number,
+  log: ErrorLog = console
+): Promise<'closed' | 'timeout' | 'error'> {
+  try {
+    await withTimeout(close(), ms, `Timed out after ${ms}ms closing the Nuxt server`)
+    return 'closed'
+  } catch (error) {
+    log.error('[nuxt] failed to close cleanly', error)
+    const timedOut = error instanceof Error && /^Timed out/.test(error.message)
+    return timedOut ? 'timeout' : 'error'
+  }
+}
+
+export interface QuitHandlerOptions {
+  close: () => Promise<void>
+  quit: () => void
+  timeoutMs: number
+  log?: ErrorLog
+}
+
+/**
+ * Builds the `before-quit` listener: the first quit is deferred until the
+ * server is closed (bounded by `timeoutMs`), then `quit()` re-triggers the
+ * quit, which this time passes through.
+ */
+export function createQuitHandler({
+  close,
+  quit,
+  timeoutMs,
+  log = console
+}: QuitHandlerOptions): (event: { preventDefault(): void }) => void {
+  let state: 'idle' | 'closing' | 'closed' = 'idle'
+  return (event) => {
+    if (state === 'closed') return
+    event.preventDefault()
+    if (state === 'closing') return
+    state = 'closing'
+    void closeWithTimeout(close, timeoutMs, log).then(() => {
+      state = 'closed'
+      quit()
+    })
+  }
 }
 
 export interface StartupErrorMessage {

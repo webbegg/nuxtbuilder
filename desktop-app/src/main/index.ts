@@ -9,10 +9,17 @@ import {
 } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { describeStartupError, resolveNuxtUrl } from './nuxt-server'
+import {
+  createQuitHandler,
+  describeStartupError,
+  resolveNuxtUrl,
+  type NuxtServer
+} from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
 import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
+
+const SHUTDOWN_TIMEOUT_MS = 5000
 
 function createWindow(nuxtUrl: string): void {
   const nuxtOrigin = new URL(nuxtUrl).origin
@@ -95,9 +102,9 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  let nuxtUrl: string
+  let nuxt: NuxtServer
   try {
-    nuxtUrl = await resolveNuxtUrl({
+    nuxt = await resolveNuxtUrl({
       isDev: is.dev,
       isPackaged: app.isPackaged,
       resourcesPath: process.resourcesPath,
@@ -112,7 +119,14 @@ app.whenReady().then(async () => {
     app.exit(1)
     return
   }
+  const nuxtUrl = nuxt.url
   console.log('[nuxt] listening on', nuxtUrl)
+
+  // Electron owns the server: close it (Nitro `close` hooks) before quitting.
+  app.on(
+    'before-quit',
+    createQuitHandler({ close: nuxt.close, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
+  )
 
   registerIpcHandlers(new URL(nuxtUrl).origin)
 
@@ -136,6 +150,11 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
+
+// Route termination signals through app.quit() so they hit the same before-quit path.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => app.quit())
+}
 
 // In this file you can include the rest of your app's specific main process
 // code. You can also put them in separate files and require them here.

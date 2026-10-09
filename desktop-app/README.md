@@ -29,10 +29,20 @@ The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`).
 
 ### Build
 
-`build:*` scripts first run `build:nuxt` (`pnpm --dir ../nuxt-app build`). The resulting
-`nuxt-app/.output` is packaged as `resources/nuxt` (`extraResources`). At startup the main
-process picks a free port, sets `NITRO_HOST=127.0.0.1` / `NITRO_PORT`, and dynamically imports
-`resources/nuxt/server/index.mjs`; the window loads that local URL.
+`build:*` scripts first run `build:nuxt` (`scripts/build-nuxt.mjs`), which builds `../nuxt-app`
+with `NUXT_DESKTOP=1` so Nitro uses the `electron` preset (`nuxt-app/presets/electron`). The
+resulting `nuxt-app/.output` is packaged as `resources/nuxt` (`extraResources`). That preset's
+`server/index.mjs` does not listen on import; it exports `start({ host, port })`. At startup the
+main process dynamically imports it and calls `start()` on `127.0.0.1` with an OS-assigned port;
+the window loads the returned URL. A plain `pnpm build` in `nuxt-app` lacks `start()` and is
+rejected with a clear startup error.
+
+### Shutdown
+
+The main process keeps the server handle. On `before-quit` it defers the quit, calls `close()`
+(stops accepting connections, closes open ones, runs Nitro `close` hooks) bounded by a 5s
+timeout, then quits. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
+installs no process-wide handlers (no signal traps, no `uncaughtException` swallowing).
 
 When not packaged and not in dev (e.g. `pnpm start`), the entry is read from
 `../nuxt-app/.output`, or from `$NUXT_OUTPUT_DIR` if set.

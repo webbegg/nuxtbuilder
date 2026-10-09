@@ -57,6 +57,13 @@ Locally preview production build:
 pnpm preview
 ```
 
+### Desktop build
+
+With `NUXT_DESKTOP=1` (set by `desktop-app`'s `build:nuxt`), Nitro uses the `electron` preset in
+`presets/electron`: same output as `node-server`, but `.output/server/index.mjs` exports
+`start({ host, port })` -> `{ url, close() }` instead of listening on import, and installs no
+signal or `uncaughtException` handlers. The Electron main process owns the server lifecycle.
+
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 
 ## Renovate integration
