@@ -1,7 +1,7 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { resolveNuxtUrl } from './nuxt-server'
+import { describeStartupError, resolveNuxtUrl } from './nuxt-server'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(nuxtUrl: string): void {
@@ -61,13 +61,23 @@ app.whenReady().then(async () => {
     node: process.versions.node
   }))
 
-  const nuxtUrl = await resolveNuxtUrl({
-    isDev: is.dev,
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    appPath: app.getAppPath(),
-    env: process.env
-  })
+  let nuxtUrl: string
+  try {
+    nuxtUrl = await resolveNuxtUrl({
+      isDev: is.dev,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      env: process.env
+    })
+  } catch (error) {
+    // Without the server there is nothing to show: report it and exit.
+    console.error('[nuxt] failed to start', error)
+    const { title, content } = describeStartupError(error)
+    dialog.showErrorBox(title, content)
+    app.exit(1)
+    return
+  }
   console.log('[nuxt] listening on', nuxtUrl)
 
   createWindow(nuxtUrl)

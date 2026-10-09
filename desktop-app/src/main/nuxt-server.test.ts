@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  describeStartupError,
   findFreePort,
   resolveNuxtEntry,
   resolveNuxtUrl,
@@ -143,5 +144,18 @@ describe('resolveNuxtUrl', () => {
     const url = await resolveNuxtUrl({ ...base, isDev: false, env, importer })
     expect(url).toBe(`http://127.0.0.1:${env.NITRO_PORT}`)
     expect(importer).toHaveBeenCalledOnce()
+  })
+})
+
+describe('describeStartupError', () => {
+  it('explains the failure and includes the error message', () => {
+    const { title, content } = describeStartupError(new Error('Cannot find module /x/index.mjs'))
+    expect(title).toBe('Unable to start the application')
+    expect(content).toContain('Cannot find module /x/index.mjs')
+    expect(content).toContain('The embedded Nuxt server failed to start.')
+  })
+
+  it('stringifies non-Error values', () => {
+    expect(describeStartupError('boom').content).toContain('boom')
   })
 })

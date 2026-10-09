@@ -107,3 +107,17 @@ export async function resolveNuxtUrl(options: ResolveUrlOptions): Promise<string
   if (isDev) return env.NUXT_DEV_URL ?? DEFAULT_DEV_URL
   return startNuxtServer({ entry: resolveNuxtEntry(options), env, importer })
 }
+
+export interface StartupErrorMessage {
+  title: string
+  content: string
+}
+
+/** Builds the text shown in the error dialog when the Nuxt server cannot start. */
+export function describeStartupError(error: unknown): StartupErrorMessage {
+  const detail = error instanceof Error ? error.message : String(error)
+  return {
+    title: 'Unable to start the application',
+    content: `The embedded Nuxt server failed to start.\n\n${detail}`
+  }
+}
