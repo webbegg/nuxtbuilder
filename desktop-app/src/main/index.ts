@@ -1,8 +1,17 @@
-import { app, shell, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  type IpcMainInvokeEvent
+} from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { describeStartupError, resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
+import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(nuxtUrl: string): void {
@@ -63,6 +72,15 @@ function registerIpcHandlers(trustedOrigin: string): void {
   })
 }
 
+function applyContentSecurityPolicy(appOrigin: string): void {
+  session.defaultSession.webRequest.onHeadersReceived(
+    { urls: [`${appOrigin}/*`] },
+    (details, callback) => {
+      callback({ responseHeaders: withCsp(details.responseHeaders, details.url, appOrigin) })
+    }
+  )
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
@@ -97,6 +115,9 @@ app.whenReady().then(async () => {
   console.log('[nuxt] listening on', nuxtUrl)
 
   registerIpcHandlers(new URL(nuxtUrl).origin)
+
+  // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
+  if (!is.dev) applyContentSecurityPolicy(new URL(nuxtUrl).origin)
 
   createWindow(nuxtUrl)
 
