@@ -1,0 +1,80 @@
+# NuxtBuilder
+
+A plugin-based framework for Nuxt desktop apps. An app is composed at build time from a core
+framework and feature plugins; **everything is a plugin**. A plugin is a Nuxt module, added through
+`@nuxtbuilder/kit`, that can contribute pages, components, composables, Nitro API routes and
+Electron main-process IPC handlers as one unit.
+
+This repository is a pnpm workspace. The packages are consumed from source (`workspace:*`); nothing
+is published yet.
+
+- **`@nuxtbuilder/kit`**: the plugin authoring API (`defineDesktopPlugin`, `defineDesktopMain`).
+- **`@nuxtbuilder/core`**: a Nuxt layer with the app shell, appearance settings, window chrome,
+  `useDesktop()` and the Electron Nitro preset. It sets `ssr: false` (SPA), and its framework module
+  collects plugin contributions and generates the manifest the Electron build imports.
+- **`@nuxtbuilder/electron`**: the Electron main process (embedded Nitro server on `127.0.0.1`),
+  the sandboxed preload, the `defineDesktopConfig` electron-vite config factory and the
+  `nuxtbuilder-build-nuxt` bin.
+
+## Layout
+
+```
+apps/quickstart/   reference app: extends core, uses the hello plugin, owns the Electron config
+packages/kit/      plugin authoring API
+packages/core/     Nuxt layer + plugin contribution collector
+packages/electron/ main process, preload, electron-vite factory
+plugins/hello/     example plugin: page, component, composable, API route, IPC handler
+docs/              guides
+```
+
+## Architecture
+
+Build time:
+
+1. A plugin module (built with `defineDesktopPlugin`) registers its pages, components and server
+   routes with Nuxt and, if it has a main-process half, pushes `{ id, entry, channels }` through the
+   `desktop:main-contributions` hook.
+2. The `@nuxtbuilder/core` module collects and validates the contributions (unique ids and channels)
+   and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
+3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
+   main process and the preload.
+
+Runtime, inside Electron:
+
+- The main process starts the embedded Nitro server on `127.0.0.1` and loads each plugin's main
+  module. A plugin that fails to load or register stops the app with an error dialog naming it.
+- Renderer to main: `window.desktop.invoke(channel, ...)` goes through the preload, which only
+  allows the channels declared by plugins, to the plugin's `ipcMain` handler behind the
+  trusted-sender check.
+- Renderer to server: plain HTTP to the plugin's Nitro route under `/api/_<id>/`.
+
+The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
+
+## Commands
+
+Requires Node.js 22.18 or newer and the pnpm version pinned in `packageManager`. Run from the
+repository root:
+
+| Command | What it does |
+| --- | --- |
+| `pnpm install` | Installs the workspace and runs `nuxt prepare` for each Nuxt package |
+| `pnpm dev` | Starts `nuxt dev` and `electron-vite dev` together for the quickstart (Ctrl-C stops both) |
+| `pnpm dev:nuxt` / `pnpm dev:electron` | Starts one of the two on its own |
+| `pnpm build:unpack` | Builds the quickstart and produces an unpacked desktop app in `apps/quickstart/dist/` |
+| `pnpm test` | Runs every package's tests (`pnpm -r test`) |
+| `pnpm typecheck` | Type-checks every package |
+| `pnpm lint` | Lints every package |
+
+## Documentation
+
+- [Writing a plugin](docs/writing-a-plugin.md)
+- [apps/quickstart](apps/quickstart/README.md): the reference app, desktop builds
+- [packages/kit](packages/kit/README.md): authoring API
+- [packages/electron](packages/electron/README.md): main process, preload, config factory, releases
+- [plugins/hello](plugins/hello/README.md): the example plugin
+
+## Continuous integration
+
+`apps/quickstart/.github/workflows/ci.yml` is inherited from the original single-app repository.
+GitHub only reads workflows from the repository root `.github/workflows`, so it never runs. A root
+workflow for the workspace is not set up yet.

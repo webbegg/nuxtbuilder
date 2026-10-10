@@ -1,0 +1,186 @@
+# Writing a plugin
+
+A NuxtBuilder plugin is a Nuxt module created with `defineDesktopPlugin` from
+`@nuxtbuilder/kit`. It can contribute pages, components, composables, Nitro API routes and Electron
+main-process IPC handlers. The reference implementation is [`plugins/hello`](../plugins/hello); the
+snippets below are taken from it. API details live in the [kit README](../packages/kit/README.md).
+
+## Package layout
+
+```
+plugins/hello/
+  package.json                      "exports": { ".": "./src/module.ts" }
+  src/
+    module.ts                       defineDesktopPlugin(...): the Nuxt module
+    main.ts                         Electron main-process half (optional)
+    runtime/
+      pages/hello.vue               page, added with extendPages
+      components/Greeting.vue       component, <HelloGreeting>
+      composables/useHello.ts       auto-imported composable
+      server/greeting.get.ts        Nitro handler
+    module.test.ts, main.test.ts    vitest, plain node
+```
+
+`package.json` needs `@nuxtbuilder/kit` as a dependency and `nuxt` (`^4.1.0`) as a peer dependency.
+The package is consumed from source, so its `exports` point at the `.ts` files.
+
+## The module
+
+```ts
+// src/module.ts
+import { addImportsDir, extendPages } from 'nuxt/kit'
+import { defineDesktopPlugin } from '@nuxtbuilder/kit'
+
+export default defineDesktopPlugin({
+  meta: { id: 'hello', url: import.meta.url },
+  main: { entry: './main.ts', channels: ['plugin:hello:greet'] },
+  setup(_options, _nuxt, ctx) {
+    ctx.addComponentsDir('./runtime/components')
+    ctx.addServerRoute(`${ctx.apiPrefix}greeting`, './runtime/server/greeting.get.ts', { method: 'get' })
+    extendPages((pages) => {
+      pages.push({ name: 'hello', path: '/hello', file: ctx.resolve('./runtime/pages/hello.vue') })
+    })
+    addImportsDir(ctx.resolve('./runtime/composables'))
+  }
+})
+```
+
+`meta`:
+
+- `id` (required): lowercase kebab-case, such as `my-notes`. It drives every namespace, and an
+  invalid id throws when the plugin is defined.
+- `url`: pass `import.meta.url`. It is required for `ctx.resolve` and for a relative `main.entry`.
+- `configKey`: the `nuxt.config` key for the plugin options. Defaults to the camelCase id.
+- `name` and `version` are optional; the module name defaults to `@nuxtbuilder/plugin-<id>`.
+
+`defaults` and `moduleDependencies` work as in `defineNuxtModule`.
+
+### The `ctx` argument
+
+| Member | Behavior |
+| --- | --- |
+| `ctx.id`, `ctx.apiPrefix`, `ctx.componentPrefix`, `ctx.configKey` | Derived from the id: `hello`, `/api/_hello/`, `Hello`, `hello` |
+| `ctx.resolve(...paths)` | Resolves paths against the plugin's own location; needs `meta.url` |
+| `ctx.addServerRoute(route, handler, { method? })` | `addServerHandler` restricted to the namespace: `route` must start with `/api/_<id>/` and contain no `..`, otherwise it throws. `handler` is absolute or relative to `meta.url` |
+| `ctx.addComponentsDir(dir)` | `addComponentsDir` with the PascalCase id as prefix, so `Greeting.vue` becomes `<HelloGreeting>` |
+| `ctx.channel(name)` | Builds `plugin:<id>:<name>`; `name` must match `/^[a-z][a-zA-Z0-9-]*$/` |
+
+Everything else stays plain `nuxt/kit`: the kit has no wrapper for pages or composables, so use
+`extendPages` and `addImportsDir` directly, as above. The kit does not block other `nuxt/kit` calls.
+
+## Main-process half
+
+Declare it with the `main` option. `entry` is absolute or relative to `meta.url`, and `channels`
+lists every IPC channel the module may handle, each written `plugin:<id>:<name>` with no duplicates.
+Both are validated when the plugin is defined.
+
+```ts
+// src/main.ts
+import { defineDesktopMain } from '@nuxtbuilder/kit/main'
+
+export default defineDesktopMain(({ handle }) => {
+  handle('plugin:hello:greet', (_event, name) => {
+    const who = typeof name === 'string' && name.trim() !== '' ? name.trim() : 'world'
+    return `Hello, ${who}! This greeting came from the Electron main process.`
+  })
+})
+```
+
+- The default export is the register function; `defineDesktopMain` only types it. It may be async.
+- Import from `@nuxtbuilder/kit/main`, not `@nuxtbuilder/kit`: the `/main` entry is Nuxt-free and
+  safe to bundle into the main process. Keep `nuxt` imports out of this file.
+- `handle(channel, handler)` accepts only declared channels and runs the trusted-sender check before
+  every call. Arguments come from the renderer, so validate them.
+- A plugin's main module and the npm packages it imports are bundled into the app's main process.
+
+### What the build generates
+
+At `nuxt prepare`, `nuxt dev` and `nuxt build`, the collector in `@nuxtbuilder/core` writes three
+files into the app's `.nuxt/desktop/`:
+
+- `main-contributions.mjs`: one entry per plugin with a lazy loader.
+
+  ```js
+  export default [
+    { id: "hello", channels: ["plugin:hello:greet"], load: () => import("/abs/path/to/plugins/hello/src/main.ts") }
+  ]
+  ```
+
+- `channels.mjs`: the frozen list of all declared channels (data only; the preload inlines it as its
+  allowlist).
+- `channels.d.ts`: the `DesktopChannel` union of those channels (`never` when there are none).
+
+Plugin ids and channels must be unique across the app's plugins; the build fails otherwise.
+
+### What the main process does with it
+
+For each plugin, in manifest order, the main process calls `load()` and then `register({ handle })`
+and waits for it:
+
+- Handlers are buffered and handed to `ipcMain` only after `register` has settled, so a plugin that
+  fails registers nothing. Calling `handle` after that point throws.
+- Loading plus registering must finish within 10000 ms (default).
+- Any failure aborts startup, with an error that names the plugin: the module throws while loading,
+  `register` throws or rejects, the default export is not a function, the plugin handles an
+  undeclared channel, or the timeout elapses. The app shows an error dialog, closes the Nitro server
+  and exits with code 1. Later plugins are not registered.
+
+## Calling the plugin from the renderer
+
+The app is a SPA, so page code runs in the renderer. Reach the back end two ways:
+
+- HTTP: `$fetch('/api/_hello/greeting')`, served by Nitro in `nuxt dev` and inside the packaged app.
+  Keep Nitro handlers free of Electron APIs: Nitro only runs inside the main process in production.
+- IPC: `useDesktop()` (from `@nuxtbuilder/core`) returns `window.desktop`, or `undefined` outside
+  Electron (a plain browser tab, SSR). Then `desktop.invoke(channel, ...args)` returns a promise.
+  `channel` is typed as the app's generated `DesktopChannel`, so a typo fails type-checking, and the
+  preload rejects any channel outside the allowlist at runtime.
+
+```ts
+const desktop = useDesktop()
+const text = desktop ? String(await desktop.invoke('plugin:hello:greet', 'Ada')) : undefined
+```
+
+Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
+
+## Adding a plugin to an app
+
+1. Add the dependency to the app's `package.json`, for example
+   `"@nuxtbuilder/plugin-hello": "workspace:*"` in `devDependencies` (see `apps/quickstart`; keeping
+   it a dev dependency keeps it out of the asar, since main is bundled).
+2. List it in `modules` in the app's `nuxt.config.ts`:
+
+   ```ts
+   export default defineNuxtConfig({
+     extends: ['@nuxtbuilder/core'],
+     modules: ['@nuxtbuilder/plugin-hello']
+   })
+   ```
+
+3. Run `pnpm install`, then `pnpm dev`. The app's `electron.vite.config.ts` needs no change.
+
+## Testing
+
+`plugins/hello` runs plain node tests (`environment: 'node'`), with no Nuxt or Electron:
+
+- Module test: `vi.mock('nuxt/kit', ...)` replaces `addServerHandler`, `addComponentsDir`,
+  `addImportsDir` and `extendPages` with spies. Install the module against a fake Nuxt
+  (`await hello({}, { options: {}, hook } as unknown as Nuxt)`) and assert what it registered:
+  routes, component prefix, page, and that every referenced file exists on disk. Invoke the
+  captured `desktop:main-contributions` hook with an array to check the contribution (`id`,
+  absolute `entry`, `channels`).
+- Main test: call the default export with a fake `handle` (`vi.fn()`), collect the registered
+  channel/handler pairs, and call the handlers directly, including with untrusted arguments.
+  Check that the channels it handles match the ones the module declares.
+
+Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
+plugin (`pnpm typecheck` in `apps/quickstart`).
+
+## Known limitations
+
+- **Tailwind does not scan plugin folders yet.** A utility class used only inside a plugin is
+  missing from the built CSS. Workaround: reuse classes the app (or its layers) already emits, as
+  `plugins/hello` does. A framework fix is an open follow-up.
+- **Do not call `handle` twice for the same channel.** `handle` buffers without checking, and the
+  second registration fails when the handlers are handed to `ipcMain`. Startup then fails with an
+  error naming the plugin, after the first handler was already registered; the app exits anyway.

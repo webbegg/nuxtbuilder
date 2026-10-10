@@ -3,9 +3,9 @@ packages:
   - packages/*
   - plugins/*
 
-# Dependency lifecycle scripts are opt-in. Merged from the former
-# per-package settings (apps/quickstart workspace file and the
-# packages/electron `pnpm.onlyBuiltDependencies`).
+# Dependency lifecycle scripts are opt-in: only packages listed here with
+# `true` may run their install scripts. Packages listed with `false` are
+# explicitly reviewed and skipped.
 allowBuilds:
   '@parcel/watcher': false
   '@tailwindcss/oxide': false

@@ -1,4 +1,4 @@
-// Stand-in for a plugin's main-process module (the real one arrives with plugins/hello).
+// Stand-in for a plugin's main-process module, built through a generated-style manifest.
 // The tests build it through the generated manifest to prove it is bundled.
 import { defineDesktopMain } from '@nuxtbuilder/kit/main'
 

@@ -23,15 +23,18 @@ describe('renderMainContributions', () => {
     expect(source).not.toContain('import ')
   })
 
-  it('imports each entry default export and registers it with its id and channels', () => {
+  it('emits a lazy loader per entry with its id and channels, and no static import', () => {
     const source = renderMainContributions([notes, clock])
-    expect(source).toContain('import register0 from "/plugins/notes/main.ts"')
-    // Drive-letter paths are emitted with forward slashes, which Vite resolves on Windows.
-    expect(source).toContain('import register1 from "C:/plugins/clock/main.ts"')
     expect(source).toContain(
-      '{ id: "notes", channels: ["plugin:notes:save","plugin:notes:list"], register: register0 }'
+      '{ id: "notes", channels: ["plugin:notes:save","plugin:notes:list"], load: () => import("/plugins/notes/main.ts") }'
     )
-    expect(source).toContain('{ id: "clock", channels: ["plugin:clock:now"], register: register1 }')
+    // Drive-letter paths are emitted with forward slashes, which Vite resolves on Windows.
+    expect(source).toContain(
+      '{ id: "clock", channels: ["plugin:clock:now"], load: () => import("C:/plugins/clock/main.ts") }'
+    )
+    // A static import would evaluate plugin code while the main bundle loads, outside the
+    // per-plugin error handling.
+    expect(source).not.toMatch(/^import /m)
   })
 
   it('normalizes Windows drive and UNC paths to forward slashes', () => {
@@ -39,8 +42,8 @@ describe('renderMainContributions', () => {
       { id: 'a', entry: 'D:\\apps\\a\\main.ts', channels: [] },
       { id: 'b', entry: '\\\\server\\share\\b\\main.ts', channels: [] }
     ])
-    expect(source).toContain('import register0 from "D:/apps/a/main.ts"')
-    expect(source).toContain('import register1 from "//server/share/b/main.ts"')
+    expect(source).toContain('load: () => import("D:/apps/a/main.ts")')
+    expect(source).toContain('load: () => import("//server/share/b/main.ts")')
     expect(source).not.toContain('\\\\')
   })
 
@@ -48,22 +51,42 @@ describe('renderMainContributions', () => {
     const source = renderMainContributions([
       { id: 'a', entry: '/plugins/we\\ird/main.ts', channels: [] }
     ])
-    expect(source).toContain('import register0 from "/plugins/we\\\\ird/main.ts"')
+    expect(source).toContain('import("/plugins/we\\\\ird/main.ts")')
   })
 
   it('marks the file as generated', () => {
     expect(renderMainContributions([])).toMatch(/^\/\/ GENERATED/)
   })
 
-  it('produces a module that evaluates to the contribution list', async () => {
+  async function manifestFor(files: Record<string, string>, entry: string) {
     const dir = await mkdtemp(join(tmpdir(), 'render-'))
-    await writeFile(join(dir, 'main.mjs'), 'export default function register() {}\n')
-    const contribution = { id: 'a', entry: join(dir, 'main.mjs'), channels: ['plugin:a:x'] }
+    for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content)
+    const contribution = { id: 'a', entry: join(dir, entry), channels: ['plugin:a:x'] }
     await writeFile(join(dir, 'manifest.mjs'), renderMainContributions([contribution]))
-    const manifest = (await import(join(dir, 'manifest.mjs'))).default
+    return (await import(join(dir, 'manifest.mjs'))).default
+  }
+
+  it('produces a module that evaluates to the contribution list without loading any plugin', async () => {
+    const manifest = await manifestFor(
+      { 'main.mjs': 'throw new Error("evaluated too early")\n' },
+      'main.mjs'
+    )
     expect(manifest).toHaveLength(1)
     expect(manifest[0]).toMatchObject({ id: 'a', channels: ['plugin:a:x'] })
-    expect(typeof manifest[0].register).toBe('function')
+    expect(typeof manifest[0].load).toBe('function')
+  })
+
+  it('loads the plugin module on demand', async () => {
+    const manifest = await manifestFor(
+      { 'main.mjs': 'export default function register() {}\n' },
+      'main.mjs'
+    )
+    expect(typeof (await manifest[0].load()).default).toBe('function')
+  })
+
+  it('surfaces a top-level throw of the plugin module through load()', async () => {
+    const manifest = await manifestFor({ 'main.mjs': 'throw new Error("boom at import")\n' }, 'main.mjs')
+    await expect(manifest[0].load()).rejects.toThrow('boom at import')
   })
 })
 

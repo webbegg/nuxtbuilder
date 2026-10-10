@@ -17,17 +17,22 @@ const toSpecifier = (entry: string) =>
   /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(entry) ? entry.replaceAll('\\', '/') : entry
 
 /**
- * `main-contributions.mjs`: imports every plugin's main-process module (its
- * default export is a `DesktopMainRegister`). Consumed by the Electron main build.
+ * `main-contributions.mjs`: one entry per plugin with a lazy `load()` for its
+ * main-process module (whose default export is a `DesktopMainRegister`). Consumed by
+ * the Electron main build.
+ *
+ * The loader is a dynamic `import()` on purpose: a static import would evaluate every
+ * plugin module while the main bundle loads, so a plugin that throws at the top level
+ * would crash the app outside the per-plugin error handling. The bundler still includes
+ * each module, as a chunk next to the main bundle.
  */
 export function renderMainContributions(list: readonly DesktopMainContribution[]): string {
-  const imports = list.map((item, index) => `import register${index} from ${quote(toSpecifier(item.entry))}`)
   const items = list.map(
-    (item, index) =>
-      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, register: register${index} }`
+    item =>
+      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, load: () => import(${quote(toSpecifier(item.entry))}) }`
   )
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
-  return [HEADER, ...imports, '', body, ''].join('\n')
+  return [HEADER, body, ''].join('\n')
 }
 
 const allChannels = (list: readonly DesktopMainContribution[]) => list.flatMap(item => item.channels)

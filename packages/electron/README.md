@@ -77,10 +77,17 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - `@nuxtbuilder/*` packages in the project's `dependencies` (and anything in the `bundle` option)
   are bundled into `out/main` instead of left as a runtime `require`: they are TypeScript source.
   Plugin entries and the npm packages they import are bundled too.
-- At startup the main process calls each plugin's `register({ handle })` before the window loads.
-  `handle(channel, handler)` accepts only channels that plugin declared and runs the
-  trusted-sender guard before every call (same check as the appearance channels).
-  If a `register` throws, the app fails fast: it shows a startup error naming the plugin and exits.
+- The generated manifest lists each plugin as `{ id, channels, load }`, where `load` is a lazy
+  `import()` of its main module. The bundler keeps each module as a chunk next to `index.cjs`, so
+  plugin code is not evaluated while the main bundle loads.
+- At startup the main process loads each plugin's module and calls its `register({ handle })`
+  before the window loads. `handle(channel, handler)` accepts only channels that plugin declared and
+  runs the trusted-sender guard before every call (same check as the appearance channels).
+  Handlers reach `ipcMain` only after the plugin's `register` has finished, so a plugin that fails
+  registers nothing.
+- If a plugin's module throws while loading, its `register` throws or rejects, or loading plus
+  `register` takes longer than 10 s, the app fails fast: it shows a startup error naming the plugin,
+  closes the server and exits with code 1.
 - The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
   preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
   The renderer types `channel` as the app's generated `DesktopChannel`.
@@ -92,8 +99,12 @@ The main process keeps the server handle. On `before-quit` it defers the quit, c
 timeout, then quits. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
 installs no process-wide handlers (no signal traps, no `uncaughtException` swallowing).
 
-When not packaged and not in dev (e.g. `pnpm start` in the app package), the entry is read from
-`<app>/.output` (Electron's app path is the app package), or from `$NUXT_OUTPUT_DIR` if set.
+The embedded server entry (`resolveNuxtEntry`) is `$NUXT_OUTPUT_DIR/server/index.mjs` when
+`NUXT_OUTPUT_DIR` is set, else `resources/nuxt/server/index.mjs` when packaged, else
+`<app>/.output/server/index.mjs` (Electron's app path is the app package). The main process treats
+any unpackaged run as development (`is.dev` is `!app.isPackaged`), including `pnpm start`
+(`electron-vite preview`) in the app package: it then loads `NUXT_DEV_URL` and never starts the
+embedded server, so the last fallback is not reached by the standard entry points.
 
 The Nuxt client can use the sandbox-safe `window.desktop` API through `useDesktop()`.
 

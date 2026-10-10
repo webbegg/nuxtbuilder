@@ -5,7 +5,10 @@ export default defineNuxtConfig({
   extends: ['@nuxtbuilder/core'],
 
   modules: [
-    '@nuxt/eslint'
+    '@nuxt/eslint',
+    // A plugin is added with a dependency (see package.json) and this entry; its pages,
+    // components, API routes and Electron handlers come with it.
+    '@nuxtbuilder/plugin-hello'
   ],
 
   devtools: {
