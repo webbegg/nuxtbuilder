@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /** Nitro must only ever be reachable from this machine. */
@@ -13,7 +13,7 @@ const defaultImporter: Importer = (specifier) => import(/* @vite-ignore */ speci
 export interface ResolveEntryOptions {
   isPackaged: boolean
   resourcesPath: string
-  /** Electron `app.getAppPath()`; used for the unpackaged fallback. */
+  /** Electron `app.getAppPath()`: the app package, used for the unpackaged fallback. */
   appPath: string
   env: NodeJS.ProcessEnv
 }
@@ -27,7 +27,7 @@ export function resolveNuxtEntry({
 }: ResolveEntryOptions): string {
   if (env.NUXT_OUTPUT_DIR) return join(env.NUXT_OUTPUT_DIR, 'server', 'index.mjs')
   if (isPackaged) return join(resourcesPath, 'nuxt', 'server', 'index.mjs')
-  return join(dirname(appPath), '..', 'apps', 'quickstart', '.output', 'server', 'index.mjs')
+  return join(appPath, '.output', 'server', 'index.mjs')
 }
 
 /** Handle to the embedded Nuxt server, owned by the main process. */
@@ -71,8 +71,8 @@ export async function startNuxtServer({
   const mod = (await importer(pathToFileURL(entry).href)) as { start?: StartFn } | undefined
   if (typeof mod?.start !== 'function') {
     throw new Error(
-      `${entry} does not export a start() function. Build the Nuxt app with the electron preset ` +
-        'from the repo root: pnpm --filter @nuxtbuilder/electron build:nuxt'
+      `${entry} does not export a start() function. Build the Nuxt app with the electron preset: ` +
+        'run `pnpm build:nuxt` in the app package (the one that owns electron.vite.config.ts)'
     )
   }
   const starting = mod.start({ host: NUXT_HOST, port: 0 })
@@ -121,7 +121,8 @@ export async function waitForDevServer(
   }
   throw new Error(
     `The Nuxt dev server is not reachable at ${url} after ${timeoutMs / 1000}s. ` +
-      'Start it with `pnpm dev:nuxt` at the repo root, or point NUXT_DEV_URL at the running server.'
+      'Start it with `pnpm dev:nuxt` in the app package (`pnpm dev` starts Nuxt and Electron together), ' +
+      'or point NUXT_DEV_URL at the running server.'
   )
 }
 

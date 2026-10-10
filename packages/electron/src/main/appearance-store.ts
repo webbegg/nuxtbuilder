@@ -2,7 +2,7 @@ import { dirname } from 'node:path'
 
 export const COLOR_MODES = ['light', 'dark', 'system'] as const
 
-// Mirrored in apps/quickstart/app/utils/appearance.ts; both test files pin the same lists.
+// Mirrored in packages/core/app/utils/appearance.ts; both test files pin the same lists.
 export const PRIMARY_COLORS = [
   'red',
   'orange',

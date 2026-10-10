@@ -37,11 +37,19 @@ pnpm install
 
 ## Development Server
 
-Start the development server on `http://localhost:3000`:
+This package is the reference NuxtBuilder desktop app: it owns the Electron config
+(`electron.vite.config.ts`, `electron-builder.yml`, `build/` icons) next to the Nuxt app. Run the
+scripts from here, or from the workspace root (`pnpm dev`, `pnpm build:unpack`).
+
+Start Nuxt (`http://localhost:3000`) and Electron together:
 
 ```bash
 pnpm dev
 ```
+
+`pnpm dev` runs `dev:nuxt` (`nuxt dev`) and `dev:electron` (`electron-vite dev`) in parallel; the
+Electron main process waits for the dev server. Each can also be started on its own. Closing the
+Electron window does not stop `nuxt dev`; stop everything with Ctrl-C.
 
 ## Framework layer
 
@@ -58,6 +66,9 @@ Build the application for production:
 pnpm build
 ```
 
+This is a plain Nuxt build, without the `start()` entry the Electron main process needs. To build
+the desktop app, use the `build:*` scripts below.
+
 Locally preview production build:
 
 ```bash
@@ -66,10 +77,24 @@ pnpm preview
 
 ### Desktop build
 
-With `NUXT_DESKTOP=1` (set by `packages/electron`'s `build:nuxt`), Nitro uses the `electron` preset in
-`packages/core/presets/electron`: same output as `node-server`, but `.output/server/index.mjs` exports
-`start({ host, port })` -> `{ url, close() }` instead of listening on import, and installs no
-signal or `uncaughtException` handlers. The Electron main process owns the server lifecycle.
+`pnpm build:nuxt` (the `nuxtbuilder-build-nuxt` bin of `@nuxtbuilder/electron`) runs `nuxt build` here
+with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset in `packages/core/presets/electron`: same
+output as `node-server`, but `.output/server/index.mjs` exports `start({ host, port })` ->
+`{ url, close() }` instead of listening on import, and installs no signal or `uncaughtException`
+handlers. The Electron main process owns the server lifecycle.
+
+| Script                                                | What it does                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| `pnpm build:unpack`                                   | Nuxt build, electron-vite build, then an unpacked app in `dist/`         |
+| `pnpm build:linux` / `build:win` / `build:mac`        | The same, packaged for that OS (build on that OS)                        |
+| `pnpm start`                                          | Runs the electron-vite build against `.output` (after `build:nuxt`)      |
+
+`electron-builder.yml` packs only `out/` (the electron-vite output) into the asar and ships `.output`
+as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
+`@nuxtbuilder/*`, `nuxt`) in `devDependencies`: electron-builder copies `dependencies` into the asar.
+Main and preload are emitted as `out/main/index.cjs` and `out/preload/index.cjs` (CommonJS, as the
+sandboxed preload requires), so the app package can stay `"type": "module"`. See
+`packages/electron/README.md` for the release steps.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 

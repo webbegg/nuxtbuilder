@@ -1,26 +1,14 @@
 {
   "name": "@nuxtbuilder/electron",
   "private": true,
-  "productName": "nxdesktop-app",
   "version": "1.0.0",
-  "description": "Electron desktop shell for the Nuxt app",
-  "main": "./out/main/index.js",
+  "description": "Electron main process, sandboxed preload and electron-vite config factory for NuxtBuilder apps",
   "author": "example.com",
-  "homepage": "https://electron-vite.org",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false",
-    "start": "electron-vite preview",
-    "dev": "electron-vite dev",
-    "build": "npm run typecheck && electron-vite build",
-    "postinstall": "electron-builder install-app-deps",
-    "build:unpack": "npm run build:nuxt && npm run build && electron-builder --dir",
-    "build:win": "npm run build:nuxt && npm run build && electron-builder --win",
-    "build:mac": "npm run build:nuxt && npm run build && electron-builder --mac",
-    "build:linux": "npm run build:nuxt && npm run build && electron-builder --linux",
-    "test": "vitest run",
-    "build:nuxt": "node scripts/build-nuxt.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0"
@@ -32,7 +20,6 @@
     "@nuxtbuilder/kit": "workspace:*",
     "@types/node": "^22.19.1",
     "electron": "^39.2.6",
-    "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
     "eslint": "^9.39.1",
     "prettier": "^3.7.4",
@@ -42,5 +29,8 @@
   },
   "exports": {
     "./vite": "./src/vite/index.mts"
+  },
+  "bin": {
+    "nuxtbuilder-build-nuxt": "./bin/nuxtbuilder-build-nuxt.mjs"
   }
 }

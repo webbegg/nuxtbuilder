@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   mergeConfig,
   type MainViteConfig,
@@ -8,6 +9,12 @@ import {
 } from 'electron-vite'
 
 const FRAMEWORK_SCOPE = '@nuxtbuilder/'
+
+/** This package's main-process entry: apps build it instead of owning their own. */
+export const mainEntry = fileURLToPath(new URL('../main/index.ts', import.meta.url))
+
+/** This package's sandboxed preload entry. */
+export const preloadEntry = fileURLToPath(new URL('../preload/index.ts', import.meta.url))
 
 /** Directory the `@nuxtbuilder/core` module generates into, inside a Nuxt app. */
 export const generatedDir = (appRoot: string): string => resolve(appRoot, '.nuxt', 'desktop')
@@ -59,6 +66,17 @@ function readDependencies(projectRoot: string): Record<string, string> | undefin
     .dependencies
 }
 
+/**
+ * Main and preload are always CommonJS with an explicit `.cjs` extension. electron-vite
+ * would follow the app package's `"type"`: a `"type": "module"` app (the Nuxt default)
+ * would get an ES module preload, which the sandboxed renderer cannot load.
+ */
+const cjsOutput = {
+  format: 'cjs',
+  entryFileNames: '[name].cjs',
+  chunkFileNames: '[name]-[hash].cjs'
+} as const
+
 export interface DefineDesktopConfigOptions {
   /** The Nuxt app whose `.nuxt/desktop` folder holds the generated files. */
   appRoot: string
@@ -70,7 +88,7 @@ export interface DefineDesktopConfigOptions {
   projectRoot?: string
   /** Extra packages from `dependencies` to bundle instead of externalizing. */
   bundle?: readonly string[]
-  /** Vite config merged over the generated main-process config. */
+  /** Vite config merged over the generated main-process config (e.g. a custom `build.lib.entry`). */
   main?: MainViteConfig
   /** Vite config merged over the generated preload config. */
   preload?: PreloadViteConfig
@@ -84,6 +102,9 @@ export interface DefineDesktopConfigOptions {
  *   the files generated under `<appRoot>/.nuxt/desktop`. The preload gets only the
  *   channel list, so no plugin main-process code can end up in it.
  * - `@nuxtbuilder/*` packages and plugin entries are bundled, not externalized.
+ * - Main and preload are emitted as `out/main/index.cjs` and `out/preload/index.cjs`.
+ * - Main and preload build this package's own sources (`mainEntry`, `preloadEntry`), so an
+ *   app config stays a single call. Override `build.lib.entry` through `main`/`preload`.
  *
  * Fails with a friendly error when the manifest has not been generated yet.
  */
@@ -105,14 +126,18 @@ export function defineDesktopConfig({
         resolve: {
           alias: { '#desktop/main-contributions': aliases['#desktop/main-contributions'] }
         },
-        build: { externalizeDeps }
+        build: { lib: { entry: mainEntry }, rollupOptions: { output: cjsOutput }, externalizeDeps }
       },
       main
     ) as MainViteConfig,
     preload: mergeConfig(
       {
         resolve: { alias: { '#desktop/channels': aliases['#desktop/channels'] } },
-        build: { externalizeDeps }
+        build: {
+          lib: { entry: preloadEntry },
+          rollupOptions: { output: cjsOutput },
+          externalizeDeps
+        }
       },
       preload
     ) as PreloadViteConfig

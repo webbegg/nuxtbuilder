@@ -1,6 +1,8 @@
 # @nuxtbuilder/electron
 
-Electron desktop shell that runs the Nuxt app in `apps/quickstart` (workspace root: `../..`).
+Electron main process, sandboxed preload and electron-vite config factory for NuxtBuilder apps. This
+package is a library: it has no `dev`/`build` scripts of its own. The app package owns the Electron
+config, the build scripts and the packaging; `apps/quickstart` is the reference.
 
 ## Recommended IDE Setup
 
@@ -17,26 +19,35 @@ $ pnpm install
 
 ### Development
 
-The window shows the Nuxt app (`apps/quickstart`). Run both processes from the workspace root:
-
-```bash
-# terminal 1
-$ pnpm dev:nuxt
-# terminal 2
-$ pnpm dev:electron
-```
-
-The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`).
+From the workspace root, `pnpm dev` runs `nuxt dev` and `electron-vite dev` together
+(`apps/quickstart`'s `dev` script; `pnpm dev:nuxt` and `pnpm dev:electron` run them separately).
+The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`) once the server answers.
+`electron-vite dev` needs the generated manifest, so run `nuxt prepare` once (`pnpm install` does).
 
 ### Build
 
-`build:*` scripts first run `build:nuxt` (`scripts/build-nuxt.mjs`), which builds `apps/quickstart`
-with `NUXT_DESKTOP=1` so Nitro uses the `electron` preset (`packages/core/presets/electron`). The
-resulting `apps/quickstart/.output` is packaged as `resources/nuxt` (`extraResources`). That preset's
-`server/index.mjs` does not listen on import; it exports `start({ host, port })`. At startup the
-main process dynamically imports it and calls `start()` on `127.0.0.1` with an OS-assigned port;
-the window loads the returned URL. A plain `pnpm build` in `apps/quickstart` lacks `start()` and is
+An app package builds in this order (`apps/quickstart`: `pnpm build:unpack`, `build:linux|win|mac`):
+
+1. `nuxtbuilder-build-nuxt` (a bin of this package) runs `nuxt build` in the app with
+   `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset (`packages/core/presets/electron`).
+2. `electron-vite build` compiles main and preload into `out/` using `electron.vite.config.ts`.
+3. `electron-builder` packs `out/` into the asar and ships the app's `.output` as `resources/nuxt`
+   (`extraResources`).
+
+The preset's `server/index.mjs` does not listen on import; it exports `start({ host, port })`. At
+startup the main process dynamically imports it and calls `start()` on `127.0.0.1` with an
+OS-assigned port; the window loads the returned URL. A plain `nuxt build` lacks `start()` and is
 rejected with a clear startup error.
+
+Packaging notes for an app package:
+
+- Keep Electron-only tooling and every package that ends up bundled (`nuxt`, `@nuxtbuilder/*`,
+  `electron`, `electron-builder`, `electron-vite`) in `devDependencies`: electron-builder copies
+  `dependencies` into the asar. Main is bundled by electron-vite, including `@electron-toolkit/utils`.
+- `electron-builder.yml` should whitelist `files: [out/**]`; the app directory also holds the Nuxt
+  sources and `.output`.
+- `package.json` needs `main` (`./out/main/index.cjs`), `productName` (it names the executable and
+  Electron's `userData` directory), and `version`.
 
 ### Plugin IPC and the electron-vite config
 
@@ -51,6 +62,13 @@ import { defineDesktopConfig } from '@nuxtbuilder/electron/vite'
 export default defineDesktopConfig({ appRoot: '/path/to/the/nuxt/app' })
 ```
 
+Run electron-vite from the app package: its `package.json` `dependencies` drive externalization
+(override with `projectRoot`).
+
+- Main and preload build this package's own sources (`mainEntry`, `preloadEntry`), so the app config
+  stays one call. They are always emitted as CommonJS `.cjs` files, whatever the app package's
+  `"type"`: the sandboxed preload cannot be an ES module. Override `build.lib.entry` through the
+  `main` and `preload` options to build your own.
 - The factory is TypeScript source (`src/vite/index.mts`). electron-vite does not bundle it into the
   config, so Node loads it directly: use Node 22.18 or newer (native type stripping).
 - `#desktop/main-contributions` (main) and `#desktop/channels` (preload) resolve to the generated
@@ -74,8 +92,8 @@ The main process keeps the server handle. On `before-quit` it defers the quit, c
 timeout, then quits. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
 installs no process-wide handlers (no signal traps, no `uncaughtException` swallowing).
 
-When not packaged and not in dev (e.g. `pnpm start`), the entry is read from
-`../../apps/quickstart/.output`, or from `$NUXT_OUTPUT_DIR` if set.
+When not packaged and not in dev (e.g. `pnpm start` in the app package), the entry is read from
+`<app>/.output` (Electron's app path is the app package), or from `$NUXT_OUTPUT_DIR` if set.
 
 The Nuxt client can use the sandbox-safe `window.desktop` API through `useDesktop()`.
 
@@ -104,13 +122,14 @@ Settings › Appearance (theme, primary and neutral color) is stored by the main
 - In a plain browser (`nuxt dev` without Electron) the same settings are kept in `localStorage`
   under `nuxt-desktop:appearance`.
 
-Tests: `pnpm test` (vitest).
+Tests: `pnpm test` (vitest) in this package.
 
 ### Release
 
-Releases are built locally; there are no auto-updates and no CI.
+Releases are built locally; there are no auto-updates and no CI. Run these in the app package
+(`apps/quickstart`; the root `pnpm build:unpack` forwards there). Output goes to the app's `dist/`.
 
-1. Bump `version` in `package.json` (it names the artifact).
+1. Bump `version` in the app's `package.json` (it names the artifact).
 2. Build on the target operating system:
 
 | Target  | Command            | Output                                          | Where it builds               |
