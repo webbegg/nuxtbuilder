@@ -1,0 +1,22 @@
+// Entry point `@nuxtbuilder/kit`: the build-time authoring API (runs in Nuxt).
+// Main-process helpers live in `@nuxtbuilder/kit/main`.
+
+export { defineDesktopPlugin } from './plugin'
+export type {
+  DesktopPluginContext,
+  DesktopPluginOptions,
+  ServerRouteOptions
+} from './plugin'
+export type { PluginNamespace } from './namespace'
+export type {
+  DesktopMainContribution,
+  DesktopPluginMain,
+  DesktopPluginMeta
+} from './types'
+export { defineDesktopMain } from './main'
+export type {
+  DesktopMainContext,
+  DesktopMainHandler,
+  DesktopMainRegister,
+  IpcMainInvokeEventLike
+} from './main'

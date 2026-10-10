@@ -1,0 +1,211 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Nuxt } from '@nuxt/schema'
+
+const kit = vi.hoisted(() => ({
+  addServerHandler: vi.fn(),
+  addComponentsDir: vi.fn()
+}))
+
+vi.mock('nuxt/kit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('nuxt/kit')>()),
+  addServerHandler: kit.addServerHandler,
+  addComponentsDir: kit.addComponentsDir
+}))
+
+const { defineDesktopPlugin } = await import('./plugin')
+
+const PLUGIN_URL = 'file:///plugins/my-notes/index.ts'
+
+function fakeNuxt(options: Record<string, unknown> = {}) {
+  const hook = vi.fn()
+  const nuxt = { options, hook } as unknown as Nuxt
+  return { nuxt, hook }
+}
+
+beforeEach(() => {
+  kit.addServerHandler.mockReset()
+  kit.addComponentsDir.mockReset()
+})
+
+describe('defineDesktopPlugin definition', () => {
+  it('defaults the module name and config key from the id', async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes' } })
+    expect(await plugin.getMeta?.()).toMatchObject({
+      name: '@nuxtbuilder/plugin-my-notes',
+      configKey: 'myNotes'
+    })
+  })
+
+  it('honours explicit name, version and configKey', async () => {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', name: 'custom-name', version: '1.2.3', configKey: 'notes' }
+    })
+    expect(await plugin.getMeta?.()).toMatchObject({
+      name: 'custom-name',
+      version: '1.2.3',
+      configKey: 'notes'
+    })
+  })
+
+  it('does not leak meta.url into the module meta', async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes', url: PLUGIN_URL } })
+    expect(await plugin.getMeta?.()).not.toHaveProperty('url')
+  })
+
+  it('throws at definition time for an invalid id, naming the plugin', () => {
+    expect(() => defineDesktopPlugin({ meta: { id: 'My_Notes' } })).toThrowError(
+      /Invalid desktop plugin id "My_Notes"/
+    )
+  })
+
+  it('throws at definition time for invalid main channels', () => {
+    expect(() =>
+      defineDesktopPlugin({
+        meta: { id: 'hello' },
+        main: { entry: '/m.ts', channels: ['plugin:other:ping'] }
+      })
+    ).toThrowError(/"hello".*"plugin:other:ping"/)
+  })
+
+  it('passes defaults and moduleDependencies through to the module', async () => {
+    const plugin = defineDesktopPlugin<{ greeting: string }>({
+      meta: { id: 'hello' },
+      defaults: { greeting: 'hi' },
+      moduleDependencies: { '@nuxt/ui': { optional: true } }
+    })
+    const { nuxt } = fakeNuxt()
+    expect(await plugin.getOptions?.({}, nuxt)).toEqual({ greeting: 'hi' })
+    expect(await plugin.getModuleDependencies?.(nuxt)).toEqual({ '@nuxt/ui': { optional: true } })
+  })
+})
+
+describe('defineDesktopPlugin setup', () => {
+  it('calls setup with options, nuxt and a namespace context', async () => {
+    const setup = vi.fn()
+    const plugin = defineDesktopPlugin<{ greeting: string }>({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      defaults: { greeting: 'hi' },
+      setup
+    })
+    const { nuxt } = fakeNuxt({ myNotes: { greeting: 'hello' } })
+
+    await plugin({} as { greeting: string }, nuxt)
+
+    expect(setup).toHaveBeenCalledTimes(1)
+    const [options, receivedNuxt, ctx] = setup.mock.calls[0]!
+    expect(options).toEqual({ greeting: 'hello' })
+    expect(receivedNuxt).toBe(nuxt)
+    expect(ctx).toMatchObject({
+      id: 'my-notes',
+      apiPrefix: '/api/_my-notes/',
+      componentPrefix: 'MyNotes'
+    })
+    expect(ctx.channel('save')).toBe('plugin:my-notes:save')
+    expect(() => ctx.channel('Bad')).toThrowError(/channel name/)
+    expect(ctx.resolve('./runtime/pages/Index.vue')).toBe(
+      '/plugins/my-notes/runtime/pages/Index.vue'
+    )
+  })
+
+  it('exposes the effective config key on the context when meta.configKey is set', async () => {
+    const setup = vi.fn()
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes', configKey: 'notes' }, setup })
+
+    await plugin({}, fakeNuxt().nuxt)
+
+    expect(setup.mock.calls[0]![2].configKey).toBe('notes')
+  })
+
+  it('throws a clear error when ctx.resolve is used without meta.url', async () => {
+    let resolveError: unknown
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'hello' },
+      setup(_options, _nuxt, ctx) {
+        try {
+          ctx.resolve('./x')
+        } catch (error) {
+          resolveError = error
+        }
+      }
+    })
+
+    await plugin({}, fakeNuxt().nuxt)
+
+    expect(resolveError).toBeInstanceOf(Error)
+    expect((resolveError as Error).message).toMatch(/"hello".*meta\.url/)
+  })
+
+  it('registers the main contribution on the hook when main is set', async () => {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'hello', url: 'file:///plugins/hello/index.ts' },
+      main: { entry: './main.ts', channels: ['plugin:hello:ping'] }
+    })
+    const { nuxt, hook } = fakeNuxt()
+
+    await plugin({}, nuxt)
+
+    expect(hook).toHaveBeenCalledWith('desktop:main-contributions', expect.any(Function))
+    const list: unknown[] = []
+    await hook.mock.calls[0]![1](list)
+    expect(list).toEqual([
+      { id: 'hello', entry: '/plugins/hello/main.ts', channels: ['plugin:hello:ping'] }
+    ])
+  })
+
+  it('does not register the hook when main is omitted', async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'hello' } })
+    const { nuxt, hook } = fakeNuxt()
+
+    await plugin({}, nuxt)
+
+    expect(hook).not.toHaveBeenCalled()
+  })
+})
+
+describe('plugin context wrappers', () => {
+  async function runSetup(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    await plugin({}, fakeNuxt().nuxt)
+  }
+
+  it('addServerRoute registers a handler under the api prefix', async () => {
+    await runSetup((ctx) => {
+      ctx.addServerRoute('/api/_my-notes/list', './runtime/server/list')
+      ctx.addServerRoute('/api/_my-notes/save', '/abs/save', { method: 'post' })
+    })
+
+    expect(kit.addServerHandler).toHaveBeenNthCalledWith(1, {
+      route: '/api/_my-notes/list',
+      handler: '/plugins/my-notes/runtime/server/list'
+    })
+    expect(kit.addServerHandler).toHaveBeenNthCalledWith(2, {
+      route: '/api/_my-notes/save',
+      method: 'post',
+      handler: '/abs/save'
+    })
+  })
+
+  it.each(['/api/other/list', '/api/_my-notes', '/api/_my-notesx/list', '/api/_my-notes/../x'])(
+    'addServerRoute rejects %s',
+    async (route) => {
+      await expect(
+        runSetup((ctx) => ctx.addServerRoute(route, '/abs/handler'))
+      ).rejects.toThrowError(/"my-notes".*\/api\/_my-notes\//)
+      expect(kit.addServerHandler).not.toHaveBeenCalled()
+    }
+  )
+
+  it('addComponentsDir applies the component prefix', async () => {
+    await runSetup((ctx) => ctx.addComponentsDir('./runtime/components'))
+
+    expect(kit.addComponentsDir).toHaveBeenCalledWith({
+      path: '/plugins/my-notes/runtime/components',
+      prefix: 'MyNotes'
+    })
+  })
+})
