@@ -1,0 +1,33 @@
+{
+  "name": "@nuxtbuilder/plugin-hello",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example NuxtBuilder plugin: a page, a component, a composable, an API route and an IPC handler",
+  "type": "module",
+  "exports": {
+    ".": "./src/module.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nuxtbuilder/kit": "workspace:*"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
+    "nuxt": "^4.6.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}

@@ -60,8 +60,8 @@ describe('desktop collector module', () => {
     const read = await generate(plugin(notes), plugin(clock))
 
     const manifest = await read('main-contributions.mjs')
-    expect(manifest).toContain(`import register0 from ${JSON.stringify(notes.entry)}`)
-    expect(manifest).toContain(`import register1 from ${JSON.stringify(clock.entry)}`)
+    expect(manifest).toContain(`import(${JSON.stringify(notes.entry)})`)
+    expect(manifest).toContain(`import(${JSON.stringify(clock.entry)})`)
     expect(await read('channels.mjs')).toContain('["plugin:notes:save","plugin:clock:now"]')
     expect(await read('channels.d.ts')).toContain(
       'export type DesktopChannel = "plugin:notes:save" | "plugin:clock:now"'

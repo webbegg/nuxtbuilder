@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DesktopMainContext, DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { registerPluginContributions, type PluginContribution } from './plugin-contributions'
 
@@ -39,7 +39,18 @@ const plugin = (
   id: string,
   channels: string[],
   register: DesktopMainRegister
-): PluginContribution => ({ id, channels, register })
+): PluginContribution => ({ id, channels, load: async () => ({ default: register }) })
+
+/** A plugin whose main module cannot be loaded (for example it throws at the top level). */
+const unloadable = (id: string, load: PluginContribution['load']): PluginContribution => ({
+  id,
+  channels: [],
+  load
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('registerPluginContributions', () => {
   it('does nothing when no plugin contributes', async () => {
@@ -236,5 +247,189 @@ describe('registerPluginContributions', () => {
       guard
     })
     expect(Object.keys(received ?? {})).toEqual(['handle'])
+  })
+})
+
+describe('registerPluginContributions: loading the plugin module', () => {
+  it('fails fast when the module throws while loading, names the plugin and keeps the cause', async () => {
+    const { ipcMain, guard } = setup()
+    const cause = new Error('boom at the top level')
+    const later = vi.fn()
+    const error = await registerPluginContributions({
+      contributions: [
+        unloadable('broken', () => Promise.reject(cause)),
+        plugin('later', [], later)
+      ],
+      ipcMain,
+      guard
+    }).catch((e: Error) => e)
+    expect((error as Error).message).toBe(
+      'Plugin "broken" failed to register its main-process handlers: boom at the top level'
+    )
+    expect((error as Error).cause).toBe(cause)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('fails fast when load() throws synchronously', async () => {
+    const { ipcMain, guard } = setup()
+    await expect(
+      registerPluginContributions({
+        contributions: [
+          unloadable('broken', () => {
+            throw new Error('sync boom')
+          })
+        ],
+        ipcMain,
+        guard
+      })
+    ).rejects.toThrow('Plugin "broken" failed to register its main-process handlers: sync boom')
+  })
+
+  it('fails fast when the module has no default export function', async () => {
+    const { ipcMain, guard } = setup()
+    await expect(
+      registerPluginContributions({
+        contributions: [unloadable('odd', async () => ({ default: 'not a function' }) as never)],
+        ipcMain,
+        guard
+      })
+    ).rejects.toThrow(/Plugin "odd".*default export.*defineDesktopMain/)
+  })
+})
+
+describe('registerPluginContributions: timeout', () => {
+  const never = (): Promise<never> => new Promise(() => {})
+
+  it('fails with a timeout naming the plugin when register never settles', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    const later = vi.fn()
+    const result = registerPluginContributions({
+      contributions: [plugin('hung', [], never), plugin('later', [], later)],
+      ipcMain,
+      guard
+    }).catch((e: Error) => e)
+
+    await vi.advanceTimersByTimeAsync(9_999)
+    // Still waiting: nothing has failed yet.
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+
+    const error = (await result) as Error
+    expect(error.message).toBe('Plugin "hung" did not finish registering within 10000ms')
+    expect(error.name).toBe('PluginContributionError')
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('fails with the same timeout when loading the module never settles', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    const result = registerPluginContributions({
+      contributions: [unloadable('stuck', never)],
+      ipcMain,
+      guard
+    }).catch((e: Error) => e)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(((await result) as Error).message).toBe(
+      'Plugin "stuck" did not finish registering within 10000ms'
+    )
+  })
+
+  it('takes the timeout from the options', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    const result = registerPluginContributions({
+      contributions: [plugin('hung', [], never)],
+      ipcMain,
+      guard,
+      timeoutMs: 250
+    }).catch((e: Error) => e)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(((await result) as Error).message).toBe(
+      'Plugin "hung" did not finish registering within 250ms'
+    )
+  })
+
+  it('does not time out a plugin that finishes in time, and leaves no timer behind', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    const slow: DesktopMainRegister = async ({ handle }) => {
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      handle('plugin:slow:a', () => 1)
+    }
+    const result = registerPluginContributions({
+      contributions: [plugin('slow', ['plugin:slow:a'], slow)],
+      ipcMain,
+      guard,
+      timeoutMs: 1_000
+    })
+    await vi.advanceTimersByTimeAsync(900)
+    await result
+    expect(ipcMain.handle).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('leaves nothing registered for a plugin that times out after calling handle', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    let lateHandle: (() => void) | undefined
+    const result = registerPluginContributions({
+      contributions: [
+        plugin('hung', ['plugin:hung:a', 'plugin:hung:b'], ({ handle }) => {
+          handle('plugin:hung:a', () => 1)
+          lateHandle = () => handle('plugin:hung:b', () => 2)
+          return new Promise<void>(() => {})
+        })
+      ],
+      ipcMain,
+      guard,
+      timeoutMs: 100
+    }).catch((e: Error) => e)
+    await vi.advanceTimersByTimeAsync(100)
+    await result
+
+    // The first handler was only buffered: a failed plugin registers nothing.
+    expect(ipcMain.handle).not.toHaveBeenCalled()
+    // A register that resumes after the timeout cannot register anything either.
+    expect(lateHandle).toThrow(/Plugin "hung".*after registration ended/)
+    expect(ipcMain.handle).not.toHaveBeenCalled()
+  })
+
+  it('registers a plugin handlers only once its register has settled', async () => {
+    const { ipcMain, guard } = setup()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const result = registerPluginContributions({
+      contributions: [
+        plugin('slow', ['plugin:slow:a'], async ({ handle }) => {
+          handle('plugin:slow:a', () => 1)
+          await gate
+        })
+      ],
+      ipcMain,
+      guard
+    })
+    await Promise.resolve()
+    expect(ipcMain.handle).not.toHaveBeenCalled()
+    release()
+    await result
+    expect(ipcMain.handle).toHaveBeenCalledOnce()
+  })
+
+  it('leaves nothing registered for a plugin that throws after calling handle', async () => {
+    const { ipcMain, guard } = setup()
+    await expect(
+      registerPluginContributions({
+        contributions: [
+          plugin('broken', ['plugin:broken:a'], ({ handle }) => {
+            handle('plugin:broken:a', () => 1)
+            throw new Error('late failure')
+          })
+        ],
+        ipcMain,
+        guard
+      })
+    ).rejects.toThrow(/late failure/)
+    expect(ipcMain.handle).not.toHaveBeenCalled()
   })
 })

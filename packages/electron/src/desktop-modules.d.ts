@@ -9,7 +9,8 @@ declare module '#desktop/main-contributions' {
   const contributions: readonly {
     id: string
     channels: readonly string[]
-    register: DesktopMainRegister
+    /** Lazy `import()` of the plugin's main module; a top-level throw surfaces as a rejection. */
+    load: () => Promise<{ default: DesktopMainRegister }>
   }[]
   export default contributions
 }
