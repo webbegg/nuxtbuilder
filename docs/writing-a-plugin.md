@@ -101,8 +101,8 @@ export default defineDesktopMain(({ handle }) => {
 - The default export is the register function; `defineDesktopMain` only types it. It may be async.
 - Import from `@nuxtbuilder/kit/main`, not `@nuxtbuilder/kit`: the `/main` entry is Nuxt-free and
   safe to bundle into the main process. Keep `nuxt` imports out of this file.
-- `handle(channel, handler)` accepts only declared channels and runs the trusted-sender check before
-  every call. Arguments come from the renderer, so validate them.
+- `handle(channel, handler)` accepts only declared channels, one handler per channel, and runs the
+  trusted-sender check before every call. Arguments come from the renderer, so validate them.
 - A plugin's main module and the npm packages it imports are bundled into the app's main process.
 
 ### What the build generates
@@ -134,7 +134,7 @@ and waits for it:
 - Loading plus registering must finish within 10000 ms (default).
 - Any failure aborts startup, with an error that names the plugin: the module throws while loading,
   `register` throws or rejects, the default export is not a function, the plugin handles an
-  undeclared channel, or the timeout elapses. The app shows an error dialog, closes the Nitro server
+  undeclared channel or the same channel twice, or the timeout elapses. The app shows an error dialog, closes the Nitro server
   and exits with code 1. Later plugins are not registered.
 
 ## Calling the plugin from the renderer
@@ -187,9 +187,3 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
 
 Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
 plugin (`pnpm typecheck` in `apps/quickstart`).
-
-## Known limitations
-
-- **Do not call `handle` twice for the same channel.** `handle` buffers without checking, and the
-  second registration fails when the handlers are handed to `ipcMain`. Startup then fails with an
-  error naming the plugin, after the first handler was already registered; the app exits anyway.

@@ -148,6 +148,24 @@ describe('registerPluginContributions', () => {
     expect(ipcMain.handle).not.toHaveBeenCalled()
   })
 
+  it('rejects a second handler for the same channel and registers nothing for that plugin', async () => {
+    const { ipcMain, guard } = setup()
+    const register: DesktopMainRegister = ({ handle }) => {
+      handle('plugin:hello:ping', () => 'first')
+      handle('plugin:hello:ping', () => 'second')
+    }
+    await expect(
+      registerPluginContributions({
+        contributions: [plugin('hello', ['plugin:hello:ping'], register)],
+        ipcMain,
+        guard
+      })
+    ).rejects.toThrow(
+      'Plugin "hello" called handle("plugin:hello:ping") twice. Each channel takes one handler.'
+    )
+    expect(ipcMain.handle).not.toHaveBeenCalled()
+  })
+
   it('reports an undeclared channel once, not wrapped a second time', async () => {
     const { ipcMain, guard } = setup()
     const register: DesktopMainRegister = ({ handle }) => handle('plugin:hello:nope', () => 1)
