@@ -1,0 +1,120 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import {
+  mergeConfig,
+  type MainViteConfig,
+  type PreloadViteConfig,
+  type UserConfig
+} from 'electron-vite'
+
+const FRAMEWORK_SCOPE = '@nuxtbuilder/'
+
+/** Directory the `@nuxtbuilder/core` module generates into, inside a Nuxt app. */
+export const generatedDir = (appRoot: string): string => resolve(appRoot, '.nuxt', 'desktop')
+
+/** The generated list of plugin main-process contributions. */
+export const manifestPath = (appRoot: string): string =>
+  join(generatedDir(appRoot), 'main-contributions.mjs')
+
+/** Aliases the main and preload sources import the generated files through. */
+export function desktopAliases(appRoot: string): Record<string, string> {
+  return {
+    '#desktop/main-contributions': manifestPath(appRoot),
+    '#desktop/channels': join(generatedDir(appRoot), 'channels.mjs')
+  }
+}
+
+/** Throws a friendly error when the Nuxt app has not generated its desktop manifest yet. */
+export function assertManifestExists(appRoot: string, exists = existsSync): void {
+  const path = manifestPath(appRoot)
+  if (!exists(path)) {
+    throw new Error(
+      `Cannot find the generated desktop manifest ${path}. ` +
+        `Run \`nuxt prepare\` (or \`nuxt build\`) in ${appRoot} first.`
+    )
+  }
+}
+
+/**
+ * Names electron-vite must NOT externalize. electron-vite leaves every package in the
+ * project's `dependencies` as a runtime `require`, but the framework packages and plugin
+ * entries are TypeScript source that Node cannot load, so they have to be bundled. The
+ * result is a list for the `exclude` option of `externalizeDeps`, which only filters
+ * the project's own `dependencies`: a plugin's own npm dependencies are not listed
+ * there, so they are bundled and ship inside `out/main`.
+ */
+export function externalizeExclude(
+  dependencies: Record<string, string> | undefined,
+  bundle: readonly string[] = []
+): string[] {
+  return Object.keys(dependencies ?? {}).filter(
+    (name) => name.startsWith(FRAMEWORK_SCOPE) || bundle.includes(name)
+  )
+}
+
+function readDependencies(projectRoot: string): Record<string, string> | undefined {
+  const file = join(projectRoot, 'package.json')
+  if (!existsSync(file)) return undefined
+  return (JSON.parse(readFileSync(file, 'utf8')) as { dependencies?: Record<string, string> })
+    .dependencies
+}
+
+export interface DefineDesktopConfigOptions {
+  /** The Nuxt app whose `.nuxt/desktop` folder holds the generated files. */
+  appRoot: string
+  /**
+   * The package electron-vite builds (its `package.json` `dependencies` drive
+   * externalization). electron-vite reads it from the process working directory, so
+   * this defaults to `process.cwd()`.
+   */
+  projectRoot?: string
+  /** Extra packages from `dependencies` to bundle instead of externalizing. */
+  bundle?: readonly string[]
+  /** Vite config merged over the generated main-process config. */
+  main?: MainViteConfig
+  /** Vite config merged over the generated preload config. */
+  preload?: PreloadViteConfig
+}
+
+/**
+ * electron-vite config for a NuxtBuilder app. There is no renderer build: the window
+ * loads the Nuxt app.
+ *
+ * - `#desktop/main-contributions` (main) and `#desktop/channels` (preload) resolve to
+ *   the files generated under `<appRoot>/.nuxt/desktop`. The preload gets only the
+ *   channel list, so no plugin main-process code can end up in it.
+ * - `@nuxtbuilder/*` packages and plugin entries are bundled, not externalized.
+ *
+ * Fails with a friendly error when the manifest has not been generated yet.
+ */
+export function defineDesktopConfig({
+  appRoot,
+  projectRoot = process.cwd(),
+  bundle = [],
+  main = {},
+  preload = {}
+}: DefineDesktopConfigOptions): UserConfig {
+  assertManifestExists(appRoot)
+  const aliases = desktopAliases(appRoot)
+  const externalizeDeps = {
+    exclude: externalizeExclude(readDependencies(projectRoot), bundle)
+  }
+  return {
+    main: mergeConfig(
+      {
+        resolve: {
+          alias: { '#desktop/main-contributions': aliases['#desktop/main-contributions'] }
+        },
+        build: { externalizeDeps }
+      },
+      main
+    ) as MainViteConfig,
+    preload: mergeConfig(
+      {
+        resolve: { alias: { '#desktop/channels': aliases['#desktop/channels'] } },
+        build: { externalizeDeps }
+      },
+      preload
+    ) as PreloadViteConfig
+  }
+}

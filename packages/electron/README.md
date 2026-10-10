@@ -31,12 +31,41 @@ The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`).
 ### Build
 
 `build:*` scripts first run `build:nuxt` (`scripts/build-nuxt.mjs`), which builds `apps/quickstart`
-with `NUXT_DESKTOP=1` so Nitro uses the `electron` preset (`apps/quickstart/presets/electron`). The
+with `NUXT_DESKTOP=1` so Nitro uses the `electron` preset (`packages/core/presets/electron`). The
 resulting `apps/quickstart/.output` is packaged as `resources/nuxt` (`extraResources`). That preset's
 `server/index.mjs` does not listen on import; it exports `start({ host, port })`. At startup the
 main process dynamically imports it and calls `start()` on `127.0.0.1` with an OS-assigned port;
 the window loads the returned URL. A plain `pnpm build` in `apps/quickstart` lacks `start()` and is
 rejected with a clear startup error.
+
+### Plugin IPC and the electron-vite config
+
+Plugins contribute main-process handlers through a manifest that `@nuxtbuilder/core` generates in
+the Nuxt app (`<app>/.nuxt/desktop/`, written by `nuxt prepare`, `nuxt dev` and `nuxt build`).
+`defineDesktopConfig` (`@nuxtbuilder/electron/vite`) wires it into the electron-vite build:
+
+```ts
+// electron.vite.config.ts
+import { defineDesktopConfig } from '@nuxtbuilder/electron/vite'
+
+export default defineDesktopConfig({ appRoot: '/path/to/the/nuxt/app' })
+```
+
+- The factory is TypeScript source (`src/vite/index.mts`). electron-vite does not bundle it into the
+  config, so Node loads it directly: use Node 22.18 or newer (native type stripping).
+- `#desktop/main-contributions` (main) and `#desktop/channels` (preload) resolve to the generated
+  `main-contributions.mjs` and `channels.mjs`. The build fails with a hint to run `nuxt prepare`
+  when the manifest is missing.
+- `@nuxtbuilder/*` packages in the project's `dependencies` (and anything in the `bundle` option)
+  are bundled into `out/main` instead of left as a runtime `require`: they are TypeScript source.
+  Plugin entries and the npm packages they import are bundled too.
+- At startup the main process calls each plugin's `register({ handle })` before the window loads.
+  `handle(channel, handler)` accepts only channels that plugin declared and runs the
+  trusted-sender guard before every call (same check as the appearance channels).
+  If a `register` throws, the app fails fast: it shows a startup error naming the plugin and exits.
+- The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
+  preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
+  The renderer types `channel` as the app's generated `DesktopChannel`.
 
 ### Shutdown
 

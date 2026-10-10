@@ -92,7 +92,9 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
     showErrorBox: vi.fn((title: string, content: string) =>
       calls.push(`dialog:${title}|${content}`)
     ),
-    registerIpc: vi.fn(() => calls.push('registerIpc')),
+    registerIpc: vi.fn(() => {
+      calls.push('registerIpc')
+    }),
     applyCsp: vi.fn(() => calls.push('csp')),
     createWindow: vi.fn(() => {
       calls.push('createWindow')
@@ -169,6 +171,88 @@ describe('startup: server failure', () => {
     expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
     expect(ctx.deps.app.on).not.toHaveBeenCalled()
     expect(ctx.nativeTheme.on).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: IPC registration failure', () => {
+  async function failed(error: unknown, kind: 'reject' | 'throw' = 'reject'): Promise<Ctx> {
+    const ctx = setup()
+    ctx.deps.registerIpc = vi.fn(() => {
+      ctx.calls.push('registerIpc')
+      if (kind === 'throw') throw error
+      return Promise.reject(error)
+    })
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    return ctx
+  }
+
+  it('logs the error, shows the error dialog with the detail and exits with code 1', async () => {
+    const ctx = await failed(new Error('Plugin "hello" failed to register'))
+    expect(ctx.deps.log.error).toHaveBeenCalledWith('[ipc] failed to register', expect.any(Error))
+    expect(ctx.deps.showErrorBox).toHaveBeenCalledWith(
+      'Unable to start the application',
+      'The main-process handlers failed to register.\n\nPlugin "hello" failed to register'
+    )
+    expect(ctx.deps.app.exit).toHaveBeenCalledWith(1)
+    expect(ctx.calls.indexOf('exit:1')).toBeGreaterThan(
+      ctx.calls.findIndex((c) => c.startsWith('dialog:'))
+    )
+  })
+
+  it('handles a synchronous throw the same way', async () => {
+    const ctx = await failed(new Error('sync boom'), 'throw')
+    expect(ctx.deps.showErrorBox).toHaveBeenCalledWith(
+      'Unable to start the application',
+      'The main-process handlers failed to register.\n\nsync boom'
+    )
+    expect(ctx.deps.app.exit).toHaveBeenCalledWith(1)
+  })
+
+  it('closes the already running server before exiting, since exit() skips before-quit', async () => {
+    const ctx = await failed(new Error('boom'))
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+  })
+
+  it('still exits when closing the server fails', async () => {
+    const ctx = setup()
+    ctx.nuxt.close = vi.fn(async () => {
+      throw new Error('close failed')
+    })
+    ctx.deps.registerIpc = vi.fn(() => Promise.reject(new Error('boom')))
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.app.exit).toHaveBeenCalledWith(1)
+  })
+
+  it('creates no window and applies no CSP', async () => {
+    const ctx = await failed(new Error('boom'))
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+    expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
+    expect(ctx.nativeTheme.on).not.toHaveBeenCalled()
+  })
+
+  it('waits for an asynchronous registration before applying the CSP and creating the window', async () => {
+    const ctx = setup()
+    const registration = deferred<void>()
+    ctx.deps.registerIpc = vi.fn(() => {
+      ctx.calls.push('registerIpc')
+      return registration.promise
+    })
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+    expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
+    registration.resolve()
+    await done
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.applyCsp).toHaveBeenCalledOnce()
   })
 })
 

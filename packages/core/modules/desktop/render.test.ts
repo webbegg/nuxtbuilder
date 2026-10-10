@@ -26,11 +26,29 @@ describe('renderMainContributions', () => {
   it('imports each entry default export and registers it with its id and channels', () => {
     const source = renderMainContributions([notes, clock])
     expect(source).toContain('import register0 from "/plugins/notes/main.ts"')
-    expect(source).toContain('import register1 from "C:\\\\plugins\\\\clock\\\\main.ts"')
+    // Drive-letter paths are emitted with forward slashes, which Vite resolves on Windows.
+    expect(source).toContain('import register1 from "C:/plugins/clock/main.ts"')
     expect(source).toContain(
       '{ id: "notes", channels: ["plugin:notes:save","plugin:notes:list"], register: register0 }'
     )
     expect(source).toContain('{ id: "clock", channels: ["plugin:clock:now"], register: register1 }')
+  })
+
+  it('normalizes Windows drive and UNC paths to forward slashes', () => {
+    const source = renderMainContributions([
+      { id: 'a', entry: 'D:\\apps\\a\\main.ts', channels: [] },
+      { id: 'b', entry: '\\\\server\\share\\b\\main.ts', channels: [] }
+    ])
+    expect(source).toContain('import register0 from "D:/apps/a/main.ts"')
+    expect(source).toContain('import register1 from "//server/share/b/main.ts"')
+    expect(source).not.toContain('\\\\')
+  })
+
+  it('leaves a POSIX path alone, even if it contains a backslash', () => {
+    const source = renderMainContributions([
+      { id: 'a', entry: '/plugins/we\\ird/main.ts', channels: [] }
+    ])
+    expect(source).toContain('import register0 from "/plugins/we\\\\ird/main.ts"')
   })
 
   it('marks the file as generated', () => {

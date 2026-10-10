@@ -1,4 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
+// Inlined into this bundle at build time (the sandboxed preload may only require 'electron').
+import channels from '#desktop/channels'
+import { createGuardedInvoke } from './channel-allowlist'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
 // promise-based API; never hand the raw `ipcRenderer` to the page.
@@ -7,7 +10,9 @@ const desktop: DesktopApi = {
   ping: () => ipcRenderer.invoke('desktop:ping'),
   getVersions: () => ipcRenderer.invoke('desktop:get-versions'),
   getAppearance: () => ipcRenderer.invoke('desktop:get-appearance'),
-  setAppearance: (prefs) => ipcRenderer.invoke('desktop:set-appearance', prefs)
+  setAppearance: (prefs) => ipcRenderer.invoke('desktop:set-appearance', prefs),
+  // Only the channels plugins declared; the main process enforces the same list.
+  invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args))
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)
