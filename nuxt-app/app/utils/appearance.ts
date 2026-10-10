@@ -82,13 +82,16 @@ export function isAppearance(raw: unknown): raw is Appearance {
 }
 
 export interface AppearanceTargets {
-  colorMode: { preference: string }
+  colorMode: { preference: string, unknown?: boolean }
   appConfig: { ui: { colors: { primary: string, neutral: string } } }
 }
 
 /** Applies preferences to the color-mode and app-config objects (structural targets). */
 export function applyAppearance(prefs: Appearance, { colorMode, appConfig }: AppearanceTargets): void {
   colorMode.preference = prefs.colorMode
+  // On prerendered pages @nuxtjs/color-mode flags the mode as unknown and, on app:mounted,
+  // restores its own stored preference. Clearing the flag keeps ours.
+  colorMode.unknown = false
   appConfig.ui.colors.primary = prefs.primary
   appConfig.ui.colors.neutral = prefs.neutral
 }

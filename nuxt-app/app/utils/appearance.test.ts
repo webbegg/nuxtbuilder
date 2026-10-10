@@ -137,6 +137,12 @@ describe('applyAppearance', () => {
     expect(t.appConfig.ui.colors).toEqual({ primary: 'emerald', neutral: 'zinc' })
   })
 
+  it('clears colorMode.unknown so the module mount hook cannot restore its own preference', () => {
+    const t = { ...targets(), colorMode: { preference: 'system', unknown: true } }
+    applyAppearance(valid, t)
+    expect(t.colorMode.unknown).toBe(false)
+  })
+
   it('is idempotent', () => {
     const t = targets()
     applyAppearance(valid, t)
