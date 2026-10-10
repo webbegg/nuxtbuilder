@@ -99,8 +99,12 @@ The main process keeps the server handle. On `before-quit` it defers the quit, c
 timeout, then quits. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
 installs no process-wide handlers (no signal traps, no `uncaughtException` swallowing).
 
-When not packaged and not in dev (e.g. `pnpm start` in the app package), the entry is read from
-`<app>/.output` (Electron's app path is the app package), or from `$NUXT_OUTPUT_DIR` if set.
+The embedded server entry (`resolveNuxtEntry`) is `$NUXT_OUTPUT_DIR/server/index.mjs` when
+`NUXT_OUTPUT_DIR` is set, else `resources/nuxt/server/index.mjs` when packaged, else
+`<app>/.output/server/index.mjs` (Electron's app path is the app package). The main process treats
+any unpackaged run as development (`is.dev` is `!app.isPackaged`), including `pnpm start`
+(`electron-vite preview`) in the app package: it then loads `NUXT_DEV_URL` and never starts the
+embedded server, so the last fallback is not reached by the standard entry points.
 
 The Nuxt client can use the sandbox-safe `window.desktop` API through `useDesktop()`.
 

@@ -1,103 +1,80 @@
-# Nuxt Starter Template
+# Quickstart
 
-[![Nuxt UI](https://img.shields.io/badge/Made%20with-Nuxt%20UI-00DC82?logo=nuxt&labelColor=020420)](https://ui.nuxt.com)
+The reference NuxtBuilder desktop app: a Nuxt app that extends the `@nuxtbuilder/core` layer, uses
+the `@nuxtbuilder/plugin-hello` plugin and owns its Electron config. Copy it to start an app.
 
-Use this template to get started with [Nuxt UI](https://ui.nuxt.com) quickly.
+| File | Role |
+| --- | --- |
+| `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello']` |
+| `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
+| `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
+| `electron-builder.yml`, `build/` | Packaging config and icons |
+| `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
 
-- [Live demo](https://starter-template.nuxt.dev/)
-- [Documentation](https://ui.nuxt.com/docs/getting-started/installation/nuxt)
+The app shell, appearance settings, window chrome, SPA mode (`ssr: false`) and the Electron Nitro
+preset come from the core layer, and their tests run in `packages/core`. Adding a plugin takes a
+dependency and a `modules` entry; see [Writing a plugin](../../docs/writing-a-plugin.md).
 
-<a href="https://starter-template.nuxt.dev/" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://ui.nuxt.com/assets/templates/nuxt/starter-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://ui.nuxt.com/assets/templates/nuxt/starter-light.png">
-    <img alt="Nuxt Starter Template" src="https://ui.nuxt.com/assets/templates/nuxt/starter-light.png" width="830" height="466">
-  </picture>
-</a>
+## Development
 
-> The starter template for Vue is on https://github.com/nuxt-ui-templates/starter-vue.
-
-## Quick Start
-
-```bash [Terminal]
-npm create nuxt@latest -- -t ui
-```
-
-## Deploy your own
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-name=starter&repository-url=https%3A%2F%2Fgithub.com%2Fnuxt-ui-templates%2Fstarter&demo-image=https%3A%2F%2Fui.nuxt.com%2Fassets%2Ftemplates%2Fnuxt%2Fstarter-dark.png&demo-url=https%3A%2F%2Fstarter-template.nuxt.dev%2F&demo-title=Nuxt%20Starter%20Template&demo-description=A%20minimal%20template%20to%20get%20started%20with%20Nuxt%20UI.)
-
-## Setup
-
-Make sure to install the dependencies:
+Run the scripts here, or from the workspace root (`pnpm dev`, `pnpm build:unpack`).
 
 ```bash
-pnpm install
-```
-
-## Development Server
-
-This package is the reference NuxtBuilder desktop app: it owns the Electron config
-(`electron.vite.config.ts`, `electron-builder.yml`, `build/` icons) next to the Nuxt app. Run the
-scripts from here, or from the workspace root (`pnpm dev`, `pnpm build:unpack`).
-
-Start Nuxt (`http://localhost:3000`) and Electron together:
-
-```bash
+pnpm install   # from the workspace root; also runs `nuxt prepare` and writes .nuxt/desktop
 pnpm dev
 ```
 
-`pnpm dev` runs `dev:nuxt` (`nuxt dev`) and `dev:electron` (`electron-vite dev`) in parallel; the
-Electron main process waits for the dev server. Each can also be started on its own. Closing the
-Electron window does not stop `nuxt dev`; stop everything with Ctrl-C.
+`pnpm dev` runs `dev:nuxt` (`nuxt dev`, `http://localhost:3000`) and `dev:electron`
+(`electron-vite dev`) in parallel. The Electron main process waits for the dev server, and the
+window loads `NUXT_DEV_URL` (default `http://localhost:3000`). Closing the Electron window does not
+stop `nuxt dev`; stop everything with Ctrl-C.
 
-## Framework layer
+## Desktop build
 
-The app shell, appearance settings, window chrome, SPA mode and the Electron Nitro preset come from
-the `@nuxtbuilder/core` layer (`extends` in `nuxt.config.ts`); their tests run in `packages/core`.
-This app only adds its own content (`app/pages/index.vue`, `app/components/AppLogo.vue`, head
-metadata). A same-named file here overrides the layer's.
+`pnpm build:nuxt` runs the `nuxtbuilder-build-nuxt` bin of `@nuxtbuilder/electron`: `nuxt build`
+here with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset from `packages/core/presets/electron`.
+The output is the same as `node-server`, except that `.output/server/index.mjs` exports
+`start({ host, port })` -> `{ url, close() }` instead of listening on import. The Electron main
+process owns the server lifecycle.
 
-## Production
-
-Build the application for production:
-
-```bash
-pnpm build
-```
-
-This is a plain Nuxt build, without the `start()` entry the Electron main process needs. To build
-the desktop app, use the `build:*` scripts below.
-
-Locally preview production build:
-
-```bash
-pnpm preview
-```
-
-### Desktop build
-
-`pnpm build:nuxt` (the `nuxtbuilder-build-nuxt` bin of `@nuxtbuilder/electron`) runs `nuxt build` here
-with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset in `packages/core/presets/electron`: same
-output as `node-server`, but `.output/server/index.mjs` exports `start({ host, port })` ->
-`{ url, close() }` instead of listening on import, and installs no signal or `uncaughtException`
-handlers. The Electron main process owns the server lifecycle.
-
-| Script                                                | What it does                                                             |
-| ----------------------------------------------------- | ------------------------------------------------------------------------ |
-| `pnpm build:unpack`                                   | Nuxt build, electron-vite build, then an unpacked app in `dist/`         |
-| `pnpm build:linux` / `build:win` / `build:mac`        | The same, packaged for that OS (build on that OS)                        |
-| `pnpm start`                                          | Runs the electron-vite build against `.output` (after `build:nuxt`)      |
+| Script | What it does |
+| --- | --- |
+| `pnpm build:unpack` | `build:nuxt`, `build:electron`, then an unpacked app in `dist/` |
+| `pnpm build:linux` / `build:win` / `build:mac` | The same, packaged for that OS (build on that OS) |
+| `pnpm build:nuxt` / `pnpm build:electron` | Only the Nuxt build, or only the electron-vite build (`out/`) |
+| `pnpm start` | `electron-vite preview`: see below |
+| `pnpm build` / `pnpm preview` | Plain `nuxt build` / `nuxt preview`. No `start()` entry, so not for the desktop app |
 
 `electron-builder.yml` packs only `out/` (the electron-vite output) into the asar and ships `.output`
 as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
-`@nuxtbuilder/*`, `nuxt`) in `devDependencies`: electron-builder copies `dependencies` into the asar.
-Main and preload are emitted as `out/main/index.cjs` and `out/preload/index.cjs` (CommonJS, as the
-sandboxed preload requires), so the app package can stay `"type": "module"`. See
-`packages/electron/README.md` for the release steps.
+`@nuxtbuilder/*`, `nuxt`) and plugins in `devDependencies`: electron-builder copies `dependencies`
+into the asar, and main is bundled by electron-vite. Main and preload are emitted as
+`out/main/index.cjs` and `out/preload/index.cjs` (CommonJS, as the sandboxed preload requires), so
+the app package can stay `"type": "module"`. See `packages/electron/README.md` for the release steps.
 
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+### What `pnpm start` does
 
-## Renovate integration
+`start` is `electron-vite preview`. It rebuilds main and preload into `out/` (it runs the electron-vite
+build first, unless you pass `--skipBuild`) and then launches the unpackaged Electron app. It does
+not build Nuxt, and it does not run the app against `.output`: the main process treats an unpackaged
+app as development (`is.dev` from `@electron-toolkit/utils` is `!app.isPackaged`), so it waits for a
+Nuxt server at `NUXT_DEV_URL` (default `http://localhost:3000`) and fails after 30 s if none answers.
+Use it to try the electron-vite build of main and preload against a running `pnpm dev:nuxt`. To run
+the embedded server, use a packaged build (`pnpm build:unpack`, then run the executable in
+`dist/linux-unpacked/` or the equivalent).
 
-Install [Renovate GitHub app](https://github.com/apps/renovate/installations/select_target) on your repository and you are good to go.
+The packaged app finds the embedded server like this (`resolveNuxtEntry` in
+`packages/electron/src/main/nuxt-server.ts`), and runs it on `127.0.0.1` with an OS-assigned port:
+
+1. `$NUXT_OUTPUT_DIR/server/index.mjs`, when `NUXT_OUTPUT_DIR` is set (checked first, so it can
+   point a non-dev run at another build output);
+2. `resources/nuxt/server/index.mjs` when packaged;
+3. otherwise `<appPath>/.output/server/index.mjs`, where `appPath` is the app package. Because
+   an unpackaged run is always treated as development, the standard entry points do not reach this
+   fallback.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` and `renovate.json` in this folder come from the original single-app
+repository. GitHub and Renovate only read their configuration from the repository root, so neither
+has any effect here. A root CI workflow for the workspace is not set up yet.
