@@ -60,7 +60,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 /**
  * Starts the Nitro server in-process through the `start()` exported by the
- * `electron` preset entry (apps/quickstart/presets/electron). Port 0 lets the OS pick
+ * `electron` preset entry (packages/core/presets/electron). Port 0 lets the OS pick
  * a free port, so there is no find-then-bind race.
  */
 export async function startNuxtServer({
@@ -71,7 +71,8 @@ export async function startNuxtServer({
   const mod = (await importer(pathToFileURL(entry).href)) as { start?: StartFn } | undefined
   if (typeof mod?.start !== 'function') {
     throw new Error(
-      `${entry} does not export a start() function. Build apps/quickstart with NUXT_DESKTOP=1 (pnpm build:nuxt).`
+      `${entry} does not export a start() function. Build the Nuxt app with the electron preset ` +
+        'from the repo root: pnpm --filter @nuxtbuilder/electron build:nuxt'
     )
   }
   const starting = mod.start({ host: NUXT_HOST, port: 0 })

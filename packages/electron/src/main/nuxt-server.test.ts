@@ -74,6 +74,12 @@ describe('startNuxtServer', () => {
     ).rejects.toThrow(/does not export a start\(\) function/)
   })
 
+  it('tells the developer where to run the build when start() is missing', async () => {
+    await expect(
+      startNuxtServer({ entry: '/x/index.mjs', importer: async () => ({ default: {} }) })
+    ).rejects.toThrow('from the repo root: pnpm --filter @nuxtbuilder/electron build:nuxt')
+  })
+
   it('propagates importer failures', async () => {
     await expect(
       startNuxtServer({

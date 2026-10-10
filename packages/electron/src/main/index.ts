@@ -18,6 +18,8 @@ import { createAppearanceStore, type Appearance } from './appearance-store'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
+import { registerPluginContributions } from './plugin-contributions'
+import contributions from '#desktop/main-contributions'
 import icon from '../../resources/icon.png?asset'
 
 // Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts and
@@ -47,10 +49,10 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
 }
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
-function registerIpcHandlers(
+async function registerIpcHandlers(
   { trustedOrigin, initial, onApplied }: IpcRegistration,
   appearanceStore: ReturnType<typeof createAppearanceStore>
-): void {
+): Promise<void> {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
       throw new Error('Untrusted IPC sender')
@@ -80,6 +82,9 @@ function registerIpcHandlers(
       node: process.versions.node
     }
   })
+
+  // Plugin handlers go through the same sender guard and may only use their declared channels.
+  await registerPluginContributions({ contributions, ipcMain, guard })
 }
 
 function applyContentSecurityPolicy(appOrigin: string): void {

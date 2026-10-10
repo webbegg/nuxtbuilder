@@ -1,0 +1,153 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  assertManifestExists,
+  defineDesktopConfig,
+  desktopAliases,
+  externalizeExclude,
+  generatedDir,
+  manifestPath
+} from './config.mts'
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+/** An app root with (or without) the generated manifest, and an optional package.json. */
+function appRoot(
+  options: { manifest?: boolean; dependencies?: Record<string, string> } = {}
+): string {
+  const { manifest = true, dependencies } = options
+  const root = mkdtempSync(join(tmpdir(), 'desktop-config-'))
+  dirs.push(root)
+  if (manifest) {
+    mkdirSync(join(root, '.nuxt', 'desktop'), { recursive: true })
+    writeFileSync(join(root, '.nuxt', 'desktop', 'main-contributions.mjs'), 'export default []\n')
+  }
+  if (dependencies) writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }))
+  return root
+}
+
+describe('generated paths', () => {
+  it('points at .nuxt/desktop inside the app root', () => {
+    expect(generatedDir('/apps/q')).toBe(resolve('/apps/q', '.nuxt', 'desktop'))
+    expect(manifestPath('/apps/q')).toBe(
+      resolve('/apps/q', '.nuxt', 'desktop', 'main-contributions.mjs')
+    )
+  })
+
+  it('aliases each generated module to its file', () => {
+    expect(desktopAliases('/apps/q')).toEqual({
+      '#desktop/main-contributions': resolve('/apps/q/.nuxt/desktop/main-contributions.mjs'),
+      '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs')
+    })
+  })
+})
+
+describe('assertManifestExists', () => {
+  it('accepts an app root with the generated manifest', () => {
+    expect(() => assertManifestExists(appRoot())).not.toThrow()
+  })
+
+  it('tells the developer to run nuxt prepare in the app root when it is missing', () => {
+    const root = appRoot({ manifest: false })
+    expect(() => assertManifestExists(root)).toThrow(
+      new RegExp(`main-contributions\\.mjs.*nuxt prepare.*${root.replace(/[\\/]/g, '.')}`, 's')
+    )
+  })
+})
+
+describe('externalizeExclude', () => {
+  it('bundles framework packages so their TypeScript source is compiled', () => {
+    expect(
+      externalizeExclude({
+        '@nuxtbuilder/kit': 'workspace:*',
+        '@nuxtbuilder/plugin-hello': 'workspace:*',
+        '@electron-toolkit/utils': '^4.0.0'
+      })
+    ).toEqual(['@nuxtbuilder/kit', '@nuxtbuilder/plugin-hello'])
+  })
+
+  it('also bundles the packages the app lists explicitly', () => {
+    expect(
+      externalizeExclude({ 'acme-plugin': '1.0.0', lodash: '4.0.0' }, ['acme-plugin'])
+    ).toEqual(['acme-plugin'])
+  })
+
+  it('keeps ordinary dependencies external and tolerates no dependencies', () => {
+    expect(externalizeExclude({ lodash: '4.0.0' })).toEqual([])
+    expect(externalizeExclude(undefined)).toEqual([])
+  })
+
+  it('does not match a package that merely starts with the scope name', () => {
+    expect(externalizeExclude({ '@nuxtbuilder-evil/x': '1.0.0', nuxtbuilder: '1.0.0' })).toEqual([])
+  })
+})
+
+describe('defineDesktopConfig', () => {
+  it('fails with the friendly error when the manifest has not been generated', () => {
+    expect(() => defineDesktopConfig({ appRoot: appRoot({ manifest: false }) })).toThrow(
+      /nuxt prepare/
+    )
+  })
+
+  it('gives main the manifest alias and preload only the channels alias', () => {
+    const root = appRoot()
+    const config = defineDesktopConfig({ appRoot: root })
+    expect(config.main?.resolve?.alias).toEqual({
+      '#desktop/main-contributions': manifestPath(root)
+    })
+    expect(config.preload?.resolve?.alias).toEqual({
+      '#desktop/channels': join(generatedDir(root), 'channels.mjs')
+    })
+  })
+
+  it('does not build a renderer: the window loads the Nuxt app', () => {
+    expect(defineDesktopConfig({ appRoot: appRoot() }).renderer).toBeUndefined()
+  })
+
+  it('excludes the project framework dependencies from externalization in main and preload', () => {
+    const project = appRoot({
+      dependencies: { '@nuxtbuilder/plugin-hello': 'workspace:*', '@electron-toolkit/utils': '^4' }
+    })
+    const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: project })
+    expect(config.main?.build?.externalizeDeps).toEqual({ exclude: ['@nuxtbuilder/plugin-hello'] })
+    expect(config.preload?.build?.externalizeDeps).toEqual({
+      exclude: ['@nuxtbuilder/plugin-hello']
+    })
+  })
+
+  it('reads dependencies from a project root without a package.json as none', () => {
+    const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: appRoot() })
+    expect(config.main?.build?.externalizeDeps).toEqual({ exclude: [] })
+  })
+
+  it('adds the bundle option to the exclusions', () => {
+    const project = appRoot({ dependencies: { 'acme-plugin': '1.0.0' } })
+    const config = defineDesktopConfig({
+      appRoot: appRoot(),
+      projectRoot: project,
+      bundle: ['acme-plugin']
+    })
+    expect(config.main?.build?.externalizeDeps).toEqual({ exclude: ['acme-plugin'] })
+  })
+
+  it('merges per-process overrides without dropping the generated aliases', () => {
+    const root = appRoot()
+    const config = defineDesktopConfig({
+      appRoot: root,
+      main: { resolve: { alias: { '@': '/src' } }, build: { sourcemap: true } },
+      preload: { build: { minify: false } }
+    })
+    expect(config.main?.resolve?.alias).toEqual({
+      '#desktop/main-contributions': manifestPath(root),
+      '@': '/src'
+    })
+    expect(config.main?.build?.sourcemap).toBe(true)
+    expect(config.preload?.build?.minify).toBe(false)
+    expect(config.preload?.resolve?.alias).toHaveProperty('#desktop/channels')
+  })
+})

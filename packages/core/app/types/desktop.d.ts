@@ -41,6 +41,15 @@ interface DesktopApi {
   getVersions(): Promise<DesktopVersions>
   getAppearance(): Promise<DesktopAppearance>
   setAppearance(prefs: DesktopAppearance): Promise<DesktopAppearance>
+  /**
+   * Calls a plugin IPC handler. `channel` is limited to the channels the app's plugins
+   * declare (`DesktopChannel`, generated into `.nuxt/desktop/channels.d.ts`), and the
+   * preload rejects anything outside that list at runtime.
+   */
+  invoke(
+    channel: import('#build/desktop/channels').DesktopChannel,
+    ...args: unknown[]
+  ): Promise<unknown>
 }
 
 interface Window {

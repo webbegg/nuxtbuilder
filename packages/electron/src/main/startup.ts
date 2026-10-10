@@ -1,6 +1,11 @@
 import type { Appearance, AppearanceStore } from './appearance-store'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
-import { createQuitHandler, describeStartupError, type NuxtServer } from './nuxt-server'
+import {
+  closeWithTimeout,
+  createQuitHandler,
+  describeStartupError,
+  type NuxtServer
+} from './nuxt-server'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
 
@@ -26,10 +31,20 @@ export interface StartupDeps {
   getWindows: () => WindowLike[]
   windowCount: () => number
   showErrorBox: (title: string, content: string) => void
-  registerIpc: (registration: IpcRegistration) => void
+  /** May be asynchronous (plugins register there); a failure aborts the startup. */
+  registerIpc: (registration: IpcRegistration) => void | Promise<void>
   applyCsp: (appOrigin: string) => void
   createWindow: (nuxtUrl: string, appearance: Appearance) => void
   log: Pick<Console, 'log' | 'error'>
+}
+
+/** Builds the text shown in the error dialog when a main-process handler cannot register. */
+export function describeIpcRegistrationError(error: unknown): { title: string; content: string } {
+  const detail = error instanceof Error ? error.message : String(error)
+  return {
+    title: 'Unable to start the application',
+    content: `The main-process handlers failed to register.\n\n${detail}`
+  }
 }
 
 /** Orchestrates the main process startup once Electron is ready. */
@@ -66,11 +81,22 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   )
 
   const origin = new URL(nuxtUrl).origin
-  deps.registerIpc({
-    trustedOrigin: origin,
-    initial: appearance,
-    onApplied: nativeAppearance.apply
-  })
+  try {
+    await deps.registerIpc({
+      trustedOrigin: origin,
+      initial: appearance,
+      onApplied: nativeAppearance.apply
+    })
+  } catch (error) {
+    // A plugin failed to register: fail fast rather than run without its handlers.
+    log.error('[ipc] failed to register', error)
+    const { title, content } = describeIpcRegistrationError(error)
+    deps.showErrorBox(title, content)
+    // exit() skips before-quit, so stop the server here to run its Nitro close hooks.
+    await closeWithTimeout(nuxt.close, SHUTDOWN_TIMEOUT_MS, log)
+    app.exit(1)
+    return
+  }
 
   // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
   if (!deps.isDev) deps.applyCsp(origin)

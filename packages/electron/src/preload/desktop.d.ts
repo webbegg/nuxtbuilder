@@ -39,6 +39,11 @@ interface DesktopApi {
   getVersions(): Promise<DesktopVersions>
   getAppearance(): Promise<DesktopAppearance>
   setAppearance(prefs: DesktopAppearance): Promise<DesktopAppearance>
+  /**
+   * Calls a plugin IPC handler. Rejects for any channel outside the generated
+   * allowlist (the renderer-side type narrows `channel` to the app's channels).
+   */
+  invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
 interface Window {
