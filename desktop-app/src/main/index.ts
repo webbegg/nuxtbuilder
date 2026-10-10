@@ -20,7 +20,8 @@ import {
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
-import { buildChromeOptions, overlayFor, resolveWindowColors } from './window-chrome'
+import { buildChromeOptions } from './window-chrome'
+import { createNativeAppearance, type NativeAppearance } from './native-appearance'
 import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
 
@@ -29,26 +30,11 @@ const SHUTDOWN_TIMEOUT_MS = 5000
 // Latest preferences, loaded before the first window and updated on every accepted set.
 let currentAppearance: Appearance
 
-// Electron glue (not unit-tested; the logic lives in window-chrome.ts).
-function syncAllWindows(): void {
-  const chrome = {
-    platform: process.platform,
-    dark: nativeTheme.shouldUseDarkColors,
-    neutral: currentAppearance.neutral
-  }
-  const overlay = overlayFor(chrome)
-  const { background } = resolveWindowColors(chrome)
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (window.isDestroyed()) continue
-    window.setBackgroundColor(background)
-    if (overlay) window.setTitleBarOverlay(overlay)
-  }
-}
+let nativeAppearance: NativeAppearance
 
 function applyNativeAppearance(appearance: Appearance): void {
   currentAppearance = appearance
-  nativeTheme.themeSource = appearance.colorMode
-  syncAllWindows()
+  nativeAppearance.apply(appearance)
 }
 
 function createWindow(nuxtUrl: string): void {
@@ -172,6 +158,12 @@ app.whenReady().then(async () => {
       })
     ])
     currentAppearance = loaded
+    nativeAppearance = createNativeAppearance({
+      initial: loaded,
+      nativeTheme,
+      getWindows: () => BrowserWindow.getAllWindows(),
+      platform: process.platform
+    })
     nuxt = resolved
   } catch (error) {
     // Without the server there is nothing to show: report it and exit.
@@ -196,8 +188,8 @@ app.whenReady().then(async () => {
   if (!is.dev) applyContentSecurityPolicy(new URL(nuxtUrl).origin)
 
   // themeSource must be set before the window exists so the first paint matches.
-  nativeTheme.themeSource = currentAppearance.colorMode
-  nativeTheme.on('updated', syncAllWindows)
+  nativeAppearance.applyThemeSource()
+  nativeTheme.on('updated', nativeAppearance.sync)
   createWindow(nuxtUrl)
 
   app.on('activate', function () {
