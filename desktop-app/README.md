@@ -1,10 +1,10 @@
 # nxdesktop-app
 
-An Electron application with Vue and TypeScript
+Electron desktop shell that runs the Nuxt app in `../nuxt-app`.
 
 ## Recommended IDE Setup
 
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar)
+- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
 
 ## Project Setup
 
@@ -48,7 +48,6 @@ When not packaged and not in dev (e.g. `pnpm start`), the entry is read from
 `../nuxt-app/.output`, or from `$NUXT_OUTPUT_DIR` if set.
 
 The Nuxt client can use the sandbox-safe `window.desktop` API through `useDesktop()`.
-The original Vue renderer in `src/renderer` is kept but no longer loaded.
 
 Tests: `pnpm test` (vitest).
 

@@ -1,16 +1,7 @@
-import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
-import vue from '@vitejs/plugin-vue'
 
+// The window loads the Nuxt app (nuxt-app), so there is no renderer build.
 export default defineConfig({
   main: {},
-  preload: {},
-  renderer: {
-    resolve: {
-      alias: {
-        '@renderer': resolve('src/renderer/src')
-      }
-    },
-    plugins: [vue()]
-  }
+  preload: {}
 })
