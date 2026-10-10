@@ -20,7 +20,7 @@ import {
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
-import { buildChromeOptions } from './window-chrome'
+import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { createNativeAppearance, type NativeAppearance } from './native-appearance'
 import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
@@ -38,43 +38,24 @@ function applyNativeAppearance(appearance: Appearance): void {
 }
 
 function createWindow(nuxtUrl: string): void {
-  const nuxtOrigin = new URL(nuxtUrl).origin
-
   // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
-    show: false,
-    autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
-    ...buildChromeOptions({
+  const mainWindow = new BrowserWindow(
+    buildMainWindowOptions({
       platform: process.platform,
       dark: nativeTheme.shouldUseDarkColors,
-      neutral: currentAppearance.neutral
-    }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  })
+      neutral: currentAppearance.neutral,
+      icon,
+      preloadPath: join(__dirname, '../preload/index.js')
+    })
+  )
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
   })
 
-  // Only http(s) links leave the app, and they open in the system browser.
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    if (/^https?:\/\//i.test(details.url)) shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
-
-  // Keep the window on the Nuxt origin.
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (new URL(url).origin !== nuxtOrigin) event.preventDefault()
+  attachWindowGuards(mainWindow.webContents, {
+    nuxtUrl,
+    openExternal: (url) => shell.openExternal(url)
   })
 
   mainWindow.loadURL(nuxtUrl)
