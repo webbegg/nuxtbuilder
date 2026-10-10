@@ -22,10 +22,14 @@ export const COLOR_MODE_OPTIONS: AppearanceOption<ColorModePreference>[] = [
 export const PRIMARY_OPTIONS = toOptions(PRIMARY_COLORS)
 export const NEUTRAL_OPTIONS = toOptions(NEUTRAL_COLORS)
 
-const RESTORED_MESSAGE = 'Your previous settings were restored.'
-
-/** Toast payload shown when saving appearance fails (the previous value was restored). */
-export function saveErrorToast(error: unknown) {
-  const message = error instanceof Error && error.message ? error.message : RESTORED_MESSAGE
-  return { title: 'Could not save appearance', description: message, color: 'error' as const }
+/**
+ * Toast payload shown when saving appearance fails (the previous value was restored).
+ * It never includes the raw error: IPC errors carry Electron's prefix and file paths.
+ */
+export function saveErrorToast() {
+  return {
+    title: 'Could not save appearance',
+    description: 'Your previous settings were restored.',
+    color: 'error' as const
+  }
 }

@@ -25,16 +25,12 @@ describe('appearance options', () => {
 })
 
 describe('saveErrorToast', () => {
-  it('uses a fixed title and the error message as description', () => {
-    expect(saveErrorToast(new Error('disk full'))).toEqual({
+  it('uses fixed, user-facing text and takes no error, so raw IPC errors never reach the UI', () => {
+    expect(saveErrorToast.length).toBe(0)
+    expect(saveErrorToast()).toEqual({
       title: 'Could not save appearance',
-      description: 'disk full',
+      description: 'Your previous settings were restored.',
       color: 'error'
     })
-  })
-
-  it('falls back to a generic description for non-Error values', () => {
-    expect(saveErrorToast('boom').description).toBe('Your previous settings were restored.')
-    expect(saveErrorToast(new Error('')).description).toBe('Your previous settings were restored.')
   })
 })

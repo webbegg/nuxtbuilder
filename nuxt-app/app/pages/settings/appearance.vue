@@ -10,7 +10,8 @@ async function change(patch: Partial<Appearance>) {
   try {
     await update(patch)
   } catch (error) {
-    toast.add(saveErrorToast(error))
+    console.error('[appearance] save failed', error)
+    toast.add(saveErrorToast())
   }
 }
 </script>
