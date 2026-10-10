@@ -49,6 +49,31 @@ When not packaged and not in dev (e.g. `pnpm start`), the entry is read from
 
 The Nuxt client can use the sandbox-safe `window.desktop` API through `useDesktop()`.
 
+### Appearance settings
+
+Settings › Appearance (theme, primary and neutral color) is stored by the main process in
+`appearance.json` under Electron's `userData` directory:
+
+| OS      | Path                                                          |
+| ------- | ------------------------------------------------------------- |
+| Linux   | `~/.config/nxdesktop-app/appearance.json`                     |
+| macOS   | `~/Library/Application Support/nxdesktop-app/appearance.json` |
+| Windows | `%APPDATA%\nxdesktop-app\appearance.json`                     |
+
+```json
+{ "version": 1, "colorMode": "dark", "primary": "violet", "neutral": "zinc" }
+```
+
+- The file is created on the first change; until then the defaults apply (`system`, `green`, `slate`).
+- It is read before the window is created, so the window and title bar start in the stored theme.
+- A missing, unreadable or invalid file falls back to the defaults; unknown values are replaced
+  field by field. Deleting the file resets the appearance.
+- Writes go to `appearance.json.tmp` and are then renamed, so a failed write keeps the old file.
+- The renderer reads and writes it only through the guarded `desktop:get-appearance` and
+  `desktop:set-appearance` IPC channels; invalid payloads are rejected without writing.
+- In a plain browser (`nuxt dev` without Electron) the same settings are kept in `localStorage`
+  under `nuxt-desktop:appearance`.
+
 Tests: `pnpm test` (vitest).
 
 ### Release
