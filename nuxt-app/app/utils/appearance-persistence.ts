@@ -53,6 +53,18 @@ export function createLocalStoragePersistence(
   }
 }
 
+/**
+ * Reads storage through a getter that may throw (e.g. `window.localStorage` raises a
+ * SecurityError when site storage is blocked). Returns undefined instead of throwing.
+ */
+export function safeStorage(get: () => StorageLike | undefined): StorageLike | undefined {
+  try {
+    return get()
+  } catch {
+    return undefined
+  }
+}
+
 /** Runtime capability detection: the desktop adapter needs both appearance methods. */
 export function selectPersistence({
   desktop,

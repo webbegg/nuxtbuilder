@@ -6,6 +6,7 @@ import {
   createDesktopPersistence,
   createLocalStoragePersistence,
   loadWithTimeout,
+  safeStorage,
   selectPersistence,
   type AppearancePersistence
 } from './appearance-persistence'
@@ -178,6 +179,19 @@ describe('localStorage unavailable', () => {
     const persistence = createLocalStoragePersistence(undefined)
     expect(await persistence.load()).toEqual(DEFAULT_APPEARANCE)
     expect(await persistence.save(other)).toEqual(other)
+  })
+
+  it('safeStorage returns undefined when accessing storage itself throws', async () => {
+    const storage = safeStorage(() => {
+      throw new Error('SecurityError')
+    })
+    expect(storage).toBeUndefined()
+    expect(await selectPersistence({ desktop: undefined, storage }).load()).toEqual(DEFAULT_APPEARANCE)
+  })
+
+  it('safeStorage returns the storage when it is accessible', () => {
+    const storage = { getItem: vi.fn(), setItem: vi.fn() }
+    expect(safeStorage(() => storage)).toBe(storage)
   })
 })
 

@@ -1,5 +1,5 @@
 import { applyAppearance, DEFAULT_APPEARANCE, updateAppearance, type Appearance } from '~/utils/appearance'
-import { selectPersistence } from '~/utils/appearance-persistence'
+import { safeStorage, selectPersistence } from '~/utils/appearance-persistence'
 
 /**
  * UI-facing appearance state. Wiring only: merge/apply/rollback logic lives in
@@ -12,7 +12,7 @@ export function useAppearance() {
   const appConfig = useAppConfig()
 
   function update(patch: Partial<Appearance>): Promise<Appearance> {
-    const persistence = selectPersistence({ desktop: window.desktop, storage: window.localStorage })
+    const persistence = selectPersistence({ desktop: window.desktop, storage: safeStorage(() => window.localStorage) })
     return updateAppearance({
       current: appearance.value,
       patch,
