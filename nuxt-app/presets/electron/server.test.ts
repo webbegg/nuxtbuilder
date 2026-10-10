@@ -29,6 +29,13 @@ async function boot(
   return server
 }
 
+async function occupiedPort(): Promise<number> {
+  const blocker = createServer()
+  extra.push(blocker)
+  await new Promise<void>(done => blocker.listen({ host: HOST, port: 0 }, done))
+  return (blocker.address() as AddressInfo).port
+}
+
 function get(url: string): Promise<{ status: number, body: string }> {
   return new Promise((resolve, reject) => {
     request(url, { agent: false }, (res: IncomingMessage) => {
@@ -66,6 +73,26 @@ describe('startServer', () => {
       port,
       onClose: async () => {}
     })).rejects.toMatchObject({ code: 'EADDRINUSE' })
+  })
+
+  it('runs onClose once when listening fails, then rejects with the listen error', async () => {
+    const port = await occupiedPort()
+    const onClose = vi.fn(async () => {})
+
+    await expect(startServer({ listener: ok, host: HOST, port, onClose }))
+      .rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the listen error when onClose also fails', async () => {
+    const port = await occupiedPort()
+    const onClose = vi.fn(async () => {
+      throw new Error('cleanup failed')
+    })
+
+    await expect(startServer({ listener: ok, host: HOST, port, onClose }))
+      .rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('lets setup attach handlers to the server before listening', async () => {

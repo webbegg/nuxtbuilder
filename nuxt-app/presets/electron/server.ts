@@ -11,7 +11,10 @@ export interface StartServerOptions {
   listener: RequestListener
   host: string
   port: number
-  /** Runs after the server stopped listening and all connections were dropped. */
+  /**
+   * Runs after the server stopped listening and all connections were dropped,
+   * and also when listening fails, so the app can release what it set up.
+   */
   onClose: () => Promise<void>
   /** Called before listening so callers can attach handlers (e.g. websocket upgrade). */
   setup?: (server: Server) => void
@@ -26,9 +29,13 @@ export function startServer({ listener, host, port, onClose, setup }: StartServe
   setup?.(server)
 
   return new Promise((resolve, reject) => {
-    server.once('error', reject)
+    const fail = (error: Error): void => {
+      // Clean up best-effort, but always report the listen error itself.
+      onClose().catch(() => {}).finally(() => reject(error))
+    }
+    server.once('error', fail)
     server.listen({ host, port }, () => {
-      server.off('error', reject)
+      server.off('error', fail)
       const address = server.address() as AddressInfo
       const url = `http://${host}:${address.port}`
 
