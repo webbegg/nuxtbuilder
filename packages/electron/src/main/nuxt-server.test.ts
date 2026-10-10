@@ -32,14 +32,14 @@ describe('resolveNuxtEntry', () => {
     expect(entry).toBe(join('/res', 'nuxt', 'server', 'index.mjs'))
   })
 
-  it('falls back to the sibling nuxt-app output when unpackaged', () => {
+  it('falls back to the apps/quickstart output when unpackaged', () => {
     const entry = resolveNuxtEntry({
       isPackaged: false,
       resourcesPath: '/res',
-      appPath: '/work/desktop-app',
+      appPath: '/work/packages/electron',
       env: {}
     })
-    expect(entry).toBe(join('/work/nuxt-app', '.output', 'server', 'index.mjs'))
+    expect(entry).toBe(join('/work/apps/quickstart', '.output', 'server', 'index.mjs'))
   })
 })
 
@@ -142,7 +142,7 @@ describe('startNuxtServer', () => {
 })
 
 describe('resolveNuxtUrl', () => {
-  const base = { isPackaged: false, resourcesPath: '/r', appPath: '/a/desktop-app' }
+  const base = { isPackaged: false, resourcesPath: '/r', appPath: '/a/packages/electron' }
 
   const up = vi.fn(async () => new Response('ok'))
 

@@ -1,5 +1,7 @@
 {
-  "name": "nxdesktop-app",
+  "name": "@nuxtbuilder/electron",
+  "private": true,
+  "productName": "nxdesktop-app",
   "version": "1.0.0",
   "description": "Electron desktop shell for the Nuxt app",
   "main": "./out/main/index.js",
@@ -36,11 +38,5 @@
     "typescript": "^5.9.3",
     "vite": "^7.2.6",
     "vitest": "^5.0.3"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron",
-      "esbuild"
-    ]
   }
 }

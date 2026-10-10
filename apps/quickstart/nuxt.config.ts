@@ -1,4 +1,4 @@
-// The desktop build (NUXT_DESKTOP=1, set by desktop-app `build:nuxt`) swaps the
+// The desktop build (NUXT_DESKTOP=1, set by packages/electron `build:nuxt`) swaps the
 // default node-server entry for one that exposes `start()`/`close()`.
 // (`process` is read through globalThis because this app does not depend on @types/node.)
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env

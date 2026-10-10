@@ -29,7 +29,7 @@ describe('appearance model', () => {
     expect(colors.neutral).toBe(DEFAULT_APPEARANCE.neutral)
   })
 
-  it('pins the same 17 primary names as desktop-app', () => {
+  it('pins the same 17 primary names as packages/electron', () => {
     expect([...PRIMARY_COLORS]).toEqual([
       'red',
       'orange',
@@ -51,7 +51,7 @@ describe('appearance model', () => {
     ])
   })
 
-  it('pins the same 9 neutral names as desktop-app', () => {
+  it('pins the same 9 neutral names as packages/electron', () => {
     expect([...NEUTRAL_COLORS]).toEqual([
       'slate',
       'gray',

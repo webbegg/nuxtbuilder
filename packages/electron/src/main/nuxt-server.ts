@@ -27,7 +27,7 @@ export function resolveNuxtEntry({
 }: ResolveEntryOptions): string {
   if (env.NUXT_OUTPUT_DIR) return join(env.NUXT_OUTPUT_DIR, 'server', 'index.mjs')
   if (isPackaged) return join(resourcesPath, 'nuxt', 'server', 'index.mjs')
-  return join(dirname(appPath), 'nuxt-app', '.output', 'server', 'index.mjs')
+  return join(dirname(appPath), '..', 'apps', 'quickstart', '.output', 'server', 'index.mjs')
 }
 
 /** Handle to the embedded Nuxt server, owned by the main process. */
@@ -60,7 +60,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 /**
  * Starts the Nitro server in-process through the `start()` exported by the
- * `electron` preset entry (nuxt-app/presets/electron). Port 0 lets the OS pick
+ * `electron` preset entry (apps/quickstart/presets/electron). Port 0 lets the OS pick
  * a free port, so there is no find-then-bind race.
  */
 export async function startNuxtServer({
@@ -71,7 +71,7 @@ export async function startNuxtServer({
   const mod = (await importer(pathToFileURL(entry).href)) as { start?: StartFn } | undefined
   if (typeof mod?.start !== 'function') {
     throw new Error(
-      `${entry} does not export a start() function. Build nuxt-app with NUXT_DESKTOP=1 (pnpm build:nuxt).`
+      `${entry} does not export a start() function. Build apps/quickstart with NUXT_DESKTOP=1 (pnpm build:nuxt).`
     )
   }
   const starting = mod.start({ host: NUXT_HOST, port: 0 })
@@ -120,7 +120,7 @@ export async function waitForDevServer(
   }
   throw new Error(
     `The Nuxt dev server is not reachable at ${url} after ${timeoutMs / 1000}s. ` +
-      'Start it with `pnpm dev` in nuxt-app, or point NUXT_DEV_URL at the running server.'
+      'Start it with `pnpm dev:nuxt` at the repo root, or point NUXT_DEV_URL at the running server.'
   )
 }
 

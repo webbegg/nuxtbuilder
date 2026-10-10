@@ -1,5 +1,5 @@
 // Pure module (no `#imports`): runs under plain node vitest.
-// The allow-lists are mirrored in desktop-app/src/main/appearance-store.ts;
+// The allow-lists are mirrored in packages/electron/src/main/appearance-store.ts;
 // both test files pin the same lists.
 
 export const COLOR_MODES = ['light', 'dark', 'system'] as const
