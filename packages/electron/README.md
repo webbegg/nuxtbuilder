@@ -137,7 +137,7 @@ Tests: `pnpm test` (vitest) in this package.
 
 ### Release
 
-Releases are built locally; there are no auto-updates and no CI. Run these in the app package
+Releases are built locally; there are no auto-updates, and CI does not package or publish. Run these in the app package
 (`apps/quickstart`; the root `pnpm build:unpack` forwards there). Output goes to the app's `dist/`.
 
 1. Bump `version` in the app's `package.json` (it names the artifact).
