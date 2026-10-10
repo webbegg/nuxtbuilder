@@ -11,39 +11,24 @@ import {
 import { join } from 'path'
 import fs from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import {
-  createQuitHandler,
-  describeStartupError,
-  resolveNuxtUrl,
-  type NuxtServer
-} from './nuxt-server'
+import { resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
-import { createNativeAppearance, type NativeAppearance } from './native-appearance'
+import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
 
-const SHUTDOWN_TIMEOUT_MS = 5000
-
-// Latest preferences, loaded before the first window and updated on every accepted set.
-let currentAppearance: Appearance
-
-let nativeAppearance: NativeAppearance
-
-function applyNativeAppearance(appearance: Appearance): void {
-  currentAppearance = appearance
-  nativeAppearance.apply(appearance)
-}
-
-function createWindow(nuxtUrl: string): void {
+// Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts and
+// native-appearance.ts).
+function createWindow(nuxtUrl: string, appearance: Appearance): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow(
     buildMainWindowOptions({
       platform: process.platform,
       dark: nativeTheme.shouldUseDarkColors,
-      neutral: currentAppearance.neutral,
+      neutral: appearance.neutral,
       icon,
       preloadPath: join(__dirname, '../preload/index.js')
     })
@@ -63,7 +48,7 @@ function createWindow(nuxtUrl: string): void {
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
 function registerIpcHandlers(
-  trustedOrigin: string,
+  { trustedOrigin, initial, onApplied }: IpcRegistration,
   appearanceStore: ReturnType<typeof createAppearanceStore>
 ): void {
   const guard = (event: IpcMainInvokeEvent): void => {
@@ -75,8 +60,8 @@ function registerIpcHandlers(
   const appearance = createAppearanceHandlers({
     store: appearanceStore,
     guard,
-    onApplied: applyNativeAppearance,
-    initial: currentAppearance
+    onApplied,
+    initial
   })
   ipcMain.handle('desktop:get-appearance', (event) => appearance.get(event))
   ipcMain.handle('desktop:set-appearance', (event, payload: unknown) =>
@@ -125,58 +110,27 @@ app.whenReady().then(async () => {
     fs
   })
 
-  let nuxt: NuxtServer
-  try {
-    // Load the stored preferences in parallel with the server start; the load never rejects.
-    const [loaded, resolved] = await Promise.all([
-      appearanceStore.load(),
+  await startMain({
+    isDev: is.dev,
+    platform: process.platform,
+    store: appearanceStore,
+    resolveNuxt: () =>
       resolveNuxtUrl({
         isDev: is.dev,
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath,
         appPath: app.getAppPath(),
         env: process.env
-      })
-    ])
-    currentAppearance = loaded
-    nativeAppearance = createNativeAppearance({
-      initial: loaded,
-      nativeTheme,
-      getWindows: () => BrowserWindow.getAllWindows(),
-      platform: process.platform
-    })
-    nuxt = resolved
-  } catch (error) {
-    // Without the server there is nothing to show: report it and exit.
-    console.error('[nuxt] failed to start', error)
-    const { title, content } = describeStartupError(error)
-    dialog.showErrorBox(title, content)
-    app.exit(1)
-    return
-  }
-  const nuxtUrl = nuxt.url
-  console.log('[nuxt] listening on', nuxtUrl)
-
-  // Electron owns the server: close it (Nitro `close` hooks) before quitting.
-  app.on(
-    'before-quit',
-    createQuitHandler({ close: nuxt.close, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
-  )
-
-  registerIpcHandlers(new URL(nuxtUrl).origin, appearanceStore)
-
-  // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
-  if (!is.dev) applyContentSecurityPolicy(new URL(nuxtUrl).origin)
-
-  // themeSource must be set before the window exists so the first paint matches.
-  nativeAppearance.applyThemeSource()
-  nativeTheme.on('updated', nativeAppearance.sync)
-  createWindow(nuxtUrl)
-
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(nuxtUrl)
+      }),
+    app,
+    nativeTheme,
+    getWindows: () => BrowserWindow.getAllWindows(),
+    windowCount: () => BrowserWindow.getAllWindows().length,
+    showErrorBox: (title, content) => dialog.showErrorBox(title, content),
+    registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore),
+    applyCsp: applyContentSecurityPolicy,
+    createWindow,
+    log: console
   })
 })
 

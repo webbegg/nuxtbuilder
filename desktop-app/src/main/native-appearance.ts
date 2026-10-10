@@ -23,6 +23,8 @@ export interface NativeAppearanceOptions {
 }
 
 export interface NativeAppearance {
+  /** The latest preferences: the initial ones, then the last applied. */
+  current(): Appearance
   /** Sets `nativeTheme.themeSource` from the current preferences only. */
   applyThemeSource(): void
   /** Stores the preferences, sets `themeSource` and re-syncs every window. */
@@ -56,6 +58,7 @@ export function createNativeAppearance({
   }
 
   return {
+    current: () => current,
     applyThemeSource,
     apply(appearance) {
       current = appearance

@@ -44,6 +44,15 @@ describe('applyThemeSource', () => {
   })
 })
 
+describe('current', () => {
+  it('returns the initial preferences, then the last applied ones', () => {
+    const { native } = setup()
+    expect(native.current()).toBe(ZINC_DARK)
+    native.apply(LIGHT)
+    expect(native.current()).toBe(LIGHT)
+  })
+})
+
 describe('apply', () => {
   it('sets themeSource to the new color mode and syncs the windows', () => {
     const win = fakeWindow()
