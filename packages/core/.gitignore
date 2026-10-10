@@ -1,0 +1,5 @@
+# Nuxt prepare output
+.nuxt
+.nitro
+.output
+node_modules

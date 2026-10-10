@@ -1,10 +1,10 @@
-import { applyAppearance, DEFAULT_APPEARANCE } from '~/utils/appearance'
+import { applyAppearance, DEFAULT_APPEARANCE } from '../utils/appearance'
 import {
   APPEARANCE_LOAD_TIMEOUT_MS,
   loadWithTimeout,
   safeStorage,
   selectPersistence
-} from '~/utils/appearance-persistence'
+} from '../utils/appearance-persistence'
 
 // Blocking (non-parallel) so Nuxt awaits it before mounting. The stored preferences are
 // the single source of truth: `colorMode.preference` is always overwritten, and the

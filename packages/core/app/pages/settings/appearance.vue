@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Appearance } from '~/utils/appearance'
-import { COLOR_MODE_OPTIONS, NEUTRAL_OPTIONS, PRIMARY_OPTIONS, saveErrorToast } from '~/utils/appearance-options'
+import type { Appearance } from '../../utils/appearance'
+import { COLOR_MODE_OPTIONS, NEUTRAL_OPTIONS, PRIMARY_OPTIONS, saveErrorToast } from '../../utils/appearance-options'
 
 const { appearance, update } = useAppearance()
 const toast = useToast()

@@ -1,0 +1,78 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildNuxt, loadNuxt } from 'nuxt/kit'
+import type { Nuxt } from '@nuxt/schema'
+import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+
+// End to end through a real Nuxt instance: fake plugin modules push contributions
+// through the hook, and the generated files are read back from `.nuxt/desktop/`.
+const collector = fileURLToPath(new URL('./index.ts', import.meta.url))
+// The fixture lives under the package's node_modules (git-ignored) so Nuxt can find itself from there.
+const fixturesDir = fileURLToPath(new URL('../../node_modules/.cache/desktop-module-test', import.meta.url))
+
+let rootDir: string
+let nuxt: Nuxt | undefined
+
+const plugin = (contribution: DesktopMainContribution) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:main-contributions', (list) => {
+    list.push(contribution)
+  })
+}
+
+async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
+  nuxt = await loadNuxt({
+    cwd: rootDir,
+    ready: true,
+    // The collector is listed first on purpose: plugins registered after it must still be collected.
+    overrides: { modules: [collector, ...plugins], ssr: false, extends: [], _prepare: true, telemetry: false, devtools: { enabled: false } }
+  })
+  // What `nuxt prepare` does: generate the app files without bundling.
+  await buildNuxt(nuxt)
+  return name => readFile(join(rootDir, '.nuxt', 'desktop', name), 'utf8')
+}
+
+beforeEach(async () => {
+  await mkdir(fixturesDir, { recursive: true })
+  rootDir = await mkdtemp(join(fixturesDir, 'run-'))
+  await writeFile(join(rootDir, 'main-notes.mjs'), 'export default function register() {}\n')
+  await writeFile(join(rootDir, 'main-clock.mjs'), 'export default function register() {}\n')
+})
+
+afterEach(async () => {
+  await nuxt?.close()
+  nuxt = undefined
+  await rm(rootDir, { recursive: true, force: true })
+})
+
+describe('desktop collector module', () => {
+  it('generates empty files when no plugin contributes', async () => {
+    const read = await generate()
+    expect(await read('main-contributions.mjs')).toContain('export default []')
+    expect(await read('channels.mjs')).toContain('Object.freeze([])')
+    expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
+  }, 60_000)
+
+  it('collects contributions from plugins registered after the collector', async () => {
+    const notes = { id: 'notes', entry: join(rootDir, 'main-notes.mjs'), channels: ['plugin:notes:save'] }
+    const clock = { id: 'clock', entry: join(rootDir, 'main-clock.mjs'), channels: ['plugin:clock:now'] }
+    const read = await generate(plugin(notes), plugin(clock))
+
+    const manifest = await read('main-contributions.mjs')
+    expect(manifest).toContain(`import register0 from ${JSON.stringify(notes.entry)}`)
+    expect(manifest).toContain(`import register1 from ${JSON.stringify(clock.entry)}`)
+    expect(await read('channels.mjs')).toContain('["plugin:notes:save","plugin:clock:now"]')
+    expect(await read('channels.d.ts')).toContain(
+      'export type DesktopChannel = "plugin:notes:save" | "plugin:clock:now"'
+    )
+  }, 60_000)
+
+  it('fails Nuxt startup (not just the template) when two plugins declare the same channel', async () => {
+    const a = { id: 'a', entry: join(rootDir, 'main-notes.mjs'), channels: ['plugin:a:x'] }
+    const b = { id: 'b', entry: join(rootDir, 'main-clock.mjs'), channels: ['plugin:a:x'] }
+    await expect(generate(plugin(a), plugin(b))).rejects.toThrow(
+      /Channel "plugin:a:x" is declared by both "a" and "b"/
+    )
+  }, 60_000)
+})
