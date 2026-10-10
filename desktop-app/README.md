@@ -58,14 +58,16 @@ Releases are built locally; there are no auto-updates and no CI.
 1. Bump `version` in `package.json` (it names the artifact).
 2. Build on the target operating system:
 
-| Target  | Command            | Output                                          | Where it builds              |
-| ------- | ------------------ | ----------------------------------------------- | ---------------------------- |
-| Linux   | `pnpm build:linux` | `dist/nxdesktop-app-<version>.AppImage`         | Linux (verified)             |
-| Windows | `pnpm build:win`   | `dist/nxdesktop-app-<version>-setup.exe` (NSIS) | Windows (or Linux with wine) |
-| macOS   | `pnpm build:mac`   | `dist/nxdesktop-app-<version>.dmg`              | macOS only                   |
+| Target  | Command            | Output                                          | Where it builds               |
+| ------- | ------------------ | ----------------------------------------------- | ----------------------------- |
+| Linux   | `pnpm build:linux` | `dist/nxdesktop-app-<version>.AppImage`         | Linux (verified)              |
+| Windows | `pnpm build:win`   | `dist/nxdesktop-app-<version>-setup.exe` (NSIS) | Windows (not yet verified)    |
+| macOS   | `pnpm build:mac`   | `dist/nxdesktop-app-<version>.dmg`              | macOS only (not yet verified) |
 
-`pnpm build:unpack` produces an unpacked app in `dist/linux-unpacked/` for quick local runs.
+`pnpm build:unpack` produces an unpacked app for quick local runs (in `dist/linux-unpacked/` when built on Linux; other operating systems use their own `dist/*-unpacked` directory).
 
 Builds are unsigned. On Linux the AppImage runs directly
-(`./dist/nxdesktop-app-<version>.AppImage`); if Chromium's sandbox helper is not configured on
-the machine, pass `--no-sandbox`.
+(`./dist/nxdesktop-app-<version>.AppImage`). If it refuses to start because Chromium's sandbox
+helper is not configured, fix the host (enable unprivileged user namespaces, or install the
+setuid `chrome-sandbox` helper) rather than shipping around it. `--no-sandbox` disables the
+renderer sandbox for the whole app: use it only for local testing.
