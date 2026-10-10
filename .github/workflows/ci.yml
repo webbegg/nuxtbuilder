@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes its run; every main push keeps its run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci:
@@ -49,4 +50,5 @@ jobs:
 
       # Bundles the Nuxt server and the Electron main/preload, as a packaged build does.
       - name: Build
-        run: pnpm --filter quickstart build:nuxt && pnpm --filter quickstart build:electron
+        # --fail-if-no-match stops a renamed or missing app from passing as a no-op.
+        run: pnpm --filter quickstart --fail-if-no-match build:nuxt && pnpm --filter quickstart --fail-if-no-match build:electron
