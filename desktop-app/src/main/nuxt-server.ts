@@ -69,11 +69,18 @@ export async function startNuxtServer({
       `${entry} does not export a start() function. Build nuxt-app with NUXT_DESKTOP=1 (pnpm build:nuxt).`
     )
   }
-  return withTimeout(
-    mod.start({ host: NUXT_HOST, port: 0 }),
-    timeoutMs,
-    `Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`
-  )
+  const starting = mod.start({ host: NUXT_HOST, port: 0 })
+  try {
+    return await withTimeout(
+      starting,
+      timeoutMs,
+      `Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`
+    )
+  } catch (error) {
+    // If start() still succeeds after we gave up, nobody owns that server: close it.
+    starting.then((server) => server.close()).catch(() => {})
+    throw error
+  }
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>

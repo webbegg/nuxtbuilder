@@ -107,6 +107,38 @@ describe('startNuxtServer', () => {
       })
     ).rejects.toThrow(/timed out/i)
   })
+
+  it('closes a server that finishes starting after the timeout', async () => {
+    const close = vi.fn(async () => {})
+    let finishStart!: (server: NuxtServer) => void
+    const start = (): Promise<NuxtServer> => new Promise((resolve) => (finishStart = resolve))
+
+    await expect(
+      startNuxtServer({ entry: '/x/index.mjs', timeoutMs: 20, importer: async () => ({ start }) })
+    ).rejects.toThrow(/timed out/i)
+
+    finishStart({ url: 'http://127.0.0.1:6000', close })
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+  })
+
+  it('ignores a start() that fails after the timeout', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      let failStart!: (error: Error) => void
+      const start = (): Promise<NuxtServer> => new Promise((_, reject) => (failStart = reject))
+
+      await expect(
+        startNuxtServer({ entry: '/x/index.mjs', timeoutMs: 20, importer: async () => ({ start }) })
+      ).rejects.toThrow(/timed out/i)
+
+      failStart(new Error('EADDRINUSE'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
 })
 
 describe('resolveNuxtUrl', () => {
