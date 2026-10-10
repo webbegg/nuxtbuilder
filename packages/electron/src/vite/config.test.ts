@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -8,7 +8,9 @@ import {
   desktopAliases,
   externalizeExclude,
   generatedDir,
-  manifestPath
+  mainEntry,
+  manifestPath,
+  preloadEntry
 } from './config.mts'
 
 const dirs: string[] = []
@@ -149,5 +151,37 @@ describe('defineDesktopConfig', () => {
     expect(config.main?.build?.sourcemap).toBe(true)
     expect(config.preload?.build?.minify).toBe(false)
     expect(config.preload?.resolve?.alias).toHaveProperty('#desktop/channels')
+  })
+
+  it("builds this package's own main and preload sources by default", () => {
+    const config = defineDesktopConfig({ appRoot: appRoot() })
+    expect(config.main?.build?.lib).toMatchObject({ entry: mainEntry })
+    expect(config.preload?.build?.lib).toMatchObject({ entry: preloadEntry })
+    expect(mainEntry.endsWith(join('src', 'main', 'index.ts'))).toBe(true)
+    expect(preloadEntry.endsWith(join('src', 'preload', 'index.ts'))).toBe(true)
+    expect(existsSync(mainEntry) && existsSync(preloadEntry)).toBe(true)
+  })
+
+  it('lets an app point main and preload at its own entries', () => {
+    const config = defineDesktopConfig({
+      appRoot: appRoot(),
+      main: { build: { lib: { entry: '/app/main.ts' } } },
+      preload: { build: { lib: { entry: '/app/preload.ts' } } }
+    })
+    expect(config.main?.build?.lib).toMatchObject({ entry: '/app/main.ts' })
+    expect(config.preload?.build?.lib).toMatchObject({ entry: '/app/preload.ts' })
+  })
+
+  it('always emits CommonJS .cjs files, whatever the "type" of the app package is', () => {
+    // A "type": "module" app would otherwise get an ES module preload, which the
+    // sandbox cannot load.
+    const config = defineDesktopConfig({ appRoot: appRoot() })
+    for (const processConfig of [config.main, config.preload]) {
+      expect(processConfig?.build?.rollupOptions?.output).toMatchObject({
+        format: 'cjs',
+        entryFileNames: '[name].cjs',
+        chunkFileNames: '[name]-[hash].cjs'
+      })
+    }
   })
 })

@@ -36,12 +36,18 @@ function fixtureApp(): string {
   return appRoot
 }
 
-function build(options: { cwd: string; appRoot: string; useFactory: boolean }): {
+function build(options: {
+  cwd: string
+  appRoot: string
+  useFactory: boolean
+  /** Build this project's own src/main and src/preload instead of the package's. */
+  ownEntries?: boolean
+}): {
   main: string
   preload: string
   output: string
 } {
-  const { cwd, appRoot, useFactory } = options
+  const { cwd, appRoot, useFactory, ownEntries = false } = options
   const out = mkdtempSync(join(tmpdir(), 'bundle-out-'))
   scratch.push(out)
   const config = join(out, 'electron.vite.config.mjs')
@@ -49,7 +55,12 @@ function build(options: { cwd: string; appRoot: string; useFactory: boolean }): 
     config,
     useFactory
       ? `import { defineDesktopConfig } from ${JSON.stringify(factory)}\n` +
-          `export default defineDesktopConfig({ appRoot: ${JSON.stringify(appRoot)} })\n`
+          `export default defineDesktopConfig({ appRoot: ${JSON.stringify(appRoot)}${
+            ownEntries
+              ? `, main: { build: { lib: { entry: ${JSON.stringify(join(cwd, 'src/main/index.ts'))} } } }` +
+                `, preload: { build: { lib: { entry: ${JSON.stringify(join(cwd, 'src/preload/index.ts'))} } } }`
+              : ''
+          } })\n`
       : // The same aliases, without the factory's externalization rules.
         `import { desktopAliases } from ${JSON.stringify(join(electronRoot, 'src/vite/config.mts'))}\n` +
           `const a = desktopAliases(${JSON.stringify(appRoot)})\n` +
@@ -64,9 +75,11 @@ function build(options: { cwd: string; appRoot: string; useFactory: boolean }): 
   })
   const output = `${result.stdout}\n${result.stderr}`
   if (result.status !== 0) throw new Error(`electron-vite build failed:\n${output}`)
+  // The factory always emits .cjs; the bare aliases keep electron-vite's default name.
+  const file = useFactory ? 'index.cjs' : 'index.js'
   return {
-    main: readFileSync(join(out, 'out', 'main', 'index.js'), 'utf8'),
-    preload: readFileSync(join(out, 'out', 'preload', 'index.js'), 'utf8'),
+    main: readFileSync(join(out, 'out', 'main', file), 'utf8'),
+    preload: readFileSync(join(out, 'out', 'preload', file), 'utf8'),
     output
   }
 }
@@ -98,13 +111,14 @@ describe('electron-vite build with a plugin contribution', () => {
 
 describe('a project that lists @nuxtbuilder packages in dependencies', () => {
   /** A scratch project whose package.json drives electron-vite's externalization. */
-  function project(): string {
+  function project(type?: 'module'): string {
     const root = mkdtempSync(join(tmpdir(), 'bundle-project-'))
     scratch.push(root)
     writeFileSync(
       join(root, 'package.json'),
       JSON.stringify({
         name: 'app',
+        type,
         main: './out/main/index.js',
         dependencies: { '@nuxtbuilder/kit': '*' }
       })
@@ -129,8 +143,26 @@ describe('a project that lists @nuxtbuilder packages in dependencies', () => {
   }, 120_000)
 
   it('bundles them when the config comes from defineDesktopConfig', () => {
-    const { main } = build({ cwd: project(), appRoot: fixtureApp(), useFactory: true })
+    const { main } = build({
+      cwd: project(),
+      appRoot: fixtureApp(),
+      useFactory: true,
+      ownEntries: true
+    })
     expect(requires(main)).not.toContain('@nuxtbuilder/kit/main')
     expect(main).toContain('FIXTURE_PLUGIN_PONG')
+  }, 120_000)
+
+  it('emits CommonJS main and preload even for a "type": "module" app', () => {
+    const { main, preload } = build({
+      cwd: project('module'),
+      appRoot: fixtureApp(),
+      useFactory: true,
+      ownEntries: true
+    })
+    for (const source of [main, preload]) {
+      expect(source).toMatch(/^"use strict";/)
+      expect(source).not.toMatch(/^(import|export) /m)
+    }
   }, 120_000)
 })

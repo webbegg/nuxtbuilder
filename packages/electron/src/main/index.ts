@@ -32,7 +32,7 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
       dark: nativeTheme.shouldUseDarkColors,
       neutral: appearance.neutral,
       icon,
-      preloadPath: join(__dirname, '../preload/index.js')
+      preloadPath: join(__dirname, '../preload/index.cjs')
     })
   )
 

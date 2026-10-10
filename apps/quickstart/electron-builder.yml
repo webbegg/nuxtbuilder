@@ -2,21 +2,15 @@ appId: com.electron.app
 productName: nxdesktop-app
 directories:
   buildResources: build
+# The asar holds only the electron-vite output (and package.json, which electron-builder
+# always adds); the Nuxt app ships outside it, as resources/nuxt.
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!test/**'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - out/**
 extraResources:
-  - from: ../../apps/quickstart/.output
+  - from: .output
     to: nuxt
     filter:
       - '**/*'
-asarUnpack:
-  - resources/**
 win:
   executableName: nxdesktop-app
 nsis:

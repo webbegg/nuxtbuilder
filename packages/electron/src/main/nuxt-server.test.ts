@@ -32,14 +32,15 @@ describe('resolveNuxtEntry', () => {
     expect(entry).toBe(join('/res', 'nuxt', 'server', 'index.mjs'))
   })
 
-  it('falls back to the apps/quickstart output when unpackaged', () => {
+  it('falls back to the app package output when unpackaged', () => {
+    // appPath is the app package that owns electron.vite.config.ts, whatever its location.
     const entry = resolveNuxtEntry({
       isPackaged: false,
       resourcesPath: '/res',
-      appPath: '/work/packages/electron',
+      appPath: '/work/my-app',
       env: {}
     })
-    expect(entry).toBe(join('/work/apps/quickstart', '.output', 'server', 'index.mjs'))
+    expect(entry).toBe(join('/work/my-app', '.output', 'server', 'index.mjs'))
   })
 })
 
@@ -77,7 +78,7 @@ describe('startNuxtServer', () => {
   it('tells the developer where to run the build when start() is missing', async () => {
     await expect(
       startNuxtServer({ entry: '/x/index.mjs', importer: async () => ({ default: {} }) })
-    ).rejects.toThrow('from the repo root: pnpm --filter @nuxtbuilder/electron build:nuxt')
+    ).rejects.toThrow('run `pnpm build:nuxt` in the app package')
   })
 
   it('propagates importer failures', async () => {
@@ -346,7 +347,7 @@ describe('waitForDevServer', () => {
     }).catch((e: Error) => e)
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message).toContain('not reachable at http://localhost:3000')
-    expect((error as Error).message).toContain('pnpm dev')
+    expect((error as Error).message).toContain('`pnpm dev:nuxt` in the app package')
     expect((error as Error).message).toContain('NUXT_DEV_URL')
   })
 
