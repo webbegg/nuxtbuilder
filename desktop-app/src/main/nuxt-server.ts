@@ -76,15 +76,62 @@ export async function startNuxtServer({
   )
 }
 
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>
+
+export interface WaitForDevServerOptions {
+  fetch?: Fetch
+  timeoutMs?: number
+  intervalMs?: number
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Polls the external `nuxt dev` server until it answers (any HTTP status), so a
+ * dev server that is still booting is waited for and a missing one is reported.
+ */
+export async function waitForDevServer(
+  url: string,
+  { fetch = globalThis.fetch, timeoutMs = 30000, intervalMs = 500 }: WaitForDevServerOptions = {}
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(remaining) })
+      return
+    } catch {
+      // Not up yet (or the attempt hit the deadline): retry until time runs out.
+    }
+    await sleep(Math.min(intervalMs, Math.max(0, deadline - Date.now())))
+  }
+  throw new Error(
+    `The Nuxt dev server is not reachable at ${url} after ${timeoutMs / 1000}s. ` +
+      'Start it with `pnpm dev` in nuxt-app, or point NUXT_DEV_URL at the running server.'
+  )
+}
+
 export interface ResolveUrlOptions extends ResolveEntryOptions {
   isDev: boolean
   importer?: Importer
+  fetch?: Fetch
+  devTimeoutMs?: number
+  devIntervalMs?: number
 }
 
-/** Dev: external `nuxt dev` URL (nothing to close). Otherwise: start the embedded Nitro server. */
+/** Dev: wait for the external `nuxt dev` server (nothing to close). Otherwise: start the embedded Nitro server. */
 export async function resolveNuxtUrl(options: ResolveUrlOptions): Promise<NuxtServer> {
   const { isDev, env, importer } = options
-  if (isDev) return { url: env.NUXT_DEV_URL ?? DEFAULT_DEV_URL, close: async () => {} }
+  if (isDev) {
+    const url = env.NUXT_DEV_URL ?? DEFAULT_DEV_URL
+    await waitForDevServer(url, {
+      fetch: options.fetch,
+      timeoutMs: options.devTimeoutMs,
+      intervalMs: options.devIntervalMs
+    })
+    return { url, close: async () => {} }
+  }
   return startNuxtServer({ entry: resolveNuxtEntry(options), importer })
 }
 
@@ -149,6 +196,6 @@ export function describeStartupError(error: unknown): StartupErrorMessage {
   const detail = error instanceof Error ? error.message : String(error)
   return {
     title: 'Unable to start the application',
-    content: `The embedded Nuxt server failed to start.\n\n${detail}`
+    content: `The Nuxt server failed to start.\n\n${detail}`
   }
 }

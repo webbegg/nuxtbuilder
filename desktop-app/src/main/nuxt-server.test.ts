@@ -7,6 +7,7 @@ import {
   resolveNuxtEntry,
   resolveNuxtUrl,
   startNuxtServer,
+  waitForDevServer,
   type NuxtServer
 } from './nuxt-server'
 
@@ -111,21 +112,42 @@ describe('startNuxtServer', () => {
 describe('resolveNuxtUrl', () => {
   const base = { isPackaged: false, resourcesPath: '/r', appPath: '/a/desktop-app' }
 
+  const up = vi.fn(async () => new Response('ok'))
+
   it('returns the dev url with a no-op close and starts nothing', async () => {
     const importer = vi.fn()
-    const server = await resolveNuxtUrl({ ...base, isDev: true, env: {}, importer })
+    const server = await resolveNuxtUrl({ ...base, isDev: true, env: {}, importer, fetch: up })
     expect(server.url).toBe('http://localhost:3000')
     await expect(server.close()).resolves.toBeUndefined()
     expect(importer).not.toHaveBeenCalled()
   })
 
   it('honors NUXT_DEV_URL in dev', async () => {
+    const fetch = vi.fn(async () => new Response('ok'))
     const server = await resolveNuxtUrl({
       ...base,
       isDev: true,
-      env: { NUXT_DEV_URL: 'http://localhost:4000' }
+      env: { NUXT_DEV_URL: 'http://localhost:4000' },
+      fetch
     })
     expect(server.url).toBe('http://localhost:4000')
+    expect(fetch).toHaveBeenCalledWith('http://localhost:4000', expect.anything())
+  })
+
+  it('rejects in dev when the dev server never answers', async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    })
+    await expect(
+      resolveNuxtUrl({
+        ...base,
+        isDev: true,
+        env: {},
+        fetch: down,
+        devTimeoutMs: 30,
+        devIntervalMs: 5
+      })
+    ).rejects.toThrow(/not reachable at http:\/\/localhost:3000/)
   })
 
   it('starts the embedded server when not in dev', async () => {
@@ -243,10 +265,56 @@ describe('describeStartupError', () => {
     const { title, content } = describeStartupError(new Error('Cannot find module /x/index.mjs'))
     expect(title).toBe('Unable to start the application')
     expect(content).toContain('Cannot find module /x/index.mjs')
-    expect(content).toContain('The embedded Nuxt server failed to start.')
+    expect(content).toContain('The Nuxt server failed to start.')
   })
 
   it('stringifies non-Error values', () => {
     expect(describeStartupError('boom').content).toContain('boom')
+  })
+})
+
+describe('waitForDevServer', () => {
+  it('resolves as soon as the server answers, whatever the status', async () => {
+    const fetch = vi.fn(async () => new Response('missing', { status: 404 }))
+    await expect(waitForDevServer('http://localhost:3000', { fetch })).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('keeps polling while the server is still starting', async () => {
+    let calls = 0
+    const fetch = vi.fn(async () => {
+      calls += 1
+      if (calls < 3) throw new TypeError('fetch failed')
+      return new Response('ok')
+    })
+    await waitForDevServer('http://localhost:3000', { fetch, timeoutMs: 1000, intervalMs: 5 })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('rejects with a hint to start nuxt dev after the timeout', async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    })
+    const error = await waitForDevServer('http://localhost:3000', {
+      fetch,
+      timeoutMs: 30,
+      intervalMs: 5
+    }).catch((e: Error) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('not reachable at http://localhost:3000')
+    expect((error as Error).message).toContain('pnpm dev')
+    expect((error as Error).message).toContain('NUXT_DEV_URL')
+  })
+
+  it('aborts a request that hangs so the timeout still applies', async () => {
+    const fetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+    await expect(
+      waitForDevServer('http://localhost:3000', { fetch, timeoutMs: 50, intervalMs: 5 })
+    ).rejects.toThrow(/not reachable/)
   })
 })
