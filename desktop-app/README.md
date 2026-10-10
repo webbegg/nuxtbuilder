@@ -64,7 +64,7 @@ Releases are built locally; there are no auto-updates and no CI.
 | Windows | `pnpm build:win`   | `dist/nxdesktop-app-<version>-setup.exe` (NSIS) | Windows (not yet verified)    |
 | macOS   | `pnpm build:mac`   | `dist/nxdesktop-app-<version>.dmg`              | macOS only (not yet verified) |
 
-`pnpm build:unpack` produces an unpacked app for quick local runs (in `dist/linux-unpacked/` when built on Linux; other operating systems use their own `dist/*-unpacked` directory).
+`pnpm build:unpack` produces an unpacked app for quick local runs (in `dist/linux-unpacked/` when built on Linux; `dist/win-unpacked/` on Windows, `dist/mac*/` on macOS).
 
 Builds are unsigned. On Linux the AppImage runs directly
 (`./dist/nxdesktop-app-<version>.AppImage`). If it refuses to start because Chromium's sandbox
