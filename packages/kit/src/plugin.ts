@@ -78,13 +78,13 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
 ) {
   const { meta, defaults, moduleDependencies, main, setup } = options
   assertPluginId(meta.id)
-  const namespace = createNamespace(meta.id)
+  const namespace = { ...createNamespace(meta.id), ...(meta.configKey && { configKey: meta.configKey }) }
   const contribution = main && resolveMainContribution(meta.id, main, meta.url)
 
   return defineNuxtModule<TOptions>({
     meta: {
       name: meta.name ?? `@nuxtbuilder/plugin-${meta.id}`,
-      configKey: meta.configKey ?? namespace.configKey,
+      configKey: namespace.configKey,
       ...(meta.version !== undefined && { version: meta.version })
     },
     defaults,

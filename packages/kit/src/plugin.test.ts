@@ -107,6 +107,15 @@ describe('defineDesktopPlugin setup', () => {
     )
   })
 
+  it('exposes the effective config key on the context when meta.configKey is set', async () => {
+    const setup = vi.fn()
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes', configKey: 'notes' }, setup })
+
+    await plugin({}, fakeNuxt().nuxt)
+
+    expect(setup.mock.calls[0]![2].configKey).toBe('notes')
+  })
+
   it('throws a clear error when ctx.resolve is used without meta.url', async () => {
     let resolveError: unknown
     const plugin = defineDesktopPlugin({
