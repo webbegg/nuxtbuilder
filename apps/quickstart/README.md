@@ -75,6 +75,7 @@ The packaged app finds the embedded server like this (`resolveNuxtEntry` in
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` and `renovate.json` in this folder come from the original single-app
-repository. GitHub and Renovate only read their configuration from the repository root, so neither
-has any effect here. A root CI workflow for the workspace is not set up yet.
+The workspace CI lives at the repository root (`.github/workflows/ci.yml`) and lints, typechecks
+and tests this app with the rest of the workspace, then runs `build:nuxt` and `build:electron`.
+`renovate.json` in this folder comes from the original single-app repository; Renovate only reads
+its configuration from the repository root, so it has no effect here.

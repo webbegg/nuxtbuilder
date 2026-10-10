@@ -75,6 +75,6 @@ repository root:
 
 ## Continuous integration
 
-`apps/quickstart/.github/workflows/ci.yml` is inherited from the original single-app repository.
-GitHub only reads workflows from the repository root `.github/workflows`, so it never runs. A root
-workflow for the workspace is not set up yet.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, on Ubuntu with Node 24:
+a frozen-lockfile install, then `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the quickstart's
+`build:nuxt` and `build:electron`. It does not package the app or run on Windows or macOS.
