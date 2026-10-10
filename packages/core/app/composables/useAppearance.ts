@@ -1,5 +1,5 @@
-import { applyAppearance, DEFAULT_APPEARANCE, updateAppearance, type Appearance } from '~/utils/appearance'
-import { safeStorage, selectPersistence } from '~/utils/appearance-persistence'
+import { applyAppearance, DEFAULT_APPEARANCE, updateAppearance, type Appearance } from '../utils/appearance'
+import { safeStorage, selectPersistence } from '../utils/appearance-persistence'
 
 /**
  * UI-facing appearance state. Wiring only: merge/apply/rollback logic lives in

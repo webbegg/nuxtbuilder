@@ -43,13 +43,12 @@ Start the development server on `http://localhost:3000`:
 pnpm dev
 ```
 
-## Tests
+## Framework layer
 
-Run the unit tests (vitest, plain Node; covers the Electron preset server lifecycle in `presets/electron/server.ts`):
-
-```bash
-pnpm test
-```
+The app shell, appearance settings, window chrome, SPA mode and the Electron Nitro preset come from
+the `@nuxtbuilder/core` layer (`extends` in `nuxt.config.ts`); their tests run in `packages/core`.
+This app only adds its own content (`app/pages/index.vue`, `app/components/AppLogo.vue`, head
+metadata). A same-named file here overrides the layer's.
 
 ## Production
 
@@ -68,7 +67,7 @@ pnpm preview
 ### Desktop build
 
 With `NUXT_DESKTOP=1` (set by `packages/electron`'s `build:nuxt`), Nitro uses the `electron` preset in
-`presets/electron`: same output as `node-server`, but `.output/server/index.mjs` exports
+`packages/core/presets/electron`: same output as `node-server`, but `.output/server/index.mjs` exports
 `start({ host, port })` -> `{ url, close() }` instead of listening on import, and installs no
 signal or `uncaughtException` handlers. The Electron main process owns the server lifecycle.
 
