@@ -4,6 +4,6 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['presets/**/*.test.ts']
+    include: ['presets/**/*.test.ts', 'app/utils/**/*.test.ts']
   }
 })
