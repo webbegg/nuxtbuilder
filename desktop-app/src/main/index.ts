@@ -4,10 +4,12 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeTheme,
   session,
   type IpcMainInvokeEvent
 } from 'electron'
 import { join } from 'path'
+import fs from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import {
   createQuitHandler,
@@ -16,21 +18,56 @@ import {
   type NuxtServer
 } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
+import { createAppearanceHandlers } from './appearance-ipc'
+import { createAppearanceStore, type Appearance } from './appearance-store'
+import { buildChromeOptions, overlayFor, resolveWindowColors } from './window-chrome'
 import { withCsp } from './csp'
 import icon from '../../resources/icon.png?asset'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
+
+// Latest preferences, loaded before the first window and updated on every accepted set.
+let currentAppearance: Appearance
+
+// Electron glue (not unit-tested; the logic lives in window-chrome.ts).
+function syncAllWindows(): void {
+  const chrome = {
+    platform: process.platform,
+    dark: nativeTheme.shouldUseDarkColors,
+    neutral: currentAppearance.neutral
+  }
+  const overlay = overlayFor(chrome)
+  const { background } = resolveWindowColors(chrome)
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) continue
+    window.setBackgroundColor(background)
+    if (overlay) window.setTitleBarOverlay(overlay)
+  }
+}
+
+function applyNativeAppearance(appearance: Appearance): void {
+  currentAppearance = appearance
+  nativeTheme.themeSource = appearance.colorMode
+  syncAllWindows()
+}
 
 function createWindow(nuxtUrl: string): void {
   const nuxtOrigin = new URL(nuxtUrl).origin
 
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: 1200,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
+    ...buildChromeOptions({
+      platform: process.platform,
+      dark: nativeTheme.shouldUseDarkColors,
+      neutral: currentAppearance.neutral
+    }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -58,12 +95,26 @@ function createWindow(nuxtUrl: string): void {
 }
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
-function registerIpcHandlers(trustedOrigin: string): void {
+function registerIpcHandlers(
+  trustedOrigin: string,
+  appearanceStore: ReturnType<typeof createAppearanceStore>
+): void {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
       throw new Error('Untrusted IPC sender')
     }
   }
+
+  const appearance = createAppearanceHandlers({
+    store: appearanceStore,
+    guard,
+    onApplied: applyNativeAppearance,
+    initial: currentAppearance
+  })
+  ipcMain.handle('desktop:get-appearance', (event) => appearance.get(event))
+  ipcMain.handle('desktop:set-appearance', (event, payload: unknown) =>
+    appearance.set(event, payload)
+  )
 
   ipcMain.handle('desktop:ping', (event) => {
     guard(event)
@@ -102,15 +153,26 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  const appearanceStore = createAppearanceStore({
+    filePath: join(app.getPath('userData'), 'appearance.json'),
+    fs
+  })
+
   let nuxt: NuxtServer
   try {
-    nuxt = await resolveNuxtUrl({
-      isDev: is.dev,
-      isPackaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath(),
-      env: process.env
-    })
+    // Load the stored preferences in parallel with the server start; the load never rejects.
+    const [loaded, resolved] = await Promise.all([
+      appearanceStore.load(),
+      resolveNuxtUrl({
+        isDev: is.dev,
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath(),
+        env: process.env
+      })
+    ])
+    currentAppearance = loaded
+    nuxt = resolved
   } catch (error) {
     // Without the server there is nothing to show: report it and exit.
     console.error('[nuxt] failed to start', error)
@@ -128,11 +190,14 @@ app.whenReady().then(async () => {
     createQuitHandler({ close: nuxt.close, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
   )
 
-  registerIpcHandlers(new URL(nuxtUrl).origin)
+  registerIpcHandlers(new URL(nuxtUrl).origin, appearanceStore)
 
   // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
   if (!is.dev) applyContentSecurityPolicy(new URL(nuxtUrl).origin)
 
+  // themeSource must be set before the window exists so the first paint matches.
+  nativeTheme.themeSource = currentAppearance.colorMode
+  nativeTheme.on('updated', syncAllWindows)
   createWindow(nuxtUrl)
 
   app.on('activate', function () {
