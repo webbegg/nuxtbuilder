@@ -1,0 +1,13 @@
+{
+  "name": "nuxtbuilder",
+  "private": true,
+  "description": "NuxtBuilder: a plugin-based framework for Nuxt desktop apps",
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "dev:nuxt": "pnpm --filter quickstart dev",
+    "dev:electron": "pnpm --filter @nuxtbuilder/electron dev"
+  },
+  "packageManager": "pnpm@12.9.1"
+}

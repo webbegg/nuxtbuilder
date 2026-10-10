@@ -1,0 +1,18 @@
+packages:
+  - apps/*
+  - packages/*
+  - plugins/*
+
+# Dependency lifecycle scripts are opt-in. Merged from the former
+# per-package settings (apps/quickstart workspace file and the
+# packages/electron `pnpm.onlyBuiltDependencies`).
+allowBuilds:
+  '@parcel/watcher': false
+  '@tailwindcss/oxide': false
+  # electron's postinstall downloads the Electron binary.
+  electron: true
+  esbuild: true
+  # Only needed for Squirrel.Windows targets; the project builds NSIS.
+  electron-winstaller: false
+  unrs-resolver: false
+  vue-demi: false
