@@ -96,11 +96,14 @@ describe('startServer', () => {
   })
 
   it('lets setup attach handlers to the server before listening', async () => {
-    const setup = vi.fn()
+    const listeningAtSetup: boolean[] = []
+    const setup = vi.fn((server: Server) => {
+      listeningAtSetup.push(server.listening)
+    })
     await boot({ setup })
 
     expect(setup).toHaveBeenCalledOnce()
-    expect(setup.mock.calls[0]![0]).toHaveProperty('listen')
+    expect(listeningAtSetup).toEqual([false])
   })
 
   it('does not install process-level handlers', async () => {
