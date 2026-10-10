@@ -16,3 +16,37 @@
   --color-green-900: #0A5331;
   --color-green-950: #052E16;
 }
+
+/* Window drag regions: the custom title bar replaces the native one. */
+@utility drag-region {
+  -webkit-app-region: drag;
+
+  & :is(button, a, input, textarea, select, [role="button"], [role="menuitem"]) {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@utility no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Window Controls Overlay (Windows/Linux): keep navbar content clear of the native buttons.
+   Both env() fallbacks make this evaluate to 0 in a regular browser. */
+@utility app-navbar {
+  padding-inline-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+
+  /* macOS traffic lights sit at the top-left: when the sidebar collapses into the mobile
+     drawer (below lg) the navbar leading area needs the inset. */
+  @media (max-width: 1023.98px) {
+    :root[data-desktop-platform="darwin"] & {
+      padding-inline-start: 5rem;
+    }
+  }
+}
+
+/* macOS: inset the sidebar header past the traffic lights. */
+@utility app-sidebar-header {
+  :root[data-desktop-platform="darwin"] & {
+    padding-inline-start: 5rem;
+  }
+}
