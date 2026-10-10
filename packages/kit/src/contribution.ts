@@ -12,6 +12,12 @@ declare module '@nuxt/schema' {
      * manifest the Electron build imports.
      */
     'desktop:main-contributions': (contributions: DesktopMainContribution[]) => HookResult
+    /**
+     * Called by the framework's collector. Plugins push an absolute directory
+     * onto `sources`; the collector writes one Tailwind `@source` per entry so
+     * utility classes used only inside a plugin reach the built CSS.
+     */
+    'desktop:tailwind-sources': (sources: string[]) => HookResult
   }
 }
 
@@ -48,5 +54,15 @@ export function registerMainContribution(
 ): void {
   nuxt.hook('desktop:main-contributions', (contributions) => {
     contributions.push(contribution)
+  })
+}
+
+/**
+ * Declares a directory Tailwind must scan for utility classes. Tailwind v4 only
+ * scans declared sources, and a plugin lives outside the app's layers.
+ */
+export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
+  nuxt.hook('desktop:tailwind-sources', (sources) => {
+    sources.push(dir)
   })
 }

@@ -1,11 +1,17 @@
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
-import { renderChannels, renderChannelTypes, renderMainContributions } from './render'
+import {
+  renderChannels,
+  renderChannelTypes,
+  renderMainContributions,
+  renderTailwindSources
+} from './render'
 
 // The framework's collector. Plugins push their main-process contribution through
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
-// module renders the files the Electron build imports into `.nuxt/desktop/`.
+// module renders the files the Electron build imports into `.nuxt/desktop/`. It
+// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`).
 export default defineNuxtModule({
   meta: { name: '@nuxtbuilder/core/desktop' },
   setup(_options, nuxt) {
@@ -18,6 +24,14 @@ export default defineNuxtModule({
       await nuxt.callHook('desktop:main-contributions', list)
       assertValidContributions(list)
       return list
+    })()
+
+    // Same lazy, memoized collection for the directories Tailwind must scan.
+    let collectedSources: Promise<string[]> | undefined
+    const collectSources = () => collectedSources ??= (async () => {
+      const dirs: string[] = []
+      await nuxt.callHook('desktop:tailwind-sources', dirs)
+      return dirs
     })()
 
     // Nuxt only logs an error thrown by a template's `getContents` and carries on
@@ -45,6 +59,13 @@ export default defineNuxtModule({
       filename: 'desktop/channels.d.ts',
       write: true,
       getContents: async () => renderChannelTypes(await collect())
+    })
+
+    // Imported by core's `main.css` (`#build/desktop/sources.css`), like Nuxt UI's `ui.css`.
+    addTemplate({
+      filename: 'desktop/sources.css',
+      write: true,
+      getContents: async () => renderTailwindSources(await collectSources())
     })
   }
 })

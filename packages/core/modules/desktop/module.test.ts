@@ -21,6 +21,12 @@ const plugin = (contribution: DesktopMainContribution) => (_options: unknown, ho
   })
 }
 
+const sourcesPlugin = (...dirs: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:tailwind-sources', (sources) => {
+    sources.push(...dirs)
+  })
+}
+
 async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
     cwd: rootDir,
@@ -52,6 +58,17 @@ describe('desktop collector module', () => {
     expect(await read('main-contributions.mjs')).toContain('export default []')
     expect(await read('channels.mjs')).toContain('Object.freeze([])')
     expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
+    expect(await read('sources.css')).not.toContain('@source')
+  }, 60_000)
+
+  it('writes one @source per plugin directory to sources.css, deduped and sorted', async () => {
+    const read = await generate(
+      sourcesPlugin('/plugins/notes', '/plugins/clock'),
+      sourcesPlugin('/plugins/notes')
+    )
+    const css = await read('sources.css')
+    expect(css).toContain('@source "/plugins/clock";\n@source "/plugins/notes";\n')
+    expect(css.match(/@source/g)).toHaveLength(2)
   }, 60_000)
 
   it('collects contributions from plugins registered after the collector', async () => {

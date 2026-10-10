@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -85,6 +86,17 @@ describe('hello plugin module', () => {
         channels: ['plugin:hello:greet']
       }
     ])
+  })
+
+  it('asks Tailwind to scan its own folder, which holds the components', async () => {
+    await hello({}, nuxt)
+
+    expect(hook).toHaveBeenCalledWith('desktop:tailwind-sources', expect.any(Function))
+    const call = hook.mock.calls.find(([name]) => name === 'desktop:tailwind-sources')!
+    const sources: string[] = []
+    await call[1](sources)
+    expect(sources).toEqual([fileURLToPath(new URL('.', import.meta.url)).replace(/[\\/]$/, '')])
+    expect(isNotEmptyDir(join(sources[0]!, 'runtime', 'components'))).toBe(true)
   })
 
   it('declares every channel its main module handles', async () => {

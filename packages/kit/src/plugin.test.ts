@@ -152,7 +152,28 @@ describe('defineDesktopPlugin setup', () => {
     ])
   })
 
-  it('does not register the hook when main is omitted', async () => {
+  it('does not register the main hook when main is omitted', async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'hello', url: PLUGIN_URL } })
+    const { nuxt, hook } = fakeNuxt()
+
+    await plugin({}, nuxt)
+
+    expect(hook).not.toHaveBeenCalledWith('desktop:main-contributions', expect.anything())
+  })
+
+  it("contributes the plugin's own directory as a Tailwind source", async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes', url: PLUGIN_URL } })
+    const { nuxt, hook } = fakeNuxt()
+
+    await plugin({}, nuxt)
+
+    expect(hook).toHaveBeenCalledWith('desktop:tailwind-sources', expect.any(Function))
+    const sources: string[] = []
+    await hook.mock.calls.find(([name]) => name === 'desktop:tailwind-sources')![1](sources)
+    expect(sources).toEqual(['/plugins/my-notes'])
+  })
+
+  it('contributes no Tailwind source without meta.url', async () => {
     const plugin = defineDesktopPlugin({ meta: { id: 'hello' } })
     const { nuxt, hook } = fakeNuxt()
 

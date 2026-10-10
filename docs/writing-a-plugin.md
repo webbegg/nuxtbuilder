@@ -49,7 +49,8 @@ export default defineDesktopPlugin({
 
 - `id` (required): lowercase kebab-case, such as `my-notes`. It drives every namespace, and an
   invalid id throws when the plugin is defined.
-- `url`: pass `import.meta.url`. It is required for `ctx.resolve` and for a relative `main.entry`.
+- `url`: pass `import.meta.url`. It is required for `ctx.resolve` and for a relative `main.entry`, and
+  it makes the plugin's directory a Tailwind source (see below).
 - `configKey`: the `nuxt.config` key for the plugin options. Defaults to the camelCase id.
 - `name` and `version` are optional; the module name defaults to `@nuxtbuilder/plugin-<id>`.
 
@@ -67,6 +68,17 @@ export default defineDesktopPlugin({
 
 Everything else stays plain `nuxt/kit`: the kit has no wrapper for pages or composables, so use
 `extendPages` and `addImportsDir` directly, as above. The kit does not block other `nuxt/kit` calls.
+
+### Tailwind
+
+Tailwind v4 only scans the sources it is told about, and a plugin sits outside the app and its
+layers. So `defineDesktopPlugin` registers the directory of `meta.url` as a Tailwind source: a
+utility class used only inside the plugin, such as `ml-2` in `plugins/hello`, reaches the built CSS
+with no setup. The framework writes the directories to `.nuxt/desktop/sources.css` and core's
+`main.css` imports it. The whole directory is scanned recursively, so keep `meta.url` in the folder
+that holds your components (`src/` for `plugins/hello`, the build output for a published package).
+Without `meta.url` nothing is scanned and plugin-only classes are dropped, which is another reason to
+always pass it.
 
 ## Main-process half
 
@@ -178,9 +190,6 @@ plugin (`pnpm typecheck` in `apps/quickstart`).
 
 ## Known limitations
 
-- **Tailwind does not scan plugin folders yet.** A utility class used only inside a plugin is
-  missing from the built CSS. Workaround: reuse classes the app (or its layers) already emits, as
-  `plugins/hello` does. A framework fix is an open follow-up.
 - **Do not call `handle` twice for the same channel.** `handle` buffers without checking, and the
   second registration fails when the handlers are handed to `ipcMain`. Startup then fails with an
   error naming the plugin, after the first handler was already registered; the app exits anyway.

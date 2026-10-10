@@ -30,6 +30,8 @@ export default defineDesktopPlugin({
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
   core framework module calls to collect contributions.
+- With `meta.url`, the plugin's directory is also pushed through the `desktop:tailwind-sources`
+  hook, so core scans it for Tailwind utility classes (`@source`). Without `meta.url`, nothing is scanned.
 
 ## `defineDesktopMain` (`@nuxtbuilder/kit/main`)
 

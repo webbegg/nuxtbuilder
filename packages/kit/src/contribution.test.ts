@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { registerMainContribution, resolveMainContribution } from './contribution'
+import {
+  registerMainContribution,
+  registerTailwindSource,
+  resolveMainContribution
+} from './contribution'
 
 const PLUGIN_URL = 'file:///plugins/hello/index.ts'
 
@@ -63,5 +67,17 @@ describe('registerMainContribution', () => {
     const list: unknown[] = [{ id: 'earlier' }]
     await hook.mock.calls[0]![1](list)
     expect(list).toEqual([{ id: 'earlier' }, contribution])
+  })
+})
+
+describe('registerTailwindSource', () => {
+  it('pushes the directory onto the desktop:tailwind-sources hook', async () => {
+    const hook = vi.fn()
+    registerTailwindSource({ hook }, '/plugins/hello')
+
+    expect(hook).toHaveBeenCalledWith('desktop:tailwind-sources', expect.any(Function))
+    const sources: string[] = ['/plugins/other']
+    await hook.mock.calls[0]![1](sources)
+    expect(sources).toEqual(['/plugins/other', '/plugins/hello'])
   })
 })
