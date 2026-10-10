@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
-import { renderChannels, renderChannelTypes, renderMainContributions } from './render'
+import {
+  renderChannels,
+  renderChannelTypes,
+  renderMainContributions,
+  renderTailwindSources
+} from './render'
 
 const notes: DesktopMainContribution = {
   id: 'notes',
@@ -116,5 +121,38 @@ describe('renderChannelTypes', () => {
       'export type DesktopChannel = "plugin:notes:save" | "plugin:notes:list" | "plugin:clock:now"'
     )
     expect(source).toContain('declare const channels: readonly DesktopChannel[]')
+  })
+})
+
+describe('renderTailwindSources', () => {
+  it('emits a comment and no @source when there are no plugins', () => {
+    const css = renderTailwindSources([])
+    expect(css).toMatch(/^\/\* GENERATED/)
+    expect(css).not.toContain('@source')
+  })
+
+  it('emits one @source line per directory', () => {
+    const css = renderTailwindSources(['/plugins/notes', '/plugins/clock'])
+    expect(css).toContain('@source "/plugins/clock";\n')
+    expect(css).toContain('@source "/plugins/notes";\n')
+  })
+
+  it('sorts and dedupes, so module order does not change the output', () => {
+    const forward = renderTailwindSources(['/plugins/b', '/plugins/a', '/plugins/b'])
+    expect(forward.match(/@source/g)).toHaveLength(2)
+    expect(forward.indexOf('/plugins/a')).toBeLessThan(forward.indexOf('/plugins/b'))
+    expect(renderTailwindSources(['/plugins/a', '/plugins/b'])).toBe(forward)
+  })
+
+  it('normalizes Windows drive and UNC paths to forward slashes', () => {
+    const css = renderTailwindSources(['D:\\apps\\a', '\\\\server\\share\\b'])
+    expect(css).toContain('@source "D:/apps/a";')
+    expect(css).toContain('@source "//server/share/b";')
+    expect(css).not.toContain('\\')
+  })
+
+  it('escapes quotes and backslashes of a POSIX path inside the CSS string', () => {
+    const css = renderTailwindSources(['/plugins/we"ird\\dir'])
+    expect(css).toContain('@source "/plugins/we\\"ird\\\\dir";')
   })
 })

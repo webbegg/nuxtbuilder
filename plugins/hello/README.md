@@ -29,7 +29,7 @@ export default defineNuxtConfig({ modules: ['@nuxtbuilder/plugin-hello'] })
 
 ## Notes
 
-- Tailwind scans the app and its layers only, not a plugin's folder. A utility class used
-  only inside a plugin is not generated unless the app uses it somewhere too.
+- Tailwind scans this plugin's folder automatically (`meta.url` in `src/module.ts`), so
+  `ml-2` in `Greeting.vue`, used nowhere else, is still generated.
 - Run `pnpm test` here for the module and main-process tests; `src/runtime` is
   type-checked by the app that installs the plugin (`pnpm typecheck` in `apps/quickstart`).

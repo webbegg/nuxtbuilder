@@ -1,7 +1,12 @@
-import { isAbsolute } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ModuleDefinition, ModuleOptions, Nuxt } from '@nuxt/schema'
 import { addComponentsDir, addServerHandler, createResolver, defineNuxtModule } from 'nuxt/kit'
-import { registerMainContribution, resolveMainContribution } from './contribution'
+import {
+  registerMainContribution,
+  registerTailwindSource,
+  resolveMainContribution
+} from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
 import type { DesktopPluginMain, DesktopPluginMeta } from './types'
 
@@ -80,6 +85,8 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
   assertPluginId(meta.id)
   const namespace = { ...createNamespace(meta.id), ...(meta.configKey && { configKey: meta.configKey }) }
   const contribution = main && resolveMainContribution(meta.id, main, meta.url)
+  // The plugin's own directory, so classes used only in its components are generated.
+  const tailwindSource = meta.url ? dirname(fileURLToPath(meta.url)) : undefined
 
   return defineNuxtModule<TOptions>({
     meta: {
@@ -91,6 +98,7 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
     moduleDependencies,
     async setup(resolvedOptions, nuxt) {
       if (contribution) registerMainContribution(nuxt, contribution)
+      if (tailwindSource) registerTailwindSource(nuxt, tailwindSource)
       await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url))
     }
   })
