@@ -51,13 +51,21 @@ The Nuxt client can use the sandbox-safe `window.desktop` API through `useDeskto
 
 Tests: `pnpm test` (vitest).
 
-```bash
-# For windows
-$ pnpm build:win
+### Release
 
-# For macOS
-$ pnpm build:mac
+Releases are built locally; there are no auto-updates and no CI.
 
-# For Linux
-$ pnpm build:linux
-```
+1. Bump `version` in `package.json` (it names the artifact).
+2. Build on the target operating system:
+
+| Target  | Command            | Output                                          | Where it builds              |
+| ------- | ------------------ | ----------------------------------------------- | ---------------------------- |
+| Linux   | `pnpm build:linux` | `dist/nxdesktop-app-<version>.AppImage`         | Linux (verified)             |
+| Windows | `pnpm build:win`   | `dist/nxdesktop-app-<version>-setup.exe` (NSIS) | Windows (or Linux with wine) |
+| macOS   | `pnpm build:mac`   | `dist/nxdesktop-app-<version>.dmg`              | macOS only                   |
+
+`pnpm build:unpack` produces an unpacked app in `dist/linux-unpacked/` for quick local runs.
+
+Builds are unsigned. On Linux the AppImage runs directly
+(`./dist/nxdesktop-app-<version>.AppImage`); if Chromium's sandbox helper is not configured on
+the machine, pass `--no-sandbox`.

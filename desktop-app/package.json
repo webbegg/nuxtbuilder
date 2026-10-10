@@ -21,8 +21,7 @@
     "build:nuxt": "node scripts/build-nuxt.mjs"
   },
   "dependencies": {
-    "@electron-toolkit/utils": "^4.0.0",
-    "electron-updater": "^6.3.9"
+    "@electron-toolkit/utils": "^4.0.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "3.0.0",
