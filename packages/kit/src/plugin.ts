@@ -1,0 +1,97 @@
+import { isAbsolute } from 'node:path'
+import type { ModuleDefinition, ModuleOptions, Nuxt } from '@nuxt/schema'
+import { addComponentsDir, addServerHandler, createResolver, defineNuxtModule } from 'nuxt/kit'
+import { registerMainContribution, resolveMainContribution } from './contribution'
+import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
+import type { DesktopPluginMain, DesktopPluginMeta } from './types'
+
+type ModuleDef<TOptions extends ModuleOptions> = ModuleDefinition<TOptions, Partial<TOptions>, false>
+
+export interface ServerRouteOptions {
+  /** HTTP method; all methods when omitted. */
+  method?: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options'
+}
+
+/** Handed to `setup`: namespaces derived from the id and thin enforcing wrappers. */
+export interface DesktopPluginContext extends PluginNamespace {
+  /** Resolves a path against the plugin's own location (`meta.url`). */
+  resolve(...paths: string[]): string
+  /**
+   * `addServerHandler` restricted to the plugin namespace: `route` must start
+   * with `apiPrefix`. `handler` may be absolute or relative to `meta.url`.
+   */
+  addServerRoute(route: string, handler: string, options?: ServerRouteOptions): void
+  /** `addComponentsDir` with the PascalCase id as component prefix. */
+  addComponentsDir(dir: string): void
+}
+
+export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
+  meta: DesktopPluginMeta
+  /** Default options, merged under `nuxt.config[configKey]`. */
+  defaults?: ModuleDef<TOptions>['defaults']
+  /** Other Nuxt modules this plugin needs, as in `defineNuxtModule`. */
+  moduleDependencies?: ModuleDef<TOptions>['moduleDependencies']
+  /** Main-process contribution; see `@nuxtbuilder/kit/main`. */
+  main?: DesktopPluginMain
+  /**
+   * Build-time setup. Same `(options, nuxt)` arguments as a Nuxt module, plus
+   * the plugin context. Plain `nuxt/kit` calls remain available.
+   */
+  setup?(options: TOptions, nuxt: Nuxt, ctx: DesktopPluginContext): void | Promise<void>
+}
+
+function createContext(namespace: PluginNamespace, url: string | undefined): DesktopPluginContext {
+  const { id, apiPrefix, componentPrefix } = namespace
+
+  const resolve = (...paths: string[]): string => {
+    if (!url) {
+      throw new Error(`Plugin "${id}": ctx.resolve needs meta.url (pass import.meta.url).`)
+    }
+    return createResolver(url).resolve(...paths)
+  }
+  const resolvePath = (path: string): string => (isAbsolute(path) ? path : resolve(path))
+
+  return {
+    ...namespace,
+    resolve,
+    addServerRoute(route, handler, options = {}) {
+      if (!route.startsWith(apiPrefix) || route.split('/').includes('..')) {
+        throw new Error(
+          `Plugin "${id}": server route "${route}" must live under "${apiPrefix}".`
+        )
+      }
+      addServerHandler({ route, ...options, handler: resolvePath(handler) })
+    },
+    addComponentsDir(dir) {
+      addComponentsDir({ path: resolvePath(dir), prefix: componentPrefix })
+    }
+  }
+}
+
+/**
+ * Defines a desktop plugin: a Nuxt module with a validated id, namespaces
+ * derived from it, and an optional Electron main-process contribution.
+ * Validation errors are thrown when the plugin is defined.
+ */
+export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptions>(
+  options: DesktopPluginOptions<TOptions>
+) {
+  const { meta, defaults, moduleDependencies, main, setup } = options
+  assertPluginId(meta.id)
+  const namespace = createNamespace(meta.id)
+  const contribution = main && resolveMainContribution(meta.id, main, meta.url)
+
+  return defineNuxtModule<TOptions>({
+    meta: {
+      name: meta.name ?? `@nuxtbuilder/plugin-${meta.id}`,
+      configKey: meta.configKey ?? namespace.configKey,
+      ...(meta.version !== undefined && { version: meta.version })
+    },
+    defaults,
+    moduleDependencies,
+    async setup(resolvedOptions, nuxt) {
+      if (contribution) registerMainContribution(nuxt, contribution)
+      await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url))
+    }
+  })
+}
