@@ -8,10 +8,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes its run; every main push keeps its run.
+# A pull request shares one group per branch, so a newer push cancels its older run.
+# A main push gets a group per commit: a shared group keeps only one pending run and
+# cancels the rest, which would leave intermediate main commits without a result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   ci:
