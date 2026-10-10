@@ -67,8 +67,8 @@ function withTimeout<T>(id: string, ms: number, run: () => Promise<T>): Promise<
  * channel or an untrusted page.
  *
  * Failure policy: fail fast. The first plugin whose module throws while loading,
- * whose `register` throws or rejects, that handles an undeclared channel, or that
- * does not finish within `timeoutMs` aborts the registration with an error naming the
+ * whose `register` throws or rejects, that handles an undeclared channel or the same
+ * channel twice, or that does not finish within `timeoutMs` aborts the registration with an error naming the
  * plugin; later plugins are not registered. The caller reports it as a startup error.
  * Skipping the plugin would leave the app running with a feature silently missing
  * and its renderer calls rejecting, which is harder to diagnose than a startup
@@ -88,7 +88,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
 }: RegisterPluginsOptions<E>): Promise<void> {
   for (const { id, channels, load } of contributions) {
     const declared = new Set(channels)
-    const handlers: Array<[channel: string, handler: DesktopMainHandler]> = []
+    const handlers = new Map<string, DesktopMainHandler>()
     let open = true
     const handle = (channel: string, handler: DesktopMainHandler): void => {
       if (!open) {
@@ -102,7 +102,12 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
             'Declare it in the plugin `main.channels` option.'
         )
       }
-      handlers.push([channel, handler])
+      if (handlers.has(channel)) {
+        throw new PluginContributionError(
+          `Plugin "${id}" called handle("${channel}") twice. Each channel takes one handler.`
+        )
+      }
+      handlers.set(channel, handler)
     }
     try {
       await withTimeout(id, timeoutMs, async () => {

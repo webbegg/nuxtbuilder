@@ -81,8 +81,8 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
   `import()` of its main module. The bundler keeps each module as a chunk next to `index.cjs`, so
   plugin code is not evaluated while the main bundle loads.
 - At startup the main process loads each plugin's module and calls its `register({ handle })`
-  before the window loads. `handle(channel, handler)` accepts only channels that plugin declared and
-  runs the trusted-sender guard before every call (same check as the appearance channels).
+  before the window loads. `handle(channel, handler)` accepts only channels that plugin declared, one
+  handler per channel, and runs the trusted-sender guard before every call (same check as the appearance channels).
   Handlers reach `ipcMain` only after the plugin's `register` has finished, so a plugin that fails
   registers nothing.
 - If a plugin's module throws while loading, its `register` throws or rejects, or loading plus
