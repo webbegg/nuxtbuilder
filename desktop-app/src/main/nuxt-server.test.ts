@@ -216,6 +216,12 @@ describe('closeWithTimeout', () => {
     expect(l.error).toHaveBeenCalledOnce()
   })
 
+  it('reports "error" for a close failure whose message looks like a timeout', async () => {
+    const failure = (): Promise<void> =>
+      Promise.reject(new Error('Timed out talking to the database'))
+    expect(await closeWithTimeout(failure, 1000, log())).toBe('error')
+  })
+
   it('does not leave the timer pending after a fast close', async () => {
     vi.useFakeTimers()
     try {

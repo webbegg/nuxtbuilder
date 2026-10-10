@@ -45,10 +45,15 @@ export interface StartOptions {
   timeoutMs?: number
 }
 
+/** Raised only by `withTimeout`, so callers can tell a timeout from any other failure. */
+class TimeoutError extends Error {
+  override name = 'TimeoutError'
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms)
+    timer = setTimeout(() => reject(new TimeoutError(message)), ms)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
@@ -157,8 +162,7 @@ export async function closeWithTimeout(
     return 'closed'
   } catch (error) {
     log.error('[nuxt] failed to close cleanly', error)
-    const timedOut = error instanceof Error && /^Timed out/.test(error.message)
-    return timedOut ? 'timeout' : 'error'
+    return error instanceof TimeoutError ? 'timeout' : 'error'
   }
 }
 
