@@ -1,4 +1,4 @@
-import type { DesktopStorage } from '@nuxtbuilder/kit/main'
+import type { DesktopSecrets, DesktopStorage } from '@nuxtbuilder/kit/main'
 import type { RuntimeDeps } from './deps'
 import { meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
@@ -43,7 +43,12 @@ export interface CalendarSyncOptions extends RuntimeDeps {
    * `refresh` asks for a new one even if the current one has not expired.
    */
   accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
-  /** Keeps the sync token and the last known meetings across restarts. */
+  /**
+   * Keeps the sync token and the last known meetings across restarts, encrypted: they hold
+   * meeting titles, organizers and video links.
+   */
+  secrets: DesktopSecrets
+  /** Plain storage, where an earlier version kept them; `load` deletes what is left there. */
   storage: DesktopStorage
 }
 
@@ -104,6 +109,7 @@ interface StoredState {
 export function createCalendarSync({
   meetings,
   accessToken,
+  secrets,
   storage,
   fetch,
   now,
@@ -220,7 +226,7 @@ export function createCalendarSync({
       meetings: [...state.meetings.values()]
     }
     stored = true
-    write(() => storage.set(KEY, value), 'cannot save the synced meetings')
+    write(() => secrets.set(KEY, JSON.stringify(value)), 'cannot save the synced meetings')
   }
 
   const run = async (): Promise<void> => {
@@ -274,16 +280,17 @@ export function createCalendarSync({
 
   return {
     async load() {
-      let value: unknown
+      write(() => storage.delete(KEY), 'cannot delete the meetings an earlier version stored unencrypted')
+      let value: string | undefined
       try {
-        value = await storage.get(KEY)
+        value = await secrets.get(KEY)
       } catch (error) {
         log.error('[google-calendar] cannot read the synced meetings', error)
         stored = true
         return
       }
       stored = value !== undefined
-      state = parseState(value)
+      state = value === undefined ? undefined : parseState(parseJson(value))
     },
     start() {
       if (active) return void sync()
@@ -301,7 +308,7 @@ export function createCalendarSync({
       state = undefined
       if (stored) {
         stored = false
-        write(() => storage.delete(KEY), 'cannot forget the synced meetings')
+        write(() => secrets.delete(KEY), 'cannot forget the synced meetings')
       }
     },
     async stop() {
@@ -310,6 +317,14 @@ export function createCalendarSync({
       await running
       await writes
     }
+  }
+}
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
   }
 }
 

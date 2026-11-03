@@ -6,6 +6,7 @@ import { createGoogleCalendarMain } from './main'
 import {
   fakeClock,
   fakeGoogleCalendar,
+  fakeSecrets,
   fakeStorage,
   flush,
   type FakeClock,
@@ -48,7 +49,11 @@ function event(id: string, start: number, overrides: Partial<GoogleEvent> = {}):
 }
 
 /** A fake main-module context; the secret store holds a Google session unless `signedOut`. */
-function fakeContext(storage: ReturnType<typeof fakeStorage>, signedOut: boolean) {
+function fakeContext(
+  storage: ReturnType<typeof fakeStorage>,
+  secrets: ReturnType<typeof fakeSecrets>,
+  signedOut: boolean
+) {
   const ctx = fakeDesktopMainContext({
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
     openExternal: vi.fn(async () => {}),
@@ -58,9 +63,11 @@ function fakeContext(storage: ReturnType<typeof fakeStorage>, signedOut: boolean
       expiresIn: 3600,
       idToken: `e30.${Buffer.from(JSON.stringify({ email: 'me@example.com' })).toString('base64url')}.sig`
     })),
-    storage
+    storage,
+    secrets
   })
-  if (!signedOut) ctx.secretValues.set('session', SESSION)
+  if (signedOut) secrets.values.delete('session')
+  else secrets.values.set('session', SESSION)
   return ctx
 }
 
@@ -109,6 +116,7 @@ interface Options {
   calendar?: FakeGoogleCalendar
   clock?: FakeClock
   storage?: ReturnType<typeof fakeStorage>
+  secrets?: ReturnType<typeof fakeSecrets>
   signedOut?: boolean
   /** Starts with Google unreachable. */
   offline?: boolean
@@ -119,9 +127,10 @@ async function started(options: Options = {}) {
   const calendar = options.calendar ?? fakeGoogleCalendar()
   const clock = options.clock ?? fakeClock(NOW)
   const storage = options.storage ?? fakeStorage()
+  const secrets = options.secrets ?? fakeSecrets()
   const network: Network = { offline: options.offline ?? false, refreshes: 0 }
   const log = { error: vi.fn() }
-  const ctx = fakeContext(storage, options.signedOut ?? false)
+  const ctx = fakeContext(storage, secrets, options.signedOut ?? false)
   const before = calendar.requests.length
   await createGoogleCalendarMain({
     now: clock.now,
@@ -162,7 +171,7 @@ async function started(options: Options = {}) {
   /** The query parameters of this plugin instance's calendar requests, in order. */
   const queries = () =>
     calendar.requests.slice(before).map((url) => Object.fromEntries(url.searchParams))
-  return { ctx, calendar, clock, storage, network, log, call, resume, stop, alert, alerted, trayLabels, queries }
+  return { ctx, calendar, clock, storage, secrets, network, log, call, resume, stop, alert, alerted, trayLabels, queries }
 }
 
 describe('google-calendar sync: first sync', () => {
@@ -457,14 +466,14 @@ describe('google-calendar sync: an access token Google no longer accepts', () =>
   it('asks to sign in again when the refresh after a 401 finds the session revoked', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
-    const { clock, network, storage, queries, trayLabels } = await started({ calendar })
+    const { clock, network, secrets, queries, trayLabels } = await started({ calendar })
     calendar.acceptOnly('access-2')
     network.refused = true
 
     await clock.advance(SYNC_MS)
 
     expect(trayLabels()).toEqual(['Sign in to Google…'])
-    expect(storage.values.has('sync')).toBe(false)
+    expect(secrets.values.has('sync')).toBe(false)
     await clock.advance(5 * SYNC_MS)
     expect(queries()).toHaveLength(2)
   })
@@ -677,11 +686,11 @@ describe('google-calendar sync: across restarts', () => {
   it('continues from the stored syncToken after a restart', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + HOUR))
-    const storage = fakeStorage()
-    const first = await started({ calendar, storage })
+    const secrets = fakeSecrets()
+    const first = await started({ calendar, secrets })
     await first.stop()
     calendar.put(event('review', NOW + HOUR))
-    const second = await started({ calendar, storage, clock: fakeClock(NOW + MINUTE) })
+    const second = await started({ calendar, secrets, clock: fakeClock(NOW + MINUTE) })
     expect(second.queries()).toEqual([{ singleEvents: 'true', syncToken: 'sync-0-1' }])
     expect(second.trayLabels()).toEqual(['Next: Meeting standup at 10:00'])
     await second.clock.advanceTo(NOW + HOUR - MINUTE)
@@ -691,9 +700,9 @@ describe('google-calendar sync: across restarts', () => {
   it('alerts the last known meetings after a restart while Google cannot be reached', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + HOUR))
-    const storage = fakeStorage()
-    await (await started({ calendar, storage })).stop()
-    const second = await started({ calendar, storage, clock: fakeClock(NOW + MINUTE), offline: true })
+    const secrets = fakeSecrets()
+    await (await started({ calendar, secrets })).stop()
+    const second = await started({ calendar, secrets, clock: fakeClock(NOW + MINUTE), offline: true })
     await second.clock.advanceTo(NOW + HOUR - MINUTE)
     expect(second.alerted()).toEqual(['standup'])
     expect(second.queries()).toEqual([])
@@ -703,36 +712,65 @@ describe('google-calendar sync: across restarts', () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + HOUR))
     calendar.put(event('planning', NOW + 3 * HOUR))
-    const storage = fakeStorage()
-    await (await started({ calendar, storage })).stop()
+    const secrets = fakeSecrets()
+    await (await started({ calendar, secrets })).stop()
     calendar.fail('network')
-    const second = await started({ calendar, storage, clock: fakeClock(NOW + 2 * HOUR) })
+    const second = await started({ calendar, secrets, clock: fakeClock(NOW + 2 * HOUR) })
     expect(second.trayLabels()).toEqual(['Next: Meeting planning at 12:00'])
     await second.clock.advanceTo(NOW + 3 * HOUR)
     expect(second.alerted()).toEqual(['planning'])
   })
 
+  it('keeps the sync token and the meetings encrypted in the secret store, not in plain storage', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR, { summary: 'Standup' }))
+    const { storage, secrets } = await started({ calendar })
+    expect(storage.values.has('sync')).toBe(false)
+    expect(JSON.parse(secrets.values.get('sync')!)).toEqual({
+      syncToken: 'sync-0-1',
+      fullSyncAt: NOW,
+      meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })]
+    })
+  })
+
+  it('deletes the meetings an earlier version left in plain storage', async () => {
+    const calendar = fakeGoogleCalendar()
+    const storage = fakeStorage(new Map([['sync', { syncToken: 'old', fullSyncAt: NOW, meetings: [] }]]))
+    const { queries } = await started({ calendar, storage })
+    expect(storage.values.has('sync')).toBe(false)
+    expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+  })
+
   it('runs a full sync when what it stored cannot be read or is not understood', async () => {
     const calendar = fakeGoogleCalendar()
-    const storage = fakeStorage(new Map([['sync', { syncToken: 42 }]]))
-    const { queries } = await started({ calendar, storage })
-    expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+    for (const stored of [JSON.stringify({ syncToken: 42 }), 'not json']) {
+      const secrets = fakeSecrets(new Map([['sync', stored]]))
+      const { queries } = await started({ calendar, secrets })
+      expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+    }
 
-    const broken = fakeStorage()
-    broken.get.mockRejectedValue(new Error('EACCES'))
-    const again = await started({ calendar, storage: broken })
+    const broken = fakeSecrets()
+    const read = broken.get.getMockImplementation()!
+    broken.get.mockImplementation(async (key) =>
+      key === 'sync' ? Promise.reject(new Error('Cannot read the secrets')) : read(key)
+    )
+    const again = await started({ calendar, secrets: broken })
     expect(again.queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
     expect(again.log.error).toHaveBeenCalled()
   })
 
-  it('keeps syncing in memory when what it syncs cannot be saved', async () => {
+  it('keeps syncing in memory when the secret store refuses what it syncs', async () => {
     const calendar = fakeGoogleCalendar()
-    const storage = fakeStorage()
-    storage.set.mockRejectedValue(new Error('ENOSPC'))
-    const { clock, queries, log } = await started({ calendar, storage })
+    const secrets = fakeSecrets()
+    const write = secrets.set.getMockImplementation()!
+    secrets.set.mockImplementation(async (key, value) =>
+      key === 'sync' ? Promise.reject(new Error('the operating system offers no encryption')) : write(key, value)
+    )
+    const { clock, queries, log, storage } = await started({ calendar, secrets })
     await clock.advance(SYNC_MS)
     expect(queries()[1]).toEqual({ singleEvents: 'true', syncToken: 'sync-0-0' })
     expect(log.error).toHaveBeenCalled()
+    expect(storage.values.has('sync')).toBe(false)
   })
 })
 
@@ -766,12 +804,12 @@ describe('google-calendar sync: signing out', () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + 30_000))
     calendar.put(event('planning', NOW + HOUR))
-    const { ctx, clock, call, storage, queries, trayLabels } = await started({ calendar })
+    const { ctx, clock, call, secrets, queries, trayLabels } = await started({ calendar })
     await call(ACCOUNT_CHANNELS.signOut)
     await flush()
     expect(ctx.alerts.close).toHaveBeenCalledOnce()
     expect(trayLabels()).toEqual(['Sign in to Google…'])
-    expect(storage.values.has('sync')).toBe(false)
+    expect(secrets.values.has('sync')).toBe(false)
     await clock.advance(5 * SYNC_MS)
     expect(queries()).toHaveLength(1)
   })
@@ -788,24 +826,24 @@ describe('google-calendar sync: signing out', () => {
   it('forgets the stored meetings when it starts signed out', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('planning', NOW + 3 * HOUR))
-    const storage = fakeStorage()
-    await (await started({ calendar, storage })).stop()
-    expect(storage.values.has('sync')).toBe(true)
-    const second = await started({ calendar, storage, signedOut: true })
+    const secrets = fakeSecrets()
+    await (await started({ calendar, secrets })).stop()
+    expect(secrets.values.has('sync')).toBe(true)
+    const second = await started({ calendar, secrets, signedOut: true })
     expect(second.trayLabels()).toEqual(['Sign in to Google…'])
-    expect(storage.values.has('sync')).toBe(false)
+    expect(secrets.values.has('sync')).toBe(false)
   })
 
   it('forgets the meetings and stops syncing when Google refuses to refresh the session', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
-    const { clock, network, resume, storage, queries, trayLabels } = await started({ calendar })
+    const { clock, network, resume, secrets, queries, trayLabels } = await started({ calendar })
     expect(trayLabels()).toEqual(['Next: Planning at 12:00'])
     clock.sleep(2 * HOUR) // the access token expires
     network.refused = true
     await resume()
     expect(trayLabels()).toEqual(['Sign in to Google…'])
-    expect(storage.values.has('sync')).toBe(false)
+    expect(secrets.values.has('sync')).toBe(false)
     await clock.advance(5 * SYNC_MS)
     expect(queries()).toHaveLength(1)
   })

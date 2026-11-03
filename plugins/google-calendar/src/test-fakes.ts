@@ -13,6 +13,16 @@ export function fakeStorage(values = new Map<string, unknown>()) {
   }
 }
 
+/** A fake secret store, kept in `values` so a second plugin instance can share it. */
+export function fakeSecrets(values = new Map<string, string>()) {
+  return {
+    values,
+    get: vi.fn(async (key: string) => values.get(key)),
+    set: vi.fn(async (key: string, value: string) => void values.set(key, value)),
+    delete: vi.fn(async (key: string) => void values.delete(key))
+  }
+}
+
 /** Lets pending promise callbacks (such as storage writes) run. */
 export const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 

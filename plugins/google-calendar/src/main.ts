@@ -121,6 +121,7 @@ export function createGoogleCalendarMain({
       sync = createCalendarSync({
         meetings: synced,
         accessToken: (options) => session.accessToken(options),
+        secrets: ctx.secrets,
         storage,
         fetch,
         now,

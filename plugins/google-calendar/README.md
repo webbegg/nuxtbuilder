@@ -93,10 +93,12 @@ occurrence of a recurring event is its own event), with the session's access tok
   of its conference (`conferenceData.entryPoints`). Without either, the meeting alerts without
   Join.
 - **Stored.** After each sync, the sync token, the time of the last full sync and the meetings are
-  saved in the plugin's plain storage (key `sync`, in
-  `<userData>/plugin-storage/google-calendar.json`), so after a restart the last known meetings
-  alert even offline, and the next sync is incremental. This file is plain JSON, not encrypted:
-  it holds the meetings' titles, start and end times, organizers and video links.
+  saved encrypted in the plugin's secret store (key `sync`, in
+  `<userData>/secrets/google-calendar.bin`), because they hold the meetings' titles, start and
+  end times, organizers and video links. After a restart the last known meetings alert even
+  offline, and the next sync is incremental. When the operating system offers no encryption,
+  the meetings are kept in memory only (each start runs a full sync) and the failure is logged.
+  A `sync` key an earlier version left in plain storage is deleted at startup.
 - **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
   alert closes) and deletes the stored `sync`; a sync under way is dropped. Signing in again runs
   a full sync.
