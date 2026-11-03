@@ -128,3 +128,39 @@ vi.mocked(ctx.storage.set).mockRejectedValueOnce(new Error('read-only disk'))
 await register(ctx)
 expect(ctx.storage.set).toHaveBeenCalledOnce()
 ```
+
+## Plugin presets (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`)
+
+Shared lint, TypeScript and test configurations for plugins, so a new plugin extends them
+instead of copying them. Add `eslint`, `@eslint/js`, `typescript-eslint`, `typescript`,
+`vitest` and `@types/node` as dev dependencies, then keep three thin files:
+
+```js
+// eslint.config.mjs: ESLint's and typescript-eslint's recommended rules
+import plugin from '@nuxtbuilder/kit/eslint'
+
+export default plugin
+```
+
+```ts
+// vitest.config.ts: node tests in `src/**/*.test.ts`
+import plugin from '@nuxtbuilder/kit/vitest'
+
+export default plugin
+```
+
+```jsonc
+// tsconfig.json: strict ES2022 options with Node types and no emit
+{
+  "extends": "@nuxtbuilder/kit/tsconfig.plugin.json",
+  // `src/runtime` is type-checked by the app that installs the plugin (it needs Nuxt's generated types).
+  "include": ["src", "*.ts", "*.mjs"],
+  "exclude": ["src/runtime"]
+}
+```
+
+`include` and `exclude` stay in the plugin's `tsconfig.json`, because TypeScript resolves them
+relative to the file that declares them. To add to a preset, spread the lint preset
+(`export default [...plugin, { rules: { ... } }]`) or merge the test preset
+(`mergeConfig(plugin, defineConfig({ ... }))` from `vitest/config`).
+See `plugins/hello` for a plugin that uses all three.
