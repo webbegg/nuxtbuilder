@@ -1,6 +1,6 @@
 // Ported from cclient's `main/dropped.test.js`; unlike cclient, paths outside the folder are
 // refused instead of referenced by their absolute path.
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -58,6 +58,28 @@ describe('describeDropped', () => {
     expect(
       await describeDropped([join(folder, 'missing.txt'), 'docs/guides', 42, null], folder)
     ).toEqual({ entries: [], refused: [] })
+  })
+
+  it('refuses a path outside the folder alike whether it exists or not, without reading it', async () => {
+    const missing = join(scratch, 'missing.txt')
+    const outside = join(scratch, 'outside.txt')
+    expect(await describeDropped([missing, outside, join(folder, '..', 'gone')], folder)).toEqual({
+      entries: [],
+      refused: [missing, outside, join(folder, '..', 'gone')]
+    })
+  })
+
+  it('accepts the files of a folder linked through a link to it', async () => {
+    const alias = join(scratch, 'alias')
+    symlinkSync(folder, alias)
+    const real = join(realpathSync(folder), 'docs')
+    expect(await describeDropped([real, join(alias, 'docs')], alias)).toEqual({
+      entries: [
+        { path: 'docs', kind: 'directory' },
+        { path: 'docs', kind: 'directory' }
+      ],
+      refused: []
+    })
   })
 
   it('keeps a name that starts with ".." relative', async () => {
