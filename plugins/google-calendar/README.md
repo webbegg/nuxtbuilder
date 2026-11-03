@@ -105,12 +105,12 @@ group is cleared when there is no next meeting and no session item.
 
 ## Handled meetings
 
-A joined or dismissed meeting is remembered until it ends, in the plugin's plain storage
+A joined or dismissed meeting is remembered by its id until it ends, in the plugin's plain storage
 (`storage`, key `handled`: `<userData>/plugin-storage/google-calendar.json`), so it does not alert
-again, even after a restart. The record follows the meeting's end if the end moves, and is dropped
-once the meeting ends, including after a restart for meetings that ended while the app was closed.
-It covers the meeting at the start it was handled for: a handled meeting moved to another start
-alerts again. If the records cannot be read the plugin starts with none, and if they cannot be
+again, even after a restart. Handling is final: a handled meeting moved to another start does not
+alert again. The record follows the meeting's current end if the meeting moves, and is dropped once
+the meeting ends, including after a restart for meetings that ended while the app was closed.
+If the records cannot be read the plugin starts with none, and if they cannot be
 saved they are kept in memory for this run; both are logged.
 
 ## Google sign-in

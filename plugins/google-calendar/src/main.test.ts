@@ -357,14 +357,26 @@ describe('google-calendar main module: meeting set changes', () => {
     expect(clock.pendingTimers()).toBe(0)
   })
 
-  it('alerts a dismissed meeting again once it moves to another start', async () => {
+  it('does not alert a dismissed meeting again when it moves to another start', async () => {
     const meetings = createMeetingSet([standup])
     const { ctx, call, clock } = await started(meetings)
     await call(CHANNELS.dismiss)
     const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
     meetings.replace([moved])
-    await clock.advanceTo(moved.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(moved))
+    await clock.advanceTo(moved.start)
+    expect(ctx.alerts.open).toHaveBeenCalledOnce()
+    expect(await call(CHANNELS.alert)).toEqual({ meetings: [] })
+  })
+
+  it('does not alert a joined meeting again after a restart when it moved to another start', async () => {
+    const storage = fakeStorage()
+    const first = await started([standup], { storage })
+    await first.call(CHANNELS.join, 'standup')
+    await first.stop()
+
+    const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
+    const second = await started([moved], { storage, clock: fakeClock(moved.start) })
+    expect(second.ctx.alerts.open).not.toHaveBeenCalled()
   })
 
   it('does not alert a dismissed meeting again when only its end moves later', async () => {
@@ -421,6 +433,19 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     await clock.advanceTo(standup.end)
     expect(storedIds(storage)).toEqual(['review'])
     await clock.advanceTo(review.end)
+    expect(storedIds(storage)).toEqual([])
+  })
+
+  it('drops the record of a moved handled meeting once the moved meeting ends', async () => {
+    const storage = fakeStorage()
+    const meetings = createMeetingSet([standup])
+    const { call, clock } = await started(meetings, { storage })
+    await call(CHANNELS.dismiss)
+    const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
+    meetings.replace([moved])
+    await clock.advanceTo(standup.end)
+    expect(storedIds(storage)).toEqual(['standup'])
+    await clock.advanceTo(moved.end)
     expect(storedIds(storage)).toEqual([])
   })
 

@@ -4,16 +4,16 @@ import type { Meeting } from './meetings'
 /** The storage key of the handled meetings. */
 const KEY = 'handled'
 
-/** What is remembered of a joined or dismissed meeting: the times it was handled for. */
+/** What is remembered of a joined or dismissed meeting: when it ends, when the record goes. */
 interface HandledRecord {
-  start: number
   end: number
 }
 
 /**
- * The joined and dismissed meetings, persisted in the plugin's storage until each one
- * ends, so a restart does not alert them again. A record only covers the meeting at the
- * start time it was handled for: a meeting moved to another start alerts again.
+ * The joined and dismissed meetings, by meeting id, persisted in the plugin's storage until
+ * each one ends, so a restart does not alert them again. Handling a meeting is final: a
+ * handled meeting moved to another start does not alert again, and its record follows the
+ * meeting's current end.
  */
 export interface HandledMeetings {
   /** Reads the persisted records; an unreadable or unknown value counts as none. */
@@ -61,19 +61,19 @@ export function createHandledMeetings(
         return
       }
       for (const [id, record] of Object.entries(isObject(value) ? value : {})) {
-        if (isRecord(record)) records.set(id, { start: record.start, end: record.end })
+        if (isRecord(record)) records.set(id, { end: record.end })
       }
     },
-    has: (meeting) => records.get(meeting.id)?.start === meeting.start,
+    has: (meeting) => records.has(meeting.id),
     add(meetings) {
-      for (const { id, start, end } of meetings) records.set(id, { start, end })
+      for (const { id, end } of meetings) records.set(id, { end })
       return persist()
     },
     prune(meetings, now) {
       let changed = false
       for (const meeting of meetings) {
         const record = records.get(meeting.id)
-        if (record?.start === meeting.start && record.end !== meeting.end) {
+        if (record && record.end !== meeting.end) {
           record.end = meeting.end
           changed = true
         }
@@ -100,4 +100,4 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isRecord = (value: unknown): value is HandledRecord =>
-  isObject(value) && Number.isFinite(value.start) && Number.isFinite(value.end)
+  isObject(value) && Number.isFinite(value.end)
