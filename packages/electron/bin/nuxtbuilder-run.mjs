@@ -21,11 +21,7 @@ const APP_DIR = path.resolve(process.env.APP_DIR ?? process.cwd())
 const APP_NAME = path.basename(APP_DIR)
 const NUXT_URL = process.env.NUXT_DEV_URL ?? 'http://localhost:3000'
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9333)
-// QUICKSTART_RUN_DIR is the name this setting had while the driver lived in the quickstart.
-const RUN_DIR =
-  process.env.NUXTBUILDER_RUN_DIR ??
-  process.env.QUICKSTART_RUN_DIR ??
-  path.join(os.tmpdir(), `${APP_NAME}-run`)
+const RUN_DIR = process.env.NUXTBUILDER_RUN_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-run`)
 const SHOT_DIR = process.env.SCREENSHOT_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-shots`)
 // Renderer commands drive the first window whose path starts with PAGE (e.g. an alert window).
 const PAGE = process.env.PAGE
