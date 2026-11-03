@@ -10,6 +10,9 @@
   "files": [
     "src"
   ],
+  "nuxtbuilder": {
+    "packaging": "./src/packaging.ts"
+  },
   "scripts": {
     "lint": "eslint .",
     "test": "vitest run",

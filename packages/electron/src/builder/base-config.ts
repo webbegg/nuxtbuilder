@@ -5,11 +5,13 @@
 //   appId: com.acme.notes
 //   productName: Notes
 //
-// electron-builder loads a TypeScript config through jiti and calls a default-exported function
-// with the request, whose `projectDir` is the app folder. It merges the app's file over this one:
-// objects deeply, `files` by concatenation; any other list the app sets replaces this one's.
+// electron-builder loads a TypeScript config through jiti and calls (and awaits) a
+// default-exported function with the request, whose `projectDir` is the app folder. It merges the
+// app's file over this one: objects deeply, `files` by concatenation; any other list the app sets
+// replaces this one's.
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, normalize, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { generatedDir } from '../vite/config.mts'
 
 /** What electron-builder passes to a config function. */
@@ -22,7 +24,7 @@ export interface BuilderConfigRequest {
 export interface BaseBuilderConfig {
   directories: { output: string; buildResources: string }
   files: string[]
-  extraResources: Array<{ from: string; to: string; filter: string[] }>
+  extraResources: Array<{ from: string; to: string; filter?: string[] }>
   [key: string]: unknown
 }
 
@@ -37,7 +39,97 @@ function readPackagedFiles(projectDir: string): string[] {
   return JSON.parse(readFileSync(file, 'utf8')) as string[]
 }
 
-export default function baseConfig({ projectDir }: BuilderConfigRequest): BaseBuilderConfig {
+/** What a plugin's packaging hook is called with: the machine the app is packaged on. */
+export interface PackagingTarget {
+  platform: NodeJS.Platform
+  arch: string
+}
+
+/** A file or folder a plugin ships unpacked: `from` (absolute) is copied to `to`. */
+export interface PackagedResource {
+  from: string
+  /** Relative to the plugin's folder in the app's resources, `plugins/<package name>/`. */
+  to: string
+}
+
+/**
+ * A plugin's packaging hook: the default export of the module its package.json names in
+ * `nuxtbuilder.packaging`. The files it returns ship outside the asar, in
+ * `<resources>/plugins/<package name>/<to>`, where the plugin's main code finds them through
+ * `process.resourcesPath`: programs it spawns, for example, which cannot run from the asar.
+ */
+export type PluginPackaging = (
+  target: PackagingTarget
+) => PackagedResource[] | Promise<PackagedResource[]>
+
+/** The packages the app lists in its package.json, of any kind. */
+function listedPackages(projectDir: string): string[] {
+  const file = join(projectDir, 'package.json')
+  if (!existsSync(file)) return []
+  const manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+  const names = ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((field) =>
+    Object.keys((manifest[field] as Record<string, string> | undefined) ?? {})
+  )
+  return [...new Set(names)]
+}
+
+function isPackagedResource(value: unknown): value is PackagedResource {
+  if (typeof value !== 'object' || value === null) return false
+  const { from, to } = value as Record<string, unknown>
+  if (typeof from !== 'string' || typeof to !== 'string' || !isAbsolute(from)) return false
+  const inside = normalize(to)
+  return !isAbsolute(inside) && inside !== '.' && inside !== '..' && !inside.startsWith(`..${sep}`)
+}
+
+/**
+ * The files the app's plugins ship unpacked: for every installed package the app lists that
+ * names a packaging hook (package.json `nuxtbuilder.packaging`), what the hook returns for this
+ * machine, placed under `plugins/<package name>/` in the resources.
+ */
+async function pluginResources(
+  projectDir: string,
+  target: PackagingTarget
+): Promise<Array<{ from: string; to: string }>> {
+  const resources: Array<{ from: string; to: string }> = []
+  for (const name of listedPackages(projectDir)) {
+    const root = join(projectDir, 'node_modules', ...name.split('/'))
+    const manifest = join(root, 'package.json')
+    if (!existsSync(manifest)) continue
+    const hook = (
+      JSON.parse(readFileSync(manifest, 'utf8')) as { nuxtbuilder?: { packaging?: unknown } }
+    ).nuxtbuilder?.packaging
+    if (typeof hook !== 'string') continue
+    const packaging = (
+      (await import(pathToFileURL(join(root, hook)).href)) as {
+        default: PluginPackaging
+      }
+    ).default
+    for (const resource of await packaging(target)) {
+      if (!isPackagedResource(resource)) {
+        throw new Error(
+          `The packaging hook of "${name}" returned an invalid file: ` +
+            `{ from: ${JSON.stringify((resource as { from?: unknown })?.from)}, ` +
+            `to: ${JSON.stringify((resource as { to?: unknown })?.to)} }. ` +
+            '`from` must be an absolute path and `to` a relative path inside the plugin folder.'
+        )
+      }
+      resources.push({
+        from: resource.from,
+        to: join('plugins', ...name.split('/'), normalize(resource.to))
+      })
+    }
+  }
+  return resources
+}
+
+export default async function baseConfig({
+  projectDir
+}: BuilderConfigRequest): Promise<BaseBuilderConfig> {
+  const packagedFiles = readPackagedFiles(projectDir)
+  const resources = await pluginResources(projectDir, {
+    platform: process.platform,
+    arch: process.arch
+  })
   return {
     // `dist/` holds the packaged app; `build/` holds the app's icons (icon.icns, icon.ico,
     // icon.png) and macOS entitlements, which electron-builder finds there by name.
@@ -45,10 +137,11 @@ export default function baseConfig({ projectDir }: BuilderConfigRequest): BaseBu
     // The asar holds only the electron-vite output (and package.json, which electron-builder
     // always adds), plus the files the host loads from the app folder at runtime: the tray icon
     // set in nuxt.config `desktop.tray`.
-    files: ['out/**', ...readPackagedFiles(projectDir)],
+    files: ['out/**', ...packagedFiles],
     // The Nuxt app ships outside the asar, as resources/nuxt: the host starts the bundled
     // server from resources/nuxt/server/index.mjs (see resolveNuxtEntry in main/nuxt-server.ts).
-    extraResources: [{ from: '.output', to: 'nuxt', filter: ['**/*'] }],
+    // So do the files the plugins' packaging hooks name, as resources/plugins/<package name>/.
+    extraResources: [{ from: '.output', to: 'nuxt', filter: ['**/*'] }, ...resources],
     nsis: {
       artifactName: '${productName}-${version}-setup.${ext}',
       shortcutName: '${productName}',

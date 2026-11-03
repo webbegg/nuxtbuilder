@@ -13,6 +13,7 @@ key, set in Settings → General.
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
+| The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
 
 ## Chatting
@@ -38,6 +39,21 @@ in a child process:
   `~/.claude`.
 
 `createAiChatMain({ query })` builds the main module on any `query`: the tests pass a fake one.
+
+### The agent program
+
+The SDK runs a native program, `claude` (`claude.exe` on Windows), from its per-platform package
+(`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`). The SDK looks for it next to its own file,
+which fails once the app bundles the SDK into `out/main` or packs it into the asar, so the plugin
+passes `pathToClaudeCodeExecutable` itself (`src/agent-program.ts`):
+
+- In a packaged app, the copy in `<resources>/plugins/@nuxtbuilder/plugin-ai-chat/`. The plugin's
+  packaging hook (`src/packaging.ts`, named in package.json `nuxtbuilder.packaging`) has the host
+  packaging preset ship it there, unpacked, for the platform and architecture the app is packaged
+  on; packaging fails when that platform's package is not installed.
+- Otherwise (development), the installed program, resolved through the plugin's own package, so
+  it is found from the app's bundle too.
+- When neither exists, the SDK's own lookup and its error apply.
 
 ## The API key
 
