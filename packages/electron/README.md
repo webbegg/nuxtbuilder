@@ -253,7 +253,7 @@ The Nuxt client can use the sandbox-safe `window.desktop` API through `useDeskto
 
 ### Appearance settings
 
-Settings › Appearance (theme, primary and neutral color) is stored by the main process in
+Settings › Appearance (theme and color mode) is stored by the main process in
 `appearance.json` under Electron's `userData` directory:
 
 | OS      | Path                                                          |
@@ -263,11 +263,18 @@ Settings › Appearance (theme, primary and neutral color) is stored by the main
 | Windows | `%APPDATA%\nxdesktop-app\appearance.json`                     |
 
 ```json
-{ "version": 1, "colorMode": "dark", "primary": "violet", "neutral": "zinc" }
+{ "version": 1, "colorMode": "dark", "theme": "parchment" }
 ```
 
-- The file is created on the first change; until then the defaults apply (`system`, `green`, `slate`).
-- It is read before the window is created, so the window and title bar start in the stored theme.
+- `theme` is one of the 12 Nuxt UI theme presets (`default`, `mono`, `cobalt`, `sky`, `mint`, `iris`,
+  `crimson`, `coral`, `sunset`, `carbon`, `bubblegum`, `parchment`); `colorMode` is `system`, `light`
+  or `dark`. The presets live in `packages/core/app/utils/theme`; their fonts and icon sets are
+  bundled at build time, so nothing is fetched at runtime.
+- The file is created on the first change; until then the defaults apply (`system`, `default`).
+- It is read before the window is created, so the window and title bar start in the stored theme's
+  background color.
+- A file saved before themes existed (`primary` and `neutral` instead of `theme`) loads as the
+  Default theme and keeps its color mode.
 - A missing, unreadable or invalid file falls back to the defaults; unknown values are replaced
   field by field. Deleting the file resets the appearance.
 - Writes go to `appearance.json.tmp` and are then renamed, so a failed write keeps the old file.
