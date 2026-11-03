@@ -25,7 +25,8 @@ export interface GoogleSessionOptions extends Pick<RuntimeDeps, 'fetch' | 'now' 
 export interface GoogleSession {
   /**
    * A current access token, refreshed when needed; `undefined` when signed out or when Google
-   * refuses or fails the refresh. Rejects with `GoogleUnreachable` when Google cannot be reached.
+   * refuses the refresh. Rejects with `GoogleUnreachable` when Google cannot be reached, does
+   * not answer in time or answers with a server error (5xx).
    * `refresh` gets a new one even before the current one expires (Google refused it).
    */
   accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
@@ -119,11 +120,12 @@ export function registerGoogleSession(
       provider: {
         ...GOOGLE,
         // Best effort: also revoke the app's access at Google.
-        revoke: (token) =>
+        revoke: (token, { signal }) =>
           fetch(REVOKE_ENDPOINT, {
             method: 'POST',
             headers: { 'content-type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({ token }).toString()
+            body: new URLSearchParams({ token }).toString(),
+            signal
           })
       },
       ...(client === undefined ? {} : { client }),

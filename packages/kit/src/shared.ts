@@ -14,11 +14,18 @@ export const isPluginPagePath = (id: string, path: string): boolean =>
   path === `/${id}` || path.startsWith(pluginPagePrefix(id))
 
 /**
+ * The account identity of an OAuth session, such as `{ email: string }`: a plain object of JSON
+ * values. It is stored next to the refresh token and spread into the signed-in `OAuthAccount`,
+ * so it cannot use the keys `refreshToken`, `status` or `error`.
+ */
+export type OAuthIdentity = object & { refreshToken?: never; status?: never; error?: never }
+
+/**
  * The account of an OAuth session (`createOAuthSession` in `@nuxtbuilder/kit/main`), as a
  * Settings section shows it. `Identity` is the provider's account identity, such as
  * `{ email: string }`, which a signed-in account carries.
  */
-export type OAuthAccount<Identity extends object = object> =
+export type OAuthAccount<Identity extends OAuthIdentity = OAuthIdentity> =
   /** No OAuth client was given, so sign-in is not possible. */
   | { status: 'unconfigured' }
   /** Signed out. `error` says why the last sign-in failed. */

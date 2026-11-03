@@ -2,7 +2,7 @@
 // host's `signIn`. Like the rest of the main entry point, it imports neither Nuxt nor Electron.
 
 import type { DesktopMainContext, DesktopSignInProvider, DesktopSignInTokens } from './main'
-import { errorMessage, type OAuthAccount } from './shared'
+import { errorMessage, type OAuthAccount, type OAuthIdentity } from './shared'
 
 /** An OAuth client registered with the provider, such as a Google "Desktop app" client. */
 export interface OAuthClient {
@@ -12,12 +12,10 @@ export interface OAuthClient {
 }
 
 /**
- * The provider of an `OAuthSession`, given as data plus how to read the account identity.
- * `Identity` is a plain object of JSON values, such as `{ email: string }`; it is stored next to
- * the refresh token and spread into the signed-in `OAuthAccount`, so it cannot use the keys
- * `refreshToken`, `status` or `error`.
+ * The provider of an `OAuthSession`, given as data plus how to read the account identity
+ * (`OAuthIdentity`, such as `{ email: string }`).
  */
-export interface OAuthProvider<Identity extends object> {
+export interface OAuthProvider<Identity extends OAuthIdentity> {
   /** The provider's name in messages, such as `Google` in "Google returned no refresh token". */
   name: string
   authorizationEndpoint: string
@@ -35,9 +33,10 @@ export interface OAuthProvider<Identity extends object> {
   storedIdentity(stored: Readonly<Record<string, unknown>>): Identity | undefined
   /**
    * Revokes the refresh token at the provider after a sign-out. Best effort: the session does
-   * not wait for it, and a failure is ignored.
+   * not wait for it, and a failure is ignored. `signal` aborts after `refreshTimeoutMs`; pass it
+   * to `fetch` so a revoke request that does not answer is given up.
    */
-  revoke?(refreshToken: string): unknown
+  revoke?(refreshToken: string, options: { signal: AbortSignal }): unknown
   /**
    * The error shown on the signed-in account when the provider refuses the client itself
    * (any refusal but `invalid_grant`); `code` is its OAuth error or `HTTP <status>`. Defaults
@@ -49,7 +48,7 @@ export interface OAuthProvider<Identity extends object> {
 /** The part of the main context an `OAuthSession` uses. */
 export type OAuthSessionContext = Pick<DesktopMainContext, 'onStart' | 'onResume' | 'signIn' | 'secrets'>
 
-export interface OAuthSessionOptions<Identity extends object> {
+export interface OAuthSessionOptions<Identity extends OAuthIdentity> {
   provider: OAuthProvider<Identity>
   /** Without a client the account is `unconfigured` and sign-in is refused. */
   client?: OAuthClient
@@ -63,11 +62,14 @@ export interface OAuthSessionOptions<Identity extends object> {
   now?: () => number
   /** How long before it expires an access token is refreshed; defaults to 60 seconds. */
   expiryMarginMs?: number
-  /** How long one refresh request may take before it fails as transient; defaults to 30 seconds. */
+  /**
+   * How long one refresh request may take before it fails as transient, and how long the
+   * provider's `revoke` is given; defaults to 30 seconds.
+   */
   refreshTimeoutMs?: number
 }
 
-export interface OAuthSession<Identity extends object> {
+export interface OAuthSession<Identity extends OAuthIdentity> {
   /** The account as it is now. */
   account(): OAuthAccount<Identity>
   /**
@@ -75,8 +77,9 @@ export interface OAuthSession<Identity extends object> {
    * `refresh` (such as after the provider refused it); concurrent callers share one refresh.
    * `undefined` while not signed in, when the grant was rejected (which signs out), when the
    * provider refuses the client (shown on the account's `error`) or answers with another
-   * error. Rejects with `OAuthTransientError` when the provider cannot be reached or does not
-   * answer in time, which keeps the session.
+   * client error or an unreadable answer. Rejects with `OAuthTransientError` when the provider
+   * cannot be reached, does not answer in time or answers with a server error (5xx), which
+   * keeps the session.
    */
   accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
   /**
@@ -93,8 +96,9 @@ export interface OAuthSession<Identity extends object> {
 }
 
 /**
- * The provider could not be reached to refresh the access token: the request failed or timed
- * out without an answer. It usually ends when the network comes back; the session is kept.
+ * The access token could not be refreshed for now: the request failed or timed out without an
+ * answer, or the provider answered with a server error (5xx). It usually ends when the network
+ * or the provider comes back; the session is kept.
  */
 export class OAuthTransientError extends Error {
   override name = 'OAuthTransientError'
@@ -106,19 +110,19 @@ const DEFAULT_REFRESH_TIMEOUT_MS = 30_000
 const DEFAULT_LIFETIME_S = 3600
 
 /** What is kept across restarts: the refresh token and the account identity. */
-interface StoredSession<Identity extends object> {
+interface StoredSession<Identity extends OAuthIdentity> {
   refreshToken: string
   identity: Identity
 }
 
-type State<Identity extends object> =
+type State<Identity extends OAuthIdentity> =
   | { status: 'unconfigured' }
   | { status: 'signed-out'; error?: string }
   | { status: 'signing-in' }
   | { status: 'signed-in'; session: StoredSession<Identity>; error?: string }
 
 /** A sign-in under way, and the one that replaced it when it was started again. */
-interface SignInFlow<Identity extends object> {
+interface SignInFlow<Identity extends OAuthIdentity> {
   controller: AbortController
   result: Promise<OAuthAccount<Identity>>
   replacedBy?: SignInFlow<Identity>
@@ -126,13 +130,14 @@ interface SignInFlow<Identity extends object> {
 
 /**
  * `revoked`: the refresh grant is rejected; `refused`: the provider refuses the client;
- * `transient`: no answer (offline, a timeout); `unavailable`: another error answer.
+ * `transient`: no answer (offline, a timeout) or a server error; `unavailable`: another error
+ * answer, or one without an access token.
  */
 type RefreshResult =
   | { kind: 'refreshed'; token: string; expiresAt: number }
   | { kind: 'revoked' }
   | { kind: 'refused'; error: string }
-  | { kind: 'transient' }
+  | { kind: 'transient'; message: string }
   | { kind: 'unavailable' }
 
 /**
@@ -140,11 +145,11 @@ type RefreshResult =
  * the code exchange). Call it while `register` runs: it reads the stored session in an
  * `onStart` hook (and checks it with a refresh without holding up the start), and refreshes an
  * expired access token in an `onResume` hook. The refresh token and the identity are kept as
- * JSON (`{ refreshToken, ...identity }`) under `secretKey` in the plugin's secret store, so the
+ * JSON (`{ ...identity, refreshToken }`) under `secretKey` in the plugin's secret store, so the
  * user stays signed in across restarts. An unreadable or invalid stored session reads as
  * signed out.
  */
-export function createOAuthSession<Identity extends object>(
+export function createOAuthSession<Identity extends OAuthIdentity>(
   { onStart, onResume, signIn: hostSignIn, secrets }: OAuthSessionContext,
   {
     provider,
@@ -160,6 +165,10 @@ export function createOAuthSession<Identity extends object>(
   let state: State<Identity> = client ? { status: 'signed-out' } : { status: 'unconfigured' }
   let access: { token: string; expiresAt: number } | undefined
   let signingIn: SignInFlow<Identity> | undefined
+  /** How many sign-ins were started: the start's read of the stored session yields to them. */
+  let signInsStarted = 0
+  /** The sign-ins' writes of the stored session, one after another. */
+  let writes: Promise<unknown> = Promise.resolve()
   /** The refresh under way, and the session it refreshes. */
   let refreshing: { session: StoredSession<Identity>; result: Promise<RefreshResult> } | undefined
 
@@ -235,7 +244,7 @@ export function createOAuthSession<Identity extends object>(
         signal: AbortSignal.timeout(refreshTimeoutMs)
       })
     } catch {
-      return { kind: 'transient' }
+      return { kind: 'transient', message: `${provider.name} cannot be reached to refresh the access token` }
     }
     if (response.status === 400 || response.status === 401) {
       const { error } = ((await response.json().catch(() => undefined)) ?? {}) as { error?: unknown }
@@ -247,6 +256,9 @@ export function createOAuthSession<Identity extends object>(
         kind: 'refused',
         error: provider.clientRefused?.(code) ?? `${provider.name} refused the OAuth client (${code}).`
       }
+    }
+    if (response.status >= 500) {
+      return { kind: 'transient', message: `${provider.name} failed to refresh the access token (HTTP ${response.status})` }
     }
     if (!response.ok) return { kind: 'unavailable' }
     const body = (await response.json().catch(() => undefined)) as
@@ -293,7 +305,7 @@ export function createOAuthSession<Identity extends object>(
         setError(session, result.error)
         return undefined
       case 'transient':
-        throw new OAuthTransientError(`${provider.name} cannot be reached to refresh the access token`)
+        throw new OAuthTransientError(result.message)
       case 'unavailable':
         return undefined
     }
@@ -308,6 +320,25 @@ export function createOAuthSession<Identity extends object>(
     ...(provider.authorizationParams === undefined ? {} : { authorizationParams: provider.authorizationParams })
   })
 
+  /**
+   * Stores the session of a sign-in, after the writes of the sign-ins it replaced. A sign-in
+   * replaced while it writes takes its write back: the one that replaced it decides what is
+   * stored, even when it fails.
+   */
+  const store = (session: StoredSession<Identity>, signal: AbortSignal): Promise<void> => {
+    const write = writes.then(async () => {
+      if (signal.aborted) throw signal.reason
+      // The refresh token comes last, so no identity key can take its place.
+      await secrets.set(secretKey, JSON.stringify({ ...session.identity, refreshToken: session.refreshToken }))
+      if (signal.aborted) {
+        await secrets.delete(secretKey).catch(() => {})
+        throw signal.reason
+      }
+    })
+    writes = write.catch(() => {})
+    return write
+  }
+
   const runSignIn = async (oauthClient: OAuthClient, signal: AbortSignal): Promise<OAuthAccount<Identity>> => {
     setState({ status: 'signing-in' })
     try {
@@ -315,7 +346,7 @@ export function createOAuthSession<Identity extends object>(
       // A sign-in started again meanwhile replaced this one, even if this one finished.
       if (signal.aborted) throw signal.reason
       const session = sessionFrom(tokens)
-      await secrets.set(secretKey, JSON.stringify({ refreshToken: session.refreshToken, ...session.identity }))
+      await store(session, signal)
       access = { token: tokens.accessToken, expiresAt: expiresAt(tokens.expiresIn) }
       setState({ status: 'signed-in', session })
       return account()
@@ -340,6 +371,7 @@ export function createOAuthSession<Identity extends object>(
       return Promise.reject(new Error(`${provider.name} sign-in is not configured: no OAuth client was given.`))
     }
     if (state.status === 'signed-in') return Promise.resolve(account())
+    signInsStarted++
     const controller = new AbortController()
     const flow: SignInFlow<Identity> = { controller, result: runSignIn(client, controller.signal) }
     if (signingIn) {
@@ -362,7 +394,7 @@ export function createOAuthSession<Identity extends object>(
     access = undefined
     setState({ status: 'signed-out' })
     try {
-      Promise.resolve(provider.revoke?.(refreshToken)).catch(() => {})
+      Promise.resolve(provider.revoke?.(refreshToken, { signal: AbortSignal.timeout(refreshTimeoutMs) })).catch(() => {})
     } catch {
       // Best effort, like a revoke that rejects.
     }
@@ -371,6 +403,7 @@ export function createOAuthSession<Identity extends object>(
 
   onStart(async () => {
     if (state.status === 'unconfigured') return
+    const signInsBefore = signInsStarted
     let session: StoredSession<Identity> | undefined
     try {
       session = parseSession(await secrets.get(secretKey))
@@ -378,7 +411,8 @@ export function createOAuthSession<Identity extends object>(
       // An unreadable store (no OS encryption, a damaged file) reads as signed out.
       session = undefined
     }
-    if (state.status !== 'signed-out') return // a sign-in started meanwhile
+    // A sign-in started meanwhile decides the account, even once it failed.
+    if (signInsStarted !== signInsBefore || state.status !== 'signed-out') return
     setState(session ? { status: 'signed-in', session } : { status: 'signed-out' })
     // Checks the stored session with the provider without holding up the start of the app.
     accessToken().catch(() => {})

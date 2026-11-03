@@ -196,6 +196,77 @@ describe('createOAuthSession: signing in', () => {
     expect(await fresh).toEqual({ status: 'signed-in', email: 'grace@example.com' })
     expect(await abandoned).toEqual({ status: 'signed-in', email: 'grace@example.com' })
   })
+  it('stores the refresh token over an identity key of the same name', async () => {
+    const sneaky = { ...provider(), identity: () => ({ email: 'ada@example.com', refreshToken: 'not-it' }) as never }
+    const { session, secretValues } = await started({ session: { provider: sneaky } })
+
+    await session.signIn()
+
+    expect(JSON.parse(secretValues.get('session')!)).toMatchObject({ refreshToken: 'refresh-1' })
+  })
+
+  it('leaves nothing stored when a sign-in restarted during its write then fails', async () => {
+    const { ctx, session, secretValues } = await started()
+    const write = held({ status: 200 })
+    const set = ctx.secrets.set
+    vi.mocked(set).mockImplementationOnce(async (key, value) => {
+      await write.respond(new URLSearchParams(), undefined)
+      secretValues.set(key, value)
+    })
+    const abandoned = session.signIn()
+    await vi.waitFor(() => expect(set).toHaveBeenCalledOnce())
+    ctx.signIn.mockRejectedValueOnce(new Error('The browser sign-in failed.'))
+
+    const fresh = session.signIn()
+    write.release()
+
+    await expect(fresh).rejects.toThrow('The browser sign-in failed.')
+    await expect(abandoned).rejects.toThrow('The browser sign-in failed.')
+    expect(session.account()).toEqual({ status: 'signed-out', error: 'The browser sign-in failed.' })
+    expect(secretValues.has('session')).toBe(false)
+  })
+
+  it('keeps the session of a sign-in that replaced one still writing its own', async () => {
+    const { ctx, session, secretValues } = await started()
+    const write = held({ status: 200 })
+    const set = ctx.secrets.set
+    vi.mocked(set).mockImplementationOnce(async (key, value) => {
+      await write.respond(new URLSearchParams(), undefined)
+      secretValues.set(key, value)
+    })
+    const abandoned = session.signIn()
+    await vi.waitFor(() => expect(set).toHaveBeenCalledOnce())
+    ctx.signIn.mockResolvedValueOnce(tokens('grace@example.com', 'refresh-2'))
+
+    const fresh = session.signIn()
+    setTimeout(write.release, 5)
+
+    expect(await fresh).toEqual({ status: 'signed-in', email: 'grace@example.com' })
+    expect(await abandoned).toEqual({ status: 'signed-in', email: 'grace@example.com' })
+    expect(JSON.parse(secretValues.get('session')!)).toEqual({ refreshToken: 'refresh-2', email: 'grace@example.com' })
+    expect(await session.accessToken()).toBe('access-1')
+  })
+
+  it('keeps the error of a sign-in that failed while the start still read the stored session', async () => {
+    const read = held({ status: 200 })
+    const ctx = fakeDesktopMainContext({ signIn: vi.fn(async () => tokens()) }, { spy: vi.fn })
+    vi.mocked(ctx.secrets.get).mockImplementationOnce(async () => {
+      await read.respond(new URLSearchParams(), undefined)
+      return undefined
+    })
+    let session!: OAuthSession<Identity>
+    await defineDesktopMain((context) => {
+      session = createOAuthSession(context, { provider: provider(), client: CLIENT })
+    })(ctx)
+    const starting = Promise.all(ctx.hooks.start.map((hook) => hook()))
+    vi.mocked(ctx.signIn).mockRejectedValueOnce(new Error('The browser sign-in failed.'))
+
+    await expect(session.signIn()).rejects.toThrow('The browser sign-in failed.')
+    read.release()
+    await starting
+
+    expect(session.account()).toEqual({ status: 'signed-out', error: 'The browser sign-in failed.' })
+  })
 })
 
 describe('createOAuthSession: account states', () => {
@@ -415,8 +486,21 @@ describe('createOAuthSession: refreshing the access token', () => {
     expect(session.account()).toMatchObject({ error: 'Check the client (invalid_client).' })
   })
 
+  it.each([500, 503])('reports a server error (%s) as transient and stays signed in', async (status) => {
+    const { session, secretValues, respondWith } = await started()
+    await session.signIn()
+    respondWith(() => ({ status }))
+
+    const failure = session.accessToken({ refresh: true })
+
+    await expect(failure).rejects.toBeInstanceOf(OAuthTransientError)
+    await expect(failure).rejects.toThrow(`Example failed to refresh the access token (HTTP ${status})`)
+    expect(session.account()).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+    expect(secretValues.has('session')).toBe(true)
+  })
+
   it.each([
-    ['a server error', { status: 503 }],
+    ['a 404', { status: 404 }],
     ['an answer without an access token', { status: 200, body: {} }]
   ])('answers no token and keeps the session for %s', async (_name, answer) => {
     const { session, secretValues, respondWith } = await started()
@@ -448,6 +532,18 @@ describe('createOAuthSession: refreshing the access token', () => {
   })
 })
 
+describe('createOAuthSession: identity types', () => {
+  it('refuses an identity with a key the stored session or the account uses', () => {
+    // @ts-expect-error `refreshToken` is the stored session's own key
+    const refreshToken: OAuthProvider<{ email: string; refreshToken: string }> | undefined = undefined
+    // @ts-expect-error `status` is the account's own key
+    const status: OAuthProvider<{ email: string; status: string }> | undefined = undefined
+    // @ts-expect-error `error` is the account's own key
+    const error: OAuthProvider<{ email: string; error: string }> | undefined = undefined
+    expect([refreshToken, status, error]).toEqual([undefined, undefined, undefined])
+  })
+})
+
 describe('createOAuthSession: signing out', () => {
   it('clears the stored tokens, then calls the provider revoke step with the refresh token', async () => {
     const { session, secretValues, revoke } = await started({ secretValues: storedSession() })
@@ -455,8 +551,21 @@ describe('createOAuthSession: signing out', () => {
     expect(await session.signOut()).toEqual({ status: 'signed-out' })
 
     expect(secretValues.has('session')).toBe(false)
-    expect(revoke).toHaveBeenCalledExactlyOnceWith('refresh-0')
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('refresh-0', { signal: expect.any(AbortSignal) })
     expect(await session.accessToken()).toBeUndefined()
+  })
+
+  it('gives the revoke step a signal that gives up after the request timeout', async () => {
+    const { session, revoke } = await started({
+      secretValues: storedSession(),
+      session: { refreshTimeoutMs: 20 }
+    })
+
+    await session.signOut()
+
+    const signal = revoke.mock.calls[0]![1]?.signal as AbortSignal
+    expect(signal.aborted).toBe(false)
+    await vi.waitFor(() => expect(signal.aborted).toBe(true))
   })
 
   it('signs out even when the revoke step fails', async () => {
