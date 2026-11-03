@@ -101,12 +101,28 @@ Gotchas:
 Tests: `src/cli/run-driver.test.ts` covers the commands that need no running app; driving a real
 app is checked by hand through the apps' run skills.
 
+### Script CLI (`nuxtbuilder`)
+
+`nuxtbuilder` (a bin of this package, `bin/nuxtbuilder.mjs` over `src/cli/scripts.mts`) has one
+command per package script of an app, so an app's scripts are `"<name>": "nuxtbuilder <name>"`:
+`dev`, `dev:nuxt`, `dev:electron`, `start`, `build`, `build:nuxt`, `build:electron`,
+`build:unpack`, `build:win`, `build:mac`, `build:linux`, `preview`, `postinstall`, `lint` and
+`typecheck`. `nuxtbuilder help` lists them with what each runs; the
+[quickstart README](../../apps/quickstart/README.md#scripts) documents them. The CLI runs the app's
+own tools from the PATH a package script provides, stops at the first failing tool and exits with
+its code, passes extra arguments to the last tool (to both dev processes for `dev`), and passes
+`SIGINT`/`SIGTERM` on to the running tools. `dev` runs `nuxt prepare` to the end first, then
+`nuxt dev` and `electron-vite dev` side by side with prefixed output, like `pnpm run --parallel`.
+
+Tests: `src/cli/scripts.test.ts` (commands, ordering, exit codes, signals, with a fake spawn) and
+`src/cli/scripts-bin.test.ts` (the bin as a process, with stand-in tools on the PATH).
+
 ### Build
 
 An app package builds in this order (`apps/quickstart`: `pnpm build:unpack`, `build:linux|win|mac`):
 
-1. `nuxtbuilder-build-nuxt` (a bin of this package) runs `nuxt build` in the app with
-   `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset (`packages/core/presets/electron`).
+1. `nuxtbuilder build:nuxt` (or the `nuxtbuilder-build-nuxt` bin) runs `nuxt build` in the app
+   with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset (`packages/core/presets/electron`).
 2. `electron-vite build` compiles main and preload into `out/` using `electron.vite.config.ts`.
 3. `electron-builder` packs `out/` into the asar and ships the app's `.output` as `resources/nuxt`
    (`extraResources`).

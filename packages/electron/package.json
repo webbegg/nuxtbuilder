@@ -31,6 +31,7 @@
     "./vite": "./src/vite/index.mts"
   },
   "bin": {
+    "nuxtbuilder": "./bin/nuxtbuilder.mjs",
     "nuxtbuilder-build-nuxt": "./bin/nuxtbuilder-build-nuxt.mjs",
     "nuxtbuilder-run": "./bin/nuxtbuilder-run.mjs"
   }
