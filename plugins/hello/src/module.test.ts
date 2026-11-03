@@ -104,7 +104,8 @@ describe('hello plugin module', () => {
     const list: Array<{ channels: string[] }> = []
     await hook.mock.calls[0]![1](list)
     const handle = vi.fn()
-    await register({ handle })
+    const tray = { set: vi.fn(), clear: vi.fn() }
+    await register({ handle, onStart: vi.fn(), onStop: vi.fn(), onResume: vi.fn(), tray })
 
     const handled = handle.mock.calls.map(([channel]) => channel)
     expect(handled.length).toBeGreaterThan(0)

@@ -2,16 +2,36 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DesktopMainHandler } from '@nuxtbuilder/kit/main'
 import register from './main'
 
-/** Runs the plugin's `register` against a fake `handle` and returns the handlers it declared. */
+/** A fake main-module context recording every call. */
+function fakeContext() {
+  return {
+    handle: vi.fn<(channel: string, handler: DesktopMainHandler) => void>(),
+    onStart: vi.fn(),
+    onStop: vi.fn(),
+    onResume: vi.fn(),
+    tray: { set: vi.fn(), clear: vi.fn() }
+  }
+}
+
+/** Runs the plugin's `register` against a fake context and returns the handlers it declared. */
 async function registerHandlers() {
-  const handle = vi.fn<(channel: string, handler: DesktopMainHandler) => void>()
-  await register({ handle })
-  return new Map(handle.mock.calls)
+  const ctx = fakeContext()
+  await register(ctx)
+  return new Map(ctx.handle.mock.calls)
 }
 
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/hello' } }
 
 describe('hello main module', () => {
+  it('only answers IPC: no lifecycle hooks and no tray items', async () => {
+    const ctx = fakeContext()
+    await register(ctx)
+    expect(ctx.onStart).not.toHaveBeenCalled()
+    expect(ctx.onStop).not.toHaveBeenCalled()
+    expect(ctx.onResume).not.toHaveBeenCalled()
+    expect(ctx.tray.set).not.toHaveBeenCalled()
+  })
+
   it('handles plugin:hello:greet and nothing else', async () => {
     const handlers = await registerHandlers()
     expect([...handlers.keys()]).toEqual(['plugin:hello:greet'])

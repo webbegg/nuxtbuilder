@@ -1,8 +1,12 @@
 import type {
+  DesktopLifecycleHook,
+  DesktopMainContext,
   DesktopMainHandler,
   DesktopMainRegister,
+  DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
+import type { TrayMenuGroup } from './tray-menu'
 
 /** One entry of the generated `main-contributions.mjs` manifest. */
 export interface PluginContribution {
@@ -18,7 +22,7 @@ export interface PluginContribution {
   load: () => Promise<{ default: DesktopMainRegister }>
 }
 
-/** How long a plugin may take to load and register before startup fails. */
+/** How long a plugin may take to load and register, or to run its start hooks, before startup fails. */
 export const PLUGIN_REGISTER_TIMEOUT_MS = 10_000
 
 /** The part of Electron's `ipcMain` the registration needs, injected so it can be faked. */
@@ -31,8 +35,40 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   ipcMain: IpcMainLike<E>
   /** Throws when the IPC sender is not trusted (the guard the appearance IPC uses). */
   guard: (event: E) => void
-  /** Time allowed per plugin to load its module and finish `register`. */
+  /** Time allowed per plugin to load its module and finish `register`, and to run its start hooks. */
   timeoutMs?: number
+  /** Where failing stop and resume hooks are reported. */
+  log?: Pick<Console, 'error'>
+}
+
+/** The registered plugins, as the host drives them after registration. */
+export interface RegisteredPlugins {
+  /**
+   * Runs every plugin's start hooks in manifest order, awaiting each one. Fails fast:
+   * the first hook that throws, rejects or does not finish within the timeout rejects
+   * with an error naming the plugin, and later plugins do not start.
+   */
+  start(): Promise<void>
+  /**
+   * Runs the stop hooks of every plugin whose start ran (including one whose start
+   * failed), concurrently. Never rejects: a failing hook is logged.
+   */
+  stop(): Promise<void>
+  /** Runs every resume hook, concurrently. Never rejects: a failing hook is logged. */
+  resume(): Promise<void>
+  /** Each plugin's tray items, one group per plugin that has items, in manifest order. */
+  trayGroups(): TrayMenuGroup[]
+  /** Calls `listener` whenever a plugin sets or clears its tray items. */
+  onTrayChange(listener: () => void): void
+}
+
+/** What the host keeps per registered plugin. */
+interface PluginState {
+  id: string
+  start: DesktopLifecycleHook[]
+  stop: DesktopLifecycleHook[]
+  resume: DesktopLifecycleHook[]
+  tray: TrayMenuGroup['items']
 }
 
 /** A plugin broke the registration contract; the message already names the plugin. */
@@ -44,23 +80,18 @@ const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
 /** Rejects when `run` does not settle within `ms`; the timer never outlives `run`. */
-function withTimeout<T>(id: string, ms: number, run: () => Promise<T>): Promise<T> {
+function withTimeout<T>(message: string, ms: number, run: () => Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new PluginContributionError(`Plugin "${id}" did not finish registering within ${ms}ms`)
-        ),
-      ms
-    )
+    timer = setTimeout(() => reject(new PluginContributionError(message)), ms)
   })
   return Promise.race([run(), timeout]).finally(() => clearTimeout(timer))
 }
 
 /**
- * Loads every plugin's main module, calls its `register({ handle })` in manifest order
- * and awaits each one.
+ * Loads every plugin's main module, calls its `register(ctx)` in manifest order and
+ * awaits each one. Resolves with the registered plugins, whose lifecycle hooks and tray
+ * items the host drives from then on (see `RegisteredPlugins`).
  *
  * `handle` only accepts channels the plugin declared in the manifest and wraps the
  * handler with the trusted-sender guard, so a plugin cannot answer an undeclared
@@ -79,14 +110,23 @@ function withTimeout<T>(id: string, ms: number, run: () => Promise<T>): Promise<
  * that fails or times out therefore leaves nothing registered, and a `register` that
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
+ * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` is bound
+ * to the plugin's own id and works at any time, so a plugin cannot change another
+ * plugin's items.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
   ipcMain,
   guard,
-  timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS
-}: RegisterPluginsOptions<E>): Promise<void> {
+  timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
+  log = console
+}: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
+  const plugins: PluginState[] = []
+  const trayListeners: (() => void)[] = []
+  const trayChanged = (): void => trayListeners.forEach((listener) => listener())
+
   for (const { id, channels, load } of contributions) {
+    const state: PluginState = { id, start: [], stop: [], resume: [], tray: [] }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
     let open = true
@@ -109,17 +149,48 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       }
       handlers.set(channel, handler)
     }
-    try {
-      await withTimeout(id, timeoutMs, async () => {
-        const { default: register } = await load()
-        if (typeof register !== 'function') {
+    const hook =
+      (name: 'onStart' | 'onStop' | 'onResume', into: DesktopLifecycleHook[]) =>
+      (fn: DesktopLifecycleHook): void => {
+        if (!open) {
           throw new PluginContributionError(
-            `Plugin "${id}": the main module must have a default export created with defineDesktopMain.`
+            `Plugin "${id}" called ${name}() after registration ended.`
           )
         }
-        await register({ handle })
-      })
+        into.push(fn)
+      }
+    const ctx: DesktopMainContext = {
+      handle,
+      onStart: hook('onStart', state.start),
+      onStop: hook('onStop', state.stop),
+      onResume: hook('onResume', state.resume),
+      tray: {
+        set: (items) => {
+          state.tray = items.map(toTrayItem)
+          trayChanged()
+        },
+        clear: () => {
+          state.tray = []
+          trayChanged()
+        }
+      }
+    }
+    try {
+      await withTimeout(
+        `Plugin "${id}" did not finish registering within ${timeoutMs}ms`,
+        timeoutMs,
+        async () => {
+          const { default: register } = await load()
+          if (typeof register !== 'function') {
+            throw new PluginContributionError(
+              `Plugin "${id}": the main module must have a default export created with defineDesktopMain.`
+            )
+          }
+          await register(ctx)
+        }
+      )
       open = false
+      plugins.push(state)
       for (const [channel, handler] of handlers) {
         ipcMain.handle(channel, (event, ...args) => {
           guard(event)
@@ -136,4 +207,63 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       open = false
     }
   }
+
+  // Plugins whose start ran (or was attempted), so only those are stopped.
+  const started: PluginState[] = []
+  const settleAll = async (
+    of: readonly PluginState[],
+    hooks: (plugin: PluginState) => DesktopLifecycleHook[],
+    action: string
+  ): Promise<void> => {
+    await Promise.all(
+      of.flatMap((plugin) =>
+        hooks(plugin).map(async (fn) => {
+          try {
+            await fn()
+          } catch (error) {
+            log.error(`[plugins] "${plugin.id}" failed to ${action}`, error)
+          }
+        })
+      )
+    )
+  }
+
+  return {
+    async start() {
+      for (const plugin of plugins) {
+        started.push(plugin)
+        try {
+          await withTimeout(
+            `Plugin "${plugin.id}" did not finish starting within ${timeoutMs}ms`,
+            timeoutMs,
+            async () => {
+              for (const fn of plugin.start) await fn()
+            }
+          )
+        } catch (error) {
+          if (error instanceof PluginContributionError) throw error
+          throw new PluginContributionError(
+            `Plugin "${plugin.id}" failed to start: ${messageOf(error)}`,
+            { cause: error }
+          )
+        }
+      }
+    },
+    stop: () => settleAll(started, (plugin) => plugin.stop, 'stop'),
+    resume: () => settleAll(plugins, (plugin) => plugin.resume, 'resume'),
+    trayGroups: () =>
+      plugins
+        .filter((plugin) => plugin.tray.length > 0)
+        .map((plugin) => ({ id: plugin.id, items: [...plugin.tray] })),
+    onTrayChange(listener) {
+      trayListeners.push(listener)
+    }
+  }
+}
+
+/** Copies a plugin's item into the host's menu shape, so later mutations do not leak in. */
+function toTrayItem({ label, enabled, click }: DesktopTrayItem): TrayMenuGroup['items'][number] {
+  return enabled === undefined
+    ? { type: 'normal', label, click }
+    : { type: 'normal', label, enabled, click }
 }

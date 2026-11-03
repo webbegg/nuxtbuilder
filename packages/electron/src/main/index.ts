@@ -7,6 +7,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   session,
   Tray,
   type IpcMainInvokeEvent
@@ -22,7 +23,7 @@ import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
-import { registerPluginContributions } from './plugin-contributions'
+import { registerPluginContributions, type RegisteredPlugins } from './plugin-contributions'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
@@ -93,7 +94,7 @@ function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHan
 async function registerIpcHandlers(
   { trustedOrigin, initial, onApplied }: IpcRegistration,
   appearanceStore: ReturnType<typeof createAppearanceStore>
-): Promise<void> {
+): Promise<RegisteredPlugins> {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
       throw new Error('Untrusted IPC sender')
@@ -125,7 +126,7 @@ async function registerIpcHandlers(
   })
 
   // Plugin handlers go through the same sender guard and may only use their declared channels.
-  await registerPluginContributions({ contributions, ipcMain, guard })
+  return registerPluginContributions({ contributions, ipcMain, guard })
 }
 
 function applyContentSecurityPolicy(appOrigin: string): void {
@@ -182,6 +183,7 @@ app.whenReady().then(async () => {
     singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
     dock: { hide: () => app.dock?.hide() },
     tray: { create: createTray },
+    powerMonitor,
     log: console
   })
 })

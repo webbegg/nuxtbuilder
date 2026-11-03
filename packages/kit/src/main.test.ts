@@ -9,7 +9,13 @@ describe('defineDesktopMain', () => {
 
   it('lets a register function declare handlers through the context', async () => {
     const handle = vi.fn()
-    const ctx: DesktopMainContext = { handle }
+    const ctx: DesktopMainContext = {
+      handle,
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray: { set: vi.fn(), clear: vi.fn() }
+    }
     const register = defineDesktopMain(({ handle }) => {
       handle('plugin:hello:ping', (_event, name) => `pong ${String(name)}`)
     })
@@ -19,5 +25,31 @@ describe('defineDesktopMain', () => {
     expect(handle).toHaveBeenCalledWith('plugin:hello:ping', expect.any(Function))
     const handler = handle.mock.calls[0]![1] as (event: unknown, ...args: unknown[]) => unknown
     expect(handler({ senderFrame: null }, 'x')).toBe('pong x')
+  })
+
+  it('lets a register function use the lifecycle hooks and its tray items', async () => {
+    const tray = { set: vi.fn(), clear: vi.fn() }
+    const ctx: DesktopMainContext = {
+      handle: vi.fn(),
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray
+    }
+    const register = defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
+      onStart(() => tray.set([{ label: 'Sync now', enabled: false, click: () => {} }]))
+      onStop(() => tray.clear())
+      onResume(async () => {})
+    })
+
+    await register(ctx)
+    const start = vi.mocked(ctx.onStart).mock.calls[0]![0]
+    await start()
+
+    expect(ctx.onStop).toHaveBeenCalledWith(expect.any(Function))
+    expect(ctx.onResume).toHaveBeenCalledWith(expect.any(Function))
+    expect(tray.set).toHaveBeenCalledWith([
+      { label: 'Sync now', enabled: false, click: expect.any(Function) }
+    ])
   })
 })

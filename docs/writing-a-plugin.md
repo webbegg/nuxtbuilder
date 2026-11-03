@@ -105,6 +105,48 @@ export default defineDesktopMain(({ handle }) => {
   trusted-sender check before every call. Arguments come from the renderer, so validate them.
 - A plugin's main module and the npm packages it imports are bundled into the app's main process.
 
+### The main-module context
+
+`register` receives a `DesktopMainContext`. A plugin that only answers IPC uses `handle` alone;
+the rest is optional.
+
+| Member | Behavior |
+| --- | --- |
+| `handle(channel, handler)` | Answers a declared channel, behind the trusted-sender check (see above) |
+| `onStart(hook)` | Runs once every plugin has registered, with or without a window open. Start timers and other work there. Hooks run in manifest order and are awaited, each plugin within 10000 ms. A hook that throws, rejects or times out fails the startup like a failing registration |
+| `onStop(hook)` | Runs when the app quits, inside the host's shutdown (bounded by its 5 s timeout, side by side with closing the Nitro server). Cancel timers and finish in-flight work. A failure is logged and does not stop the quit. Only plugins whose start ran are stopped |
+| `onResume(hook)` | Runs each time the system wakes from sleep. Re-sync and re-plan timers there: a timer does not account for the time the machine slept. A failure is logged |
+| `tray.set(items)` | Shows `items` as the plugin's own group of the tray menu, replacing what it set before. Each item is `{ label, enabled?, click }` |
+| `tray.clear()` | Removes the plugin's group from the tray menu |
+
+`handle`, `onStart`, `onStop` and `onResume` may only be called while `register` runs; afterwards
+they throw. `tray` works at any time, from `register`, a hook, a handler or a timer.
+
+```ts
+export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
+  let timer: ReturnType<typeof setInterval> | undefined
+  const sync = (): void => {
+    /* fetch, then update the tray */
+    tray.set([{ label: 'Sync now', click: sync }])
+  }
+  onStart(() => {
+    sync()
+    timer = setInterval(sync, 90_000)
+  })
+  onResume(sync)
+  onStop(() => clearInterval(timer))
+})
+```
+
+Start work in `onStart` rather than awaiting it there: the window (or the tray) appears only once
+every start hook has finished.
+
+The tray menu belongs to the host: its own items (Open, Quit) come first, then one group per
+plugin that set items, in manifest order, each after a separator. A plugin's `tray` is bound to its
+id, so setting or clearing items changes only that plugin's group and never another plugin's. The
+tray exists in background mode only (`desktop.backgroundMode`); elsewhere `tray` calls are accepted
+and nothing is shown.
+
 ### What the build generates
 
 At `nuxt prepare`, `nuxt dev` and `nuxt build`, the collector in `@nuxtbuilder/core` writes three
@@ -129,8 +171,8 @@ mode, tray icon and tooltip, open at login). Plugins do not write to it.
 
 ### What the main process does with it
 
-For each plugin, in manifest order, the main process calls `load()` and then `register({ handle })`
-and waits for it:
+For each plugin, in manifest order, the main process calls `load()` and then `register(ctx)` and
+waits for it:
 
 - Handlers are buffered and handed to `ipcMain` only after `register` has settled, so a plugin that
   fails registers nothing. Calling `handle` after that point throws.
@@ -139,6 +181,11 @@ and waits for it:
   `register` throws or rejects, the default export is not a function, the plugin handles an
   undeclared channel or the same channel twice, or the timeout elapses. The app shows an error dialog, closes the Nitro server
   and exits with code 1. Later plugins are not registered.
+
+Once every plugin has registered, the main process runs the start hooks. A failing start hook
+shows the same "Unable to start the application" dialog, stops the plugins that already started,
+closes the Nitro server and exits with code 1. Then the window (or the tray) appears. On
+`before-quit` it runs the stop hooks, and on the system's `resume` event the resume hooks.
 
 In an app that runs in background mode (`desktop.backgroundMode`), no window opens at start: the
 app lives in a tray owned by the host (Open, Quit) and the main window opens only from the tray or
@@ -189,9 +236,11 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   routes, component prefix, page, and that every referenced file exists on disk. Invoke the
   captured `desktop:main-contributions` hook with an array to check the contribution (`id`,
   absolute `entry`, `channels`).
-- Main test: call the default export with a fake `handle` (`vi.fn()`), collect the registered
+- Main test: call the default export with a fake context (`handle`, `onStart`, `onStop`,
+  `onResume` as `vi.fn()`, and `tray: { set: vi.fn(), clear: vi.fn() }`), collect the registered
   channel/handler pairs, and call the handlers directly, including with untrusted arguments.
-  Check that the channels it handles match the ones the module declares.
+  Check that the channels it handles match the ones the module declares. Call the recorded hooks
+  to drive start, stop and resume, and read `tray.set` calls for the items shown.
 
 Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
 plugin (`pnpm typecheck` in `apps/quickstart`).

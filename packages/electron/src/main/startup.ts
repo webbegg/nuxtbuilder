@@ -7,6 +7,7 @@ import {
   describeStartupError,
   type NuxtServer
 } from './nuxt-server'
+import type { RegisteredPlugins } from './plugin-contributions'
 import { buildTrayMenu, type TrayHandle, type TrayOptions } from './tray-menu'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
@@ -41,8 +42,11 @@ export interface StartupDeps {
   getWindows: () => WindowLike[]
   windowCount: () => number
   showErrorBox: (title: string, content: string) => void
-  /** May be asynchronous (plugins register there); a failure aborts the startup. */
-  registerIpc: (registration: IpcRegistration) => void | Promise<void>
+  /**
+   * May be asynchronous (plugins register there); a failure aborts the startup.
+   * Resolves with the registered plugins, whose lifecycle hooks and tray items startup drives.
+   */
+  registerIpc: (registration: IpcRegistration) => RegisteredPlugins | Promise<RegisteredPlugins>
   applyCsp: (appOrigin: string) => void
   createWindow: (nuxtUrl: string, appearance: Appearance) => void
   /** Shows and focuses the main window; `false` when there is none to show. */
@@ -53,6 +57,8 @@ export interface StartupDeps {
   dock: { hide(): void }
   /** The host's single system tray, registered in background mode. */
   tray: { create(options: TrayOptions): TrayHandle }
+  /** Electron's `powerMonitor`: `resume` fires when the system wakes from sleep. */
+  powerMonitor: { on(event: 'resume', listener: () => void): void }
   log: Pick<Console, 'log' | 'error'>
 }
 
@@ -62,6 +68,15 @@ export function describeIpcRegistrationError(error: unknown): { title: string; c
   return {
     title: 'Unable to start the application',
     content: `The main-process handlers failed to register.\n\n${detail}`
+  }
+}
+
+/** Builds the text shown in the error dialog when a plugin's start hook fails. */
+export function describePluginStartError(error: unknown): { title: string; content: string } {
+  const detail = error instanceof Error ? error.message : String(error)
+  return {
+    title: 'Unable to start the application',
+    content: `A plugin failed to start.\n\n${detail}`
   }
 }
 
@@ -106,15 +121,23 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     platform: deps.platform
   })
 
-  // Electron owns the server: close it (Nitro `close` hooks) before quitting.
+  // Set once the plugins registered; until then there are no stop hooks to run.
+  let plugins: RegisteredPlugins | undefined
+  // Stops the plugins and closes the server (Nitro `close` hooks) side by side, so a stop
+  // hook that hangs cannot keep the server from closing; the caller bounds the whole.
+  const shutdown = async (): Promise<void> => {
+    await Promise.all([plugins?.stop(), nuxt.close()])
+  }
+
+  // Electron owns the server and the plugins: shut them down before quitting.
   app.on(
     'before-quit',
-    createQuitHandler({ close: nuxt.close, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
+    createQuitHandler({ close: shutdown, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
   )
 
   const origin = new URL(nuxtUrl).origin
   try {
-    await deps.registerIpc({
+    plugins = await deps.registerIpc({
       trustedOrigin: origin,
       initial: appearance,
       onApplied: nativeAppearance.apply
@@ -129,6 +152,21 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     app.exit(1)
     return
   }
+
+  try {
+    // Every plugin registered: the host is ready, so plugins may begin their work.
+    await plugins.start()
+  } catch (error) {
+    log.error('[plugins] failed to start', error)
+    const { title, content } = describePluginStartError(error)
+    deps.showErrorBox(title, content)
+    // exit() skips before-quit: stop the plugins that started and the server here.
+    await closeWithTimeout(shutdown, SHUTDOWN_TIMEOUT_MS, log)
+    app.exit(1)
+    return
+  }
+  const registered = plugins
+  deps.powerMonitor.on('resume', () => void registered.resume())
 
   // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
   if (!deps.isDev) deps.applyCsp(origin)
@@ -148,7 +186,13 @@ export async function startMain(deps: StartupDeps): Promise<void> {
       tooltip: deps.desktop.tray?.tooltip,
       template: deps.platform === 'darwin' && deps.desktop.tray?.icon !== undefined
     })
-    tray.setMenu(buildTrayMenu({ open: openMainWindow, quit: () => app.quit() }))
+    // Host items first, then each plugin's group; re-rendered whenever a plugin changes its items.
+    const renderTray = (): void =>
+      tray.setMenu(
+        buildTrayMenu({ open: openMainWindow, quit: () => app.quit() }, registered.trayGroups())
+      )
+    renderTray()
+    registered.onTrayChange(renderTray)
     // Another launch of the app: bring up the running copy's main window instead.
     app.on('second-instance', openMainWindow)
   }

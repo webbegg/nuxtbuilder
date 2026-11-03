@@ -84,7 +84,7 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - The generated manifest lists each plugin as `{ id, channels, load }`, where `load` is a lazy
   `import()` of its main module. The bundler keeps each module as a chunk next to `index.cjs`, so
   plugin code is not evaluated while the main bundle loads.
-- At startup the main process loads each plugin's module and calls its `register({ handle })`
+- At startup the main process loads each plugin's module and calls its `register(ctx)`
   before the window loads. `handle(channel, handler)` accepts only channels that plugin declared, one
   handler per channel, and runs the trusted-sender guard before every call (same check as the appearance channels).
   Handlers reach `ipcMain` only after the plugin's `register` has finished, so a plugin that fails
@@ -92,6 +92,11 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - If a plugin's module throws while loading, its `register` throws or rejects, or loading plus
   `register` takes longer than 10 s, the app fails fast: it shows a startup error naming the plugin,
   closes the server and exits with code 1.
+- `registerPluginContributions` resolves with the registered plugins, which `startMain` drives:
+  right after registration it runs every start hook (manifest order, 10 s per plugin; a failure
+  shows the same startup error, stops the plugins that started, closes the server and exits with
+  code 1), it runs the resume hooks on `powerMonitor` `resume`, and it runs the stop hooks in the
+  before-quit shutdown.
 - The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
   preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
   The renderer types `channel` as the app's generated `DesktopChannel`.
@@ -133,13 +138,16 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
 
 Without background mode nothing changes: one main window at start, and closing every window quits
 the app except on macOS. `startMain` owns both rules (`window-all-closed` is registered there). The
-menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, then item groups.
+menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, then one group per
+plugin that set items through its context's `tray`, in manifest order. The menu is rebuilt
+whenever a plugin sets or clears its items.
 
 ### Shutdown
 
-The main process keeps the server handle. On `before-quit` it defers the quit, calls `close()`
-(stops accepting connections, closes open ones, runs Nitro `close` hooks) bounded by a 5s
-timeout, then quits. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
+The main process keeps the server handle. On `before-quit` it defers the quit, runs the plugins'
+stop hooks and, side by side, calls `close()` (stops accepting connections, closes open ones, runs
+Nitro `close` hooks), all bounded by one 5s timeout, then quits. A hung stop hook therefore cannot
+keep the server from closing or hold the quit past the timeout. `SIGINT`/`SIGTERM` call `app.quit()` and follow the same path. The preset
 installs no process-wide handlers (no signal traps, no `uncaughtException` swallowing).
 
 The embedded server entry (`resolveNuxtEntry`) is `$NUXT_OUTPUT_DIR/server/index.mjs` when
