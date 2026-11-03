@@ -77,8 +77,13 @@ occurrence of a recurring event is its own event), with the session's access tok
   access token and runs the sync once more with the new one. A second 401 fails the sync; a
   refresh that finds the session revoked signs out, so the tray asks to sign in again.
 - **Failures.** A network error, an HTTP error, a request taking over 30 seconds, a failing later
-  page or no access token (Google unreachable) changes nothing: the last known meetings stay and
-  the next tick tries again. A sync applies only once every page arrived.
+  page or no access token changes nothing: the last known meetings stay and the next tick tries
+  again. A sync applies only once every page arrived.
+- **Back online.** When a sync could not reach Google at all (offline, or a request or token
+  refresh timing out), the next one runs after 15 seconds instead of 90, and so on until one
+  reaches Google, so syncing resumes within 15 seconds of the network coming back. Only the first
+  of those failures in a row is logged. An HTTP error (such as 503 or 429) waits for the 90-second
+  tick.
 - **Which events are meetings** (`src/events.ts`): an event with a start and end time (an all-day
   event, with dates, is not), not cancelled, not declined by me, and with at least one other
   attendee (meeting rooms do not count; `attendeesOmitted` counts as others). An event that stops

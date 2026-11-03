@@ -352,6 +352,55 @@ describe('google-calendar sync: network failures', () => {
     expect(alerted()).toEqual(['standup', 'review'])
   })
 
+  it('retries 15 seconds after Google Calendar could not be reached, so sync resumes soon after the network is back', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 5 * MINUTE))
+    const { clock, network, alerted, queries } = await started({ calendar })
+    calendar.put(event('review', NOW + 5 * MINUTE))
+    network.offline = true
+    await clock.advance(SYNC_MS)
+    await clock.advance(15_000)
+    expect(queries()).toHaveLength(1)
+
+    network.offline = false
+    await clock.advance(15_000)
+    expect(queries()).toHaveLength(2)
+    expect(alerted()).toEqual([])
+    await clock.advanceTo(NOW + 4 * MINUTE)
+    expect(alerted()).toEqual(['standup', 'review'])
+  })
+
+  it('retries 15 seconds after the access token could not be refreshed offline, on wake', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * HOUR + 10 * MINUTE))
+    const { clock, network, resume, queries } = await started({ calendar })
+    clock.sleep(2 * HOUR) // the access token expires
+    network.offline = true
+    await resume()
+    network.offline = false
+    await clock.advance(15_000)
+    expect(queries()).toHaveLength(2)
+  })
+
+  it('logs Google being unreachable once, not on every retry', async () => {
+    const { clock, network, log } = await started()
+    network.offline = true
+    await clock.advance(SYNC_MS)
+    await clock.advance(4 * 15_000)
+    expect(log.error).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Google answers a server error', { status: 503 }],
+    ['Google limits the rate', { status: 429 }]
+  ])('does not retry early when %s', async (_, failure) => {
+    const { clock, calendar, queries } = await started()
+    calendar.fail(failure)
+    await clock.advance(SYNC_MS)
+    await clock.advance(SYNC_MS - 1)
+    expect(queries()).toHaveLength(2)
+  })
+
   it('applies nothing from a sync whose later page fails, and starts over from the same token', async () => {
     const calendar = fakeGoogleCalendar({ pageSize: 1 })
     calendar.put(event('standup', NOW + 30_000))

@@ -1,5 +1,6 @@
 import type { DesktopMainContext, DesktopSignInProvider, DesktopSignInTokens } from '@nuxtbuilder/kit/main'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
+import { GoogleUnreachable } from './unreachable'
 
 /** A Google Cloud "Desktop app" OAuth client. Its secret is not confidential and may ship. */
 export interface GoogleClient {
@@ -26,7 +27,8 @@ export interface GoogleSessionOptions {
 
 export interface GoogleSession {
   /**
-   * A current access token, refreshed when needed; `undefined` when signed out or offline.
+   * A current access token, refreshed when needed; `undefined` when signed out or when Google
+   * refuses or fails the refresh. Rejects with `GoogleUnreachable` when Google cannot be reached.
    * `refresh` gets a new one even before the current one expires (Google refused it).
    */
   accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
@@ -69,13 +71,14 @@ interface SignInFlow {
 
 /**
  * `refreshed` carries the new access token; `revoked` means the refresh token no longer works,
- * `misconfigured` that Google refuses the OAuth client itself, `unavailable` that Google could
- * not be reached.
+ * `misconfigured` that Google refuses the OAuth client itself, `unreachable` that the request
+ * got no answer (offline, a timeout), `unavailable` that Google answered with an error.
  */
 type RefreshResult =
   | { kind: 'refreshed'; token: string; expiresAt: number }
   | { kind: 'revoked' }
   | { kind: 'misconfigured'; error: string }
+  | { kind: 'unreachable' }
   | { kind: 'unavailable' }
 
 const provider = ({ clientId, clientSecret }: GoogleClient): DesktopSignInProvider => ({
@@ -217,7 +220,7 @@ export function registerGoogleSession(
         signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS)
       })
     } catch {
-      return { kind: 'unavailable' }
+      return { kind: 'unreachable' }
     }
     if (response.status === 400 || response.status === 401) {
       const { error } = ((await response.json().catch(() => undefined)) ?? {}) as { error?: unknown }
@@ -275,6 +278,8 @@ export function registerGoogleSession(
       case 'misconfigured':
         setError(session, result.error)
         return undefined
+      case 'unreachable':
+        throw new GoogleUnreachable('Google cannot be reached to refresh the access token')
       case 'unavailable':
         return undefined
     }
@@ -366,11 +371,11 @@ export function registerGoogleSession(
     if (state.status !== 'signed-out') return // a sign-in started meanwhile
     setState(session ? { status: 'signed-in', session } : { status: 'signed-out' })
     // Checks the stored session with Google without holding up the start of the app.
-    void accessToken()
+    accessToken().catch(() => {})
   })
 
   onResume(() => {
-    void accessToken()
+    accessToken().catch(() => {})
   })
 
   handle(ACCOUNT_CHANNELS.account, () => account())

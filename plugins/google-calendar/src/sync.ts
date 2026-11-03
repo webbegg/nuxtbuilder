@@ -1,6 +1,7 @@
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
+import { GoogleUnreachable } from './unreachable'
 
 /** The primary calendar's events (Google Calendar API v3 `events.list`). */
 export const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
@@ -20,6 +21,12 @@ export const FULL_SYNC_EVERY_MS = DAY_MS
 
 /** How often the calendar is synced while signed in. */
 export const SYNC_INTERVAL_MS = 90_000
+
+/**
+ * How soon a sync that could not reach Google (offline, a timeout) is tried again, so syncing
+ * resumes soon after the network comes back. An HTTP error waits for the next tick instead.
+ */
+export const RETRY_INTERVAL_MS = 15_000
 
 /** How long one request to Google Calendar may take before the sync counts as failed. */
 const REQUEST_TIMEOUT_MS = 30_000
@@ -97,9 +104,11 @@ interface StoredState {
  * event is its own event) and keeps the `nextSyncToken` of the last page; later syncs send it
  * and apply only what changed: a qualifying event is set, anything else (cancelled, declined,
  * no longer qualifying) is removed. A 410 GONE answer runs a full sync instead, and so does a
- * day passing since the last one. A 401 refreshes the access token and runs the sync once more. A failed sync (network, HTTP error, no access token) changes
- * nothing and is tried again on the next tick. The state is stored after each sync, so the
- * last known meetings alert after a restart even offline.
+ * day passing since the last one. A 401 refreshes the access token and runs the sync once more.
+ * A failed sync (network, HTTP error, no access token) changes nothing and is tried again on
+ * the next tick, or after `RETRY_INTERVAL_MS` when Google could not be reached at all. The
+ * state is stored after each sync, so the last known meetings alert after a restart even
+ * offline.
  */
 export function createCalendarSync({
   meetings,
@@ -117,6 +126,8 @@ export function createCalendarSync({
   /** Counts resets: a sync that started before one is dropped. */
   let generation = 0
   let timer: unknown
+  /** Whether the last sync could not reach Google: the next one comes sooner, and is not logged. */
+  let unreachable = false
   let running: Promise<void> | undefined
   let writes: Promise<void> = Promise.resolve()
 
@@ -137,10 +148,15 @@ export function createCalendarSync({
       const url = new URL(EVENTS_URL)
       for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
       if (pageToken !== undefined) url.searchParams.set('pageToken', pageToken)
-      const response = await fetch(url, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      })
+      let response: Response
+      try {
+        response = await fetch(url, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        })
+      } catch (cause) {
+        throw new GoogleUnreachable('Google Calendar cannot be reached', { cause })
+      }
       if (response.status === 410) throw new SyncTokenExpired('The sync token is no longer valid')
       if (response.status === 401) throw new AccessTokenRefused('Google Calendar answered HTTP 401')
       if (!response.ok) throw new Error(`Google Calendar answered HTTP ${response.status}`)
@@ -231,18 +247,24 @@ export function createCalendarSync({
         if (fresh === undefined || started !== generation) return
         next = await fetchChanges(fresh)
       }
+      unreachable = false
       if (started !== generation || !active) return
       state = next
       publish()
       save()
     } catch (error) {
-      log.error('[google-calendar] cannot sync with Google Calendar', error)
+      const wasUnreachable = unreachable
+      unreachable = error instanceof GoogleUnreachable
+      if (!(unreachable && wasUnreachable)) {
+        log.error('[google-calendar] cannot sync with Google Calendar', error)
+      }
     }
   }
 
   const schedule = (): void => {
     if (timer !== undefined) timers.clearTimeout(timer)
-    timer = active ? timers.setTimeout(() => void sync(), SYNC_INTERVAL_MS) : undefined
+    const delay = unreachable ? RETRY_INTERVAL_MS : SYNC_INTERVAL_MS
+    timer = active ? timers.setTimeout(() => void sync(), delay) : undefined
   }
 
   /** Syncs once; a sync under way is shared. Every sync sets the next one. */
