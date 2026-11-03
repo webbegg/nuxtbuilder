@@ -2,8 +2,8 @@ import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { Appearance } from './appearance-store'
 import { createNativeAppearance, type WindowLike } from './native-appearance'
 
-const ZINC_DARK: Appearance = { colorMode: 'dark', primary: 'violet', neutral: 'zinc' }
-const LIGHT: Appearance = { colorMode: 'light', primary: 'violet', neutral: 'zinc' }
+const MONO_DARK: Appearance = { colorMode: 'dark', theme: 'mono' }
+const LIGHT: Appearance = { colorMode: 'light', theme: 'mono' }
 
 function fakeWindow(destroyed = false): WindowLike & {
   setBackgroundColor: Mock
@@ -26,7 +26,7 @@ function setup(
   const { platform = 'linux', dark = true, windows = [fakeWindow()] } = options
   const nativeTheme = { themeSource: 'system' as const, shouldUseDarkColors: dark }
   const native = createNativeAppearance({
-    initial: ZINC_DARK,
+    initial: MONO_DARK,
     nativeTheme,
     getWindows: () => windows,
     platform
@@ -47,7 +47,7 @@ describe('applyThemeSource', () => {
 describe('current', () => {
   it('returns the initial preferences, then the last applied ones', () => {
     const { native } = setup()
-    expect(native.current()).toBe(ZINC_DARK)
+    expect(native.current()).toBe(MONO_DARK)
     native.apply(LIGHT)
     expect(native.current()).toBe(LIGHT)
   })
@@ -63,10 +63,10 @@ describe('apply', () => {
     expect(win.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
   })
 
-  it('uses the new neutral color on the next sync', () => {
+  it('uses the new theme background on the next sync', () => {
     const win = fakeWindow()
     const { native } = setup({ windows: [win] })
-    native.apply({ ...ZINC_DARK, neutral: 'stone' })
+    native.apply({ ...MONO_DARK, theme: 'coral' })
     expect(win.setBackgroundColor).toHaveBeenCalledWith('#1c1917')
   })
 })
@@ -77,7 +77,7 @@ describe('sync', () => {
     const { native } = setup({ windows: [a, b] })
     native.sync()
     for (const win of [a, b]) {
-      expect(win.setBackgroundColor).toHaveBeenCalledWith('#18181b')
+      expect(win.setBackgroundColor).toHaveBeenCalledWith('#0a0a0a')
       expect(win.setTitleBarOverlay).toHaveBeenCalledWith({
         color: '#01000000',
         symbolColor: '#f8fafc',
@@ -92,7 +92,7 @@ describe('sync', () => {
     native.sync()
     nativeTheme.shouldUseDarkColors = false
     native.sync()
-    expect(win.setBackgroundColor.mock.calls).toEqual([['#18181b'], ['#ffffff']])
+    expect(win.setBackgroundColor.mock.calls).toEqual([['#0a0a0a'], ['#ffffff']])
   })
 
   it('skips destroyed windows', () => {
@@ -109,7 +109,7 @@ describe('sync', () => {
     const win = fakeWindow()
     const { native } = setup({ platform: 'darwin', windows: [win] })
     native.sync()
-    expect(win.setBackgroundColor).toHaveBeenCalledWith('#18181b')
+    expect(win.setBackgroundColor).toHaveBeenCalledWith('#0a0a0a')
     expect(win.setTitleBarOverlay).not.toHaveBeenCalled()
   })
 

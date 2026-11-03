@@ -3,13 +3,15 @@ import type { Nuxt } from '@nuxt/schema'
 
 const kit = vi.hoisted(() => ({
   addServerHandler: vi.fn(),
-  addComponentsDir: vi.fn()
+  addComponentsDir: vi.fn(),
+  extendPages: vi.fn()
 }))
 
 vi.mock('nuxt/kit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('nuxt/kit')>()),
   addServerHandler: kit.addServerHandler,
-  addComponentsDir: kit.addComponentsDir
+  addComponentsDir: kit.addComponentsDir,
+  extendPages: kit.extendPages
 }))
 
 const { defineDesktopPlugin } = await import('./plugin')
@@ -25,6 +27,7 @@ function fakeNuxt(options: Record<string, unknown> = {}) {
 beforeEach(() => {
   kit.addServerHandler.mockReset()
   kit.addComponentsDir.mockReset()
+  kit.extendPages.mockReset()
 })
 
 describe('defineDesktopPlugin definition', () => {
@@ -98,6 +101,7 @@ describe('defineDesktopPlugin setup', () => {
     expect(ctx).toMatchObject({
       id: 'my-notes',
       apiPrefix: '/api/_my-notes/',
+      pagePrefix: '/my-notes/',
       componentPrefix: 'MyNotes'
     })
     expect(ctx.channel('save')).toBe('plugin:my-notes:save')
@@ -150,6 +154,21 @@ describe('defineDesktopPlugin setup', () => {
     expect(list).toEqual([
       { id: 'hello', entry: '/plugins/hello/main.ts', channels: ['plugin:hello:ping'] }
     ])
+  })
+
+  it("carries the plugin's resolved options on the main contribution", async () => {
+    const plugin = defineDesktopPlugin<{ clientId?: string, retries?: number }>({
+      meta: { id: 'hello', url: 'file:///plugins/hello/index.ts' },
+      defaults: { retries: 3 },
+      main: { entry: './main.ts', channels: ['plugin:hello:ping'] }
+    })
+    const { nuxt, hook } = fakeNuxt({ hello: { clientId: 'from-the-app' } })
+
+    await plugin({}, nuxt)
+
+    const list: Array<{ options?: unknown }> = []
+    await hook.mock.calls.find(([name]) => name === 'desktop:main-contributions')![1](list)
+    expect(list[0]!.options).toEqual({ clientId: 'from-the-app', retries: 3 })
   })
 
   it('does not register the main hook when main is omitted', async () => {
@@ -228,5 +247,109 @@ describe('plugin context wrappers', () => {
       path: '/plugins/my-notes/runtime/components',
       prefix: 'MyNotes'
     })
+  })
+})
+
+describe('plugin context: Settings → General sections', () => {
+  async function sectionsOf(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    const { nuxt, hook } = fakeNuxt()
+    await plugin({}, nuxt)
+    const sections: unknown[] = []
+    for (const [name, listener] of hook.mock.calls) {
+      if (name === 'desktop:general-settings-sections') await listener(sections)
+    }
+    return sections
+  }
+
+  it('contributes components, in call order, tagged with the plugin id', async () => {
+    const sections = await sectionsOf((ctx) => {
+      ctx.addGeneralSettingsSection('./runtime/settings/Account.vue')
+      ctx.addGeneralSettingsSection('/abs/Sync.vue')
+    })
+    expect(sections).toEqual([
+      { id: 'my-notes', component: '/plugins/my-notes/runtime/settings/Account.vue' },
+      { id: 'my-notes', component: '/abs/Sync.vue' }
+    ])
+  })
+
+  it('contributes nothing when the plugin adds no section', async () => {
+    expect(await sectionsOf(() => {})).toEqual([])
+  })
+
+  it('rejects an empty component path, naming the plugin', async () => {
+    await expect(sectionsOf((ctx) => ctx.addGeneralSettingsSection(''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
+  })
+})
+
+describe('plugin context: pages and alert pages', () => {
+  type Ctx = Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]
+
+  async function pagesOf(use: (ctx: Ctx) => void) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    await plugin({}, fakeNuxt().nuxt)
+    const pages: unknown[] = []
+    for (const [extend] of kit.extendPages.mock.calls) extend(pages)
+    return pages
+  }
+
+  it('adds pages under the plugin prefix, named after the plugin, and returns their paths', async () => {
+    const paths: string[] = []
+    const pages = await pagesOf((ctx) => {
+      paths.push(ctx.addPage('', './runtime/pages/index.vue'))
+      paths.push(ctx.addPage('notes/archive', '/abs/Archive.vue'))
+      paths.push(ctx.addPage('/my-notes/edit', './runtime/pages/edit.vue'))
+    })
+    expect(paths).toEqual(['/my-notes', '/my-notes/notes/archive', '/my-notes/edit'])
+    expect(pages).toEqual([
+      { name: 'my-notes', path: '/my-notes', file: '/plugins/my-notes/runtime/pages/index.vue' },
+      { name: 'my-notes-notes-archive', path: '/my-notes/notes/archive', file: '/abs/Archive.vue' },
+      { name: 'my-notes-edit', path: '/my-notes/edit', file: '/plugins/my-notes/runtime/pages/edit.vue' }
+    ])
+  })
+
+  it('adds alert pages under the plugin prefix, without the app shell', async () => {
+    let path: string | undefined
+    const pages = await pagesOf((ctx) => {
+      path = ctx.addAlertPage('alert', './runtime/pages/alert.vue')
+    })
+    expect(path).toBe('/my-notes/alert')
+    expect(pages).toEqual([
+      {
+        name: 'my-notes-alert',
+        path: '/my-notes/alert',
+        file: '/plugins/my-notes/runtime/pages/alert.vue',
+        meta: { shell: false }
+      }
+    ])
+  })
+
+  it.each(['/other/alert', '/my-notesx/alert', '/', '../other', 'a/../../other', './alert'])(
+    'rejects the page path %j, which is outside the plugin prefix, naming the plugin',
+    async (path) => {
+      await expect(pagesOf((ctx) => ctx.addPage(path, '/abs/Page.vue'))).rejects.toThrowError(
+        `Plugin "my-notes": page path ${JSON.stringify(path)} must live under "/my-notes/".`
+      )
+      await expect(
+        pagesOf((ctx) => ctx.addAlertPage(path, '/abs/Alert.vue'))
+      ).rejects.toThrowError(/"my-notes".*must live under "\/my-notes\/"/)
+      expect(kit.extendPages).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects a page without a component path, naming the plugin', async () => {
+    await expect(pagesOf((ctx) => ctx.addPage('list', ''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
   })
 })

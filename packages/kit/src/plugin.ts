@@ -1,13 +1,21 @@
 import { dirname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ModuleDefinition, ModuleOptions, Nuxt } from '@nuxt/schema'
-import { addComponentsDir, addServerHandler, createResolver, defineNuxtModule } from 'nuxt/kit'
 import {
+  addComponentsDir,
+  addServerHandler,
+  createResolver,
+  defineNuxtModule,
+  extendPages
+} from 'nuxt/kit'
+import {
+  registerGeneralSettingsSection,
   registerMainContribution,
   registerTailwindSource,
   resolveMainContribution
 } from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
+import { isPluginPagePath } from './shared'
 import type { DesktopPluginMain, DesktopPluginMeta } from './types'
 
 type ModuleDef<TOptions extends ModuleOptions> = ModuleDefinition<TOptions, Partial<TOptions>, false>
@@ -28,6 +36,24 @@ export interface DesktopPluginContext extends PluginNamespace {
   addServerRoute(route: string, handler: string, options?: ServerRouteOptions): void
   /** `addComponentsDir` with the PascalCase id as component prefix. */
   addComponentsDir(dir: string): void
+  /**
+   * Adds a section to the Settings → General page: a Vue component, absolute or relative
+   * to `meta.url`, rendered below the built-in settings. Can be called more than once.
+   */
+  addGeneralSettingsSection(component: string): void
+  /**
+   * Adds a page of the plugin, rendered in the app shell, and returns its path. `path` is
+   * relative to `pagePrefix` (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute
+   * path must already live under it. A path outside it, or with `.` or `..` segments,
+   * throws. The page is named after its path (`<id>-notes`). `file` is a Vue component,
+   * absolute or relative to `meta.url`.
+   */
+  addPage(path: string, file: string): string
+  /**
+   * `addPage` for a page an alert window shows (`alerts.open` in the main process): the
+   * same prefix and checks, rendered without the app shell.
+   */
+  addAlertPage(path: string, file: string): string
 }
 
 export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
@@ -36,7 +62,10 @@ export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOpt
   defaults?: ModuleDef<TOptions>['defaults']
   /** Other Nuxt modules this plugin needs, as in `defineNuxtModule`. */
   moduleDependencies?: ModuleDef<TOptions>['moduleDependencies']
-  /** Main-process contribution; see `@nuxtbuilder/kit/main`. */
+  /**
+   * Main-process contribution; see `@nuxtbuilder/kit/main`. The resolved options go with
+   * it and reach the main module as `ctx.options`, so they must be JSON-serializable.
+   */
   main?: DesktopPluginMain
   /**
    * Build-time setup. Same `(options, nuxt)` arguments as a Nuxt module, plus
@@ -45,8 +74,12 @@ export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOpt
   setup?(options: TOptions, nuxt: Nuxt, ctx: DesktopPluginContext): void | Promise<void>
 }
 
-function createContext(namespace: PluginNamespace, url: string | undefined): DesktopPluginContext {
-  const { id, apiPrefix, componentPrefix } = namespace
+function createContext(
+  namespace: PluginNamespace,
+  url: string | undefined,
+  nuxt: Pick<Nuxt, 'hook'>
+): DesktopPluginContext {
+  const { id, apiPrefix, pagePrefix, componentPrefix } = namespace
 
   const resolve = (...paths: string[]): string => {
     if (!url) {
@@ -55,6 +88,38 @@ function createContext(namespace: PluginNamespace, url: string | undefined): Des
     return createResolver(url).resolve(...paths)
   }
   const resolvePath = (path: string): string => (isAbsolute(path) ? path : resolve(path))
+
+  const addPluginPage = (path: string, file: string, meta?: { shell: false }): string => {
+    const root = `/${id}`
+    let full: string | undefined
+    if (typeof path === 'string') {
+      if (path.startsWith('/')) full = path
+      else full = path === '' ? root : `${pagePrefix}${path}`
+    }
+    const segments = full?.split('/').slice(2) ?? []
+    if (
+      full === undefined ||
+      !isPluginPagePath(id, full) ||
+      segments.some((segment) => segment === '.' || segment === '..')
+    ) {
+      throw new Error(
+        `Plugin "${id}": page path ${JSON.stringify(path)} must live under "${pagePrefix}".`
+      )
+    }
+    if (typeof file !== 'string' || file === '') {
+      throw new Error(`Plugin "${id}": page "${full}" needs a component path.`)
+    }
+    const page = {
+      name: [id, ...segments].join('-'),
+      path: full,
+      file: resolvePath(file),
+      ...(meta && { meta })
+    }
+    extendPages((pages) => {
+      pages.push(page)
+    })
+    return full
+  }
 
   return {
     ...namespace,
@@ -69,7 +134,15 @@ function createContext(namespace: PluginNamespace, url: string | undefined): Des
     },
     addComponentsDir(dir) {
       addComponentsDir({ path: resolvePath(dir), prefix: componentPrefix })
-    }
+    },
+    addGeneralSettingsSection(component) {
+      if (typeof component !== 'string' || component === '') {
+        throw new Error(`Plugin "${id}": a settings section needs a component path.`)
+      }
+      registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component) })
+    },
+    addPage: (path, file) => addPluginPage(path, file),
+    addAlertPage: (path, file) => addPluginPage(path, file, { shell: false })
   }
 }
 
@@ -97,9 +170,13 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
     defaults,
     moduleDependencies,
     async setup(resolvedOptions, nuxt) {
-      if (contribution) registerMainContribution(nuxt, contribution)
+      if (contribution) {
+        // Left off when the app sets none, so the contribution is unchanged for option-less plugins.
+        const options = Object.keys(resolvedOptions).length > 0 ? { options: resolvedOptions } : {}
+        registerMainContribution(nuxt, { ...contribution, ...options })
+      }
       if (tailwindSource) registerTailwindSource(nuxt, tailwindSource)
-      await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url))
+      await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url, nuxt))
     }
   })
 }

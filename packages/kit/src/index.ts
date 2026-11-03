@@ -9,9 +9,12 @@ export type {
 } from './plugin'
 export type { PluginNamespace } from './namespace'
 export type {
+  DesktopAppConfig,
   DesktopMainContribution,
   DesktopPluginMain,
-  DesktopPluginMeta
+  DesktopPluginMeta,
+  DesktopPluginOptionValues,
+  DesktopSettingsSection
 } from './types'
 export { defineDesktopMain } from './main'
 export type {

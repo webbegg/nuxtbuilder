@@ -12,7 +12,20 @@ export interface DesktopMainContribution {
   entry: string
   /** IPC channels the renderer may invoke; validated against the plugin id. */
   channels: string[]
+  /**
+   * The plugin's resolved options (its defaults merged under the app's
+   * `nuxt.config[configKey]`), handed to its main process as `ctx.options`. They must be
+   * JSON-serializable, which the collector checks at build time, and they are written
+   * into the main bundle only, never into the renderer. Absent means none.
+   */
+  options?: DesktopPluginOptionValues
 }
+
+/**
+ * A plugin's options as its main process receives them: a JSON object. `undefined`
+ * properties are dropped, as `JSON.stringify` does.
+ */
+export type DesktopPluginOptionValues = Readonly<Record<string, unknown>>
 
 /** The `main` option of `defineDesktopPlugin`. */
 export interface DesktopPluginMain {
@@ -23,6 +36,18 @@ export interface DesktopPluginMain {
   entry: string
   /** Channels the module handles, each `plugin:<id>:<name>`. */
   channels: string[]
+}
+
+/**
+ * A section a plugin contributes to the Settings → General page, collected through the
+ * `desktop:general-settings-sections` Nuxt hook. Sections render below the built-in
+ * settings, in plugin order.
+ */
+export interface DesktopSettingsSection {
+  /** Id of the contributing plugin. */
+  id: string
+  /** Absolute path to the section's Vue component. */
+  component: string
 }
 
 /** The `meta` option of `defineDesktopPlugin`. */
@@ -39,4 +64,33 @@ export interface DesktopPluginMeta {
    * relative `main.entry`.
    */
   url?: string
+}
+
+/**
+ * The `desktop` section of an app's `nuxt.config`: how the Electron host runs the app.
+ * Read at build time and handed to the host's main process. Every field is optional;
+ * an app that declares none of them behaves like a plain windowed app.
+ */
+export interface DesktopAppConfig {
+  /**
+   * Run as a tray app: no window at start, keep running when every window closes and
+   * no Dock icon on macOS. Defaults to `false` (one main window at start).
+   */
+  backgroundMode?: boolean
+  /** The system tray icon the host registers for the app. */
+  tray?: {
+    /** Path to the tray icon image, relative to the app root. */
+    icon?: string
+    /** Tooltip shown when hovering the tray icon. */
+    tooltip?: string
+  }
+  /** Registering the app to open when the user logs in. */
+  openAtLogin?: {
+    /**
+     * Whether open at login is on before the user changes it. Applied on first run
+     * only; afterwards the operating system's login-item state is the source of truth.
+     * Defaults to `false`.
+     */
+    default?: boolean
+  }
 }

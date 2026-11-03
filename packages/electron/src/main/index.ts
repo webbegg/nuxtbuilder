@@ -4,70 +4,152 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
+  nativeImage,
   nativeTheme,
+  powerMonitor,
+  screen,
+  safeStorage,
   session,
+  Tray,
+  type BrowserWindowConstructorOptions,
   type IpcMainInvokeEvent
 } from 'electron'
 import { join } from 'path'
+import { homedir } from 'node:os'
 import fs from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
+import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
+import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
+import { createAlertWindows, type AlertWindows } from './alert-window'
 import { startMain, type IpcRegistration } from './startup'
+import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
-import { registerPluginContributions } from './plugin-contributions'
+import type { TrayHandle, TrayOptions } from './tray-menu'
+import { registerPluginContributions, type RegisteredPlugins } from './plugin-contributions'
+import { createSystemBrowserSignIn } from './system-browser-sign-in'
+import { createPluginStorage, type PluginStorage } from './plugin-storage'
+import { createSecretStore, type SecretStore } from './secret-store'
+import { devSeedFor } from './dev-seed'
 import contributions from '#desktop/main-contributions'
+import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
 
-// Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts and
-// native-appearance.ts).
+// Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts,
+// native-appearance.ts and tray-menu.ts).
+
+// The main window, tracked so the tray and a second launch can bring it back.
+let mainWindow: BrowserWindow | undefined
+
 function createWindow(nuxtUrl: string, appearance: Appearance): void {
   // Create the browser window.
-  const mainWindow = new BrowserWindow(
+  const window = new BrowserWindow(
     buildMainWindowOptions({
       platform: process.platform,
       dark: nativeTheme.shouldUseDarkColors,
-      neutral: appearance.neutral,
+      theme: appearance.theme,
       icon,
       preloadPath: join(__dirname, '../preload/index.cjs')
     })
   )
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindow = window
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = undefined
   })
 
-  attachWindowGuards(mainWindow.webContents, {
+  window.on('ready-to-show', () => {
+    window.show()
+  })
+
+  attachWindowGuards(window.webContents, {
     nuxtUrl,
     openExternal: (url) => shell.openExternal(url)
   })
 
-  mainWindow.loadURL(nuxtUrl)
+  window.loadURL(nuxtUrl)
+}
+
+function focusMainWindow(): boolean {
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  return true
+}
+
+// Created once the Nuxt origin is known (IPC registration); alert windows load routes there.
+let alertWindows: AlertWindows | undefined
+
+function createAlertBrowserWindow(
+  options: BrowserWindowConstructorOptions,
+  nuxtUrl: string
+): BrowserWindow {
+  const window = new BrowserWindow(options)
+  attachWindowGuards(window.webContents, {
+    nuxtUrl,
+    openExternal: (url) => shell.openExternal(url)
+  })
+  return window
+}
+
+// Held at module level: a Tray that is garbage-collected disappears from the menu bar.
+let tray: Tray | undefined
+
+function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHandle {
+  // The app's icon lives in its own folder (the asar once packaged, see electron-builder
+  // `files`); without one, use the framework icon at tray size.
+  const image = iconPath
+    ? nativeImage.createFromPath(join(app.getAppPath(), iconPath))
+    : nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
+  if (image.isEmpty()) console.error('[tray] cannot load the tray icon', iconPath ?? icon)
+  image.setTemplateImage(template)
+  tray = new Tray(image)
+  tray.setToolTip(tooltip ?? app.getName())
+  console.log('[tray] registered', iconPath ?? 'with the framework icon')
+  return {
+    setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items))
+  }
 }
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
 async function registerIpcHandlers(
-  { trustedOrigin, initial, onApplied }: IpcRegistration,
-  appearanceStore: ReturnType<typeof createAppearanceStore>
-): Promise<void> {
+  { trustedOrigin, initial, onApplied, loginItem }: IpcRegistration,
+  appearanceStore: ReturnType<typeof createAppearanceStore>,
+  secretStore: SecretStore,
+  pluginStorage: PluginStorage
+): Promise<RegisteredPlugins> {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
       throw new Error('Untrusted IPC sender')
     }
   }
 
+  // Alert windows paint the latest theme background before their page loads.
+  let theme = initial.theme
   const appearance = createAppearanceHandlers({
     store: appearanceStore,
     guard,
-    onApplied,
+    onApplied: (applied) => {
+      theme = applied.theme
+      onApplied(applied)
+    },
     initial
   })
   ipcMain.handle('desktop:get-appearance', (event) => appearance.get(event))
   ipcMain.handle('desktop:set-appearance', (event, payload: unknown) =>
     appearance.set(event, payload)
+  )
+
+  const openAtLogin = createLoginItemHandlers({ loginItem, guard })
+  ipcMain.handle('desktop:get-open-at-login', (event) => openAtLogin.get(event))
+  ipcMain.handle('desktop:set-open-at-login', (event, enabled: unknown) =>
+    openAtLogin.set(event, enabled)
   )
 
   ipcMain.handle('desktop:ping', (event) => {
@@ -83,8 +165,40 @@ async function registerIpcHandlers(
     }
   })
 
+  const alerts = createAlertWindows({
+    origin: trustedOrigin,
+    platform: process.platform,
+    preloadPath: join(__dirname, '../preload/index.cjs'),
+    appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, theme }),
+    cursorWorkArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+    createWindow: (options) => createAlertBrowserWindow(options, trustedOrigin),
+    log: console
+  })
+  alertWindows = alerts
+
   // Plugin handlers go through the same sender guard and may only use their declared channels.
-  await registerPluginContributions({ contributions, ipcMain, guard })
+  // They also get their own alert window, the system browser, the system-browser sign-in
+  // and their own namespace of the secret store and of the plain plugin storage.
+  const signIn = createSystemBrowserSignIn({
+    openBrowser: (url) => shell.openExternal(url),
+    fetch: (input, init) => fetch(input, init),
+    appName: app.getName()
+  })
+  // Development sample data only for the plugins NUXTBUILDER_DEV_SEED lists, never when packaged.
+  const devSeed = devSeedFor({ isPackaged: app.isPackaged, env: process.env })
+  return registerPluginContributions({
+    contributions,
+    ipcMain,
+    guard,
+    servicesFor: (pluginId) => ({
+      alerts: alerts.forPlugin(pluginId),
+      openExternal: (url) => shell.openExternal(url),
+      signIn,
+      secrets: secretStore.forPlugin(pluginId),
+      storage: pluginStorage.forPlugin(pluginId),
+      devSeed: devSeed(pluginId)
+    })
+  })
 }
 
 function applyContentSecurityPolicy(appOrigin: string): void {
@@ -99,10 +213,12 @@ function applyContentSecurityPolicy(appOrigin: string): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(async () => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+/** The open windows, alert windows excluded. */
+function appWindows(): BrowserWindow[] {
+  return BrowserWindow.getAllWindows().filter((window) => !alertWindows?.owns(window))
+}
 
+app.whenReady().then(async () => {
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -115,9 +231,44 @@ app.whenReady().then(async () => {
     fs
   })
 
+  // Plugin secrets, encrypted with the OS keychain (safeStorage needs the app to be ready).
+  const secretStore = createSecretStore({
+    directory: join(app.getPath('userData'), 'secrets'),
+    fs,
+    safeStorage,
+    platform: process.platform
+  })
+
+  // Plain plugin state that is not secret, one JSON file per plugin.
+  const pluginStorage = createPluginStorage({
+    directory: join(app.getPath('userData'), 'plugin-storage'),
+    fs
+  })
+
+  const appId = __NUXTBUILDER_APP_ID__
+  const loginItem = createLoginItem({
+    platform: process.platform,
+    appId,
+    appName: app.getName(),
+    // Inside an AppImage, process.execPath is in a temporary mount: autostart the AppImage.
+    execPath: process.env.APPIMAGE ?? process.execPath,
+    argv: process.argv,
+    electron: {
+      getLoginItemSettings: (options) => app.getLoginItemSettings(options),
+      setLoginItemSettings: (settings) => app.setLoginItemSettings(settings)
+    },
+    fs,
+    autostartDir: autostartDirectory(process.env, homedir())
+  })
+
   await startMain({
     isDev: is.dev,
     platform: process.platform,
+    // Baked in at build time from the app's packaging config (see defineDesktopConfig).
+    appId,
+    // Sets the Windows app user model id (in dev, the Electron executable, as the toolkit does).
+    setAppId: (appId) => electronApp.setAppUserModelId(appId),
+    desktop: desktopConfig,
     store: appearanceStore,
     resolveNuxt: () =>
       resolveNuxtUrl({
@@ -129,23 +280,28 @@ app.whenReady().then(async () => {
       }),
     app,
     nativeTheme,
-    getWindows: () => BrowserWindow.getAllWindows(),
-    windowCount: () => BrowserWindow.getAllWindows().length,
+    // Only app windows: alerts have no title bar overlay to keep in step with the
+    // appearance, and an open alert must not stop activation from opening the app window.
+    getWindows: appWindows,
+    windowCount: () => appWindows().length,
     showErrorBox: (title, content) => dialog.showErrorBox(title, content),
-    registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore),
+    registerIpc: (registration) =>
+      registerIpcHandlers(registration, appearanceStore, secretStore, pluginStorage),
     applyCsp: applyContentSecurityPolicy,
     createWindow,
+    loginItem,
+    loginItemDefault: createLoginItemDefaultMarker({
+      filePath: join(app.getPath('userData'), 'login-item.json'),
+      fs
+    }),
+    focusMainWindow,
+    singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
+    dock: { hide: () => app.dock?.hide() },
+    tray: { create: createTray },
+    powerMonitor,
+    clock: systemClockSources,
     log: console
   })
-})
-
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
 })
 
 // Route termination signals through app.quit() so they hit the same before-quit path.

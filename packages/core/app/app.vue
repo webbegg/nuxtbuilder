@@ -7,10 +7,16 @@ useHead({
     lang: 'en'
   }
 })
+
+// Pages such as a plugin's alert set `definePageMeta({ shell: false })`.
+const route = useRoute()
 </script>
 
 <template>
-  <AppShell>
+  <UApp v-if="route.meta.shell === false">
+    <NuxtPage />
+  </UApp>
+  <AppShell v-else>
     <NuxtPage />
   </AppShell>
 </template>

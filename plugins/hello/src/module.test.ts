@@ -99,12 +99,36 @@ describe('hello plugin module', () => {
     expect(isNotEmptyDir(join(sources[0]!, 'runtime', 'components'))).toBe(true)
   })
 
+  it('adds a Settings → General section backed by a component file that exists', async () => {
+    await hello({}, nuxt)
+
+    const call = hook.mock.calls.find(([name]) => name === 'desktop:general-settings-sections')!
+    const sections: Array<{ id: string; component: string }> = []
+    await call[1](sections)
+    expect(sections).toEqual([{ id: 'hello', component: expect.stringMatching(/\.vue$/) }])
+    expect(exists(sections[0]!.component)).toBe(true)
+  })
+
   it('declares every channel its main module handles', async () => {
     await hello({}, nuxt)
     const list: Array<{ channels: string[] }> = []
     await hook.mock.calls[0]![1](list)
     const handle = vi.fn()
-    await register({ handle })
+    const tray = { set: vi.fn(), clear: vi.fn() }
+    await register({
+      handle,
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      onClockChange: vi.fn(),
+      tray,
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn(),
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
+      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
+      devSeed: false
+    })
 
     const handled = handle.mock.calls.map(([channel]) => channel)
     expect(handled.length).toBeGreaterThan(0)

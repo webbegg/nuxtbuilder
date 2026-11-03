@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildNuxt, loadNuxt } from 'nuxt/kit'
-import type { Nuxt } from '@nuxt/schema'
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { Nuxt, NuxtPage } from '@nuxt/schema'
+import { defineDesktopPlugin, type DesktopAppConfig, type DesktopMainContribution } from '@nuxtbuilder/kit'
 
 // End to end through a real Nuxt instance: fake plugin modules push contributions
 // through the hook, and the generated files are read back from `.nuxt/desktop/`.
@@ -27,17 +27,50 @@ const sourcesPlugin = (...dirs: string[]) => (_options: unknown, hostNuxt: Nuxt)
   })
 }
 
+const sectionsPlugin = (id: string, ...components: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:general-settings-sections', (sections) => {
+    sections.push(...components.map(component => ({ id, component })))
+  })
+}
+
 async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
+  return generateWith({}, ...plugins)
+}
+
+async function generateWith(
+  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } }, pages?: boolean } & Record<string, unknown>,
+  ...plugins: Array<ReturnType<typeof plugin>>
+): Promise<(name: string) => Promise<string>> {
+  return loadAndBuild({ ...config, _prepare: true }, plugins)
+}
+
+async function loadAndBuild(
+  config: Record<string, unknown>,
+  plugins: ReadonlyArray<ReturnType<typeof plugin>>
+): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
     cwd: rootDir,
     ready: true,
     // The collector is listed first on purpose: plugins registered after it must still be collected.
-    overrides: { modules: [collector, ...plugins], ssr: false, extends: [], _prepare: true, telemetry: false, devtools: { enabled: false } }
+    overrides: { ssr: false, extends: [], telemetry: false, devtools: { enabled: false }, ...config, modules: [collector, ...plugins] }
   })
-  // What `nuxt prepare` does: generate the app files without bundling.
+  // With `_prepare`, what `nuxt prepare` does: generate the app files without bundling.
   await buildNuxt(nuxt)
   return name => readFile(join(rootDir, '.nuxt', 'desktop', name), 'utf8')
 }
+
+/** Every file under `dir`, recursively, as one string. */
+async function readTree(dir: string): Promise<string> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+  return (await Promise.all(files.map(file => readFile(file, 'utf8')))).join('\n')
+}
+
+/** A plugin defined with the kit, so its options are resolved from the app's config. */
+const optionsPlugin = (entry: string) => defineDesktopPlugin<{ clientId?: string, clientSecret?: string }>({
+  meta: { id: 'calendar' },
+  main: { entry, channels: ['plugin:calendar:sync'] }
+}) as unknown as ReturnType<typeof plugin>
 
 beforeEach(async () => {
   await mkdir(fixturesDir, { recursive: true })
@@ -59,6 +92,22 @@ describe('desktop collector module', () => {
     expect(await read('channels.mjs')).toContain('Object.freeze([])')
     expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
     expect(await read('sources.css')).not.toContain('@source')
+    expect(await read('general-settings-sections.mjs')).toContain('export default []')
+  }, 60_000)
+
+  it('lists the Settings → General sections plugins contribute, in plugin order', async () => {
+    const read = await generate(
+      sectionsPlugin('calendar', '/plugins/calendar/Account.vue'),
+      sectionsPlugin('notes', '/plugins/notes/Sync.vue')
+    )
+    const sections = await read('general-settings-sections.mjs')
+    expect(sections.indexOf('import("/plugins/calendar/Account.vue")')).toBeGreaterThan(0)
+    expect(sections.indexOf('import("/plugins/notes/Sync.vue")')).toBeGreaterThan(
+      sections.indexOf('import("/plugins/calendar/Account.vue")')
+    )
+    expect(await read('general-settings-sections.d.ts')).toContain(
+      'declare const sections: readonly GeneralSettingsSection[]'
+    )
   }, 60_000)
 
   it('writes one @source per plugin directory to sources.css, deduped and sorted', async () => {
@@ -69,6 +118,18 @@ describe('desktop collector module', () => {
     const css = await read('sources.css')
     expect(css).toContain('@source "/plugins/clock";\n@source "/plugins/notes";\n')
     expect(css.match(/@source/g)).toHaveLength(2)
+  }, 60_000)
+
+  it('adds the icons used in plugin directories to the @nuxt/icon client bundle', async () => {
+    const pluginDir = join(rootDir, 'plugin-calendar')
+    await mkdir(join(pluginDir, 'pages'), { recursive: true })
+    await writeFile(join(pluginDir, 'pages', 'alert.vue'), '<template><UIcon name="i-lucide-video" /></template>\n')
+    await writeFile(join(pluginDir, 'icons.ts'), 'export const icon = \'i-lucide-calendar-clock\'\n')
+    // The app's scan options apply: core adds `ts` to the default globs.
+    await generateWith({ icon: { clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } } } }, sourcesPlugin(pluginDir))
+    const icons = new Set(['lucide:house'])
+    await nuxt!.callHook('icon:clientBundleIcons', icons)
+    expect([...icons].sort()).toEqual(['lucide:calendar-clock', 'lucide:house', 'lucide:video'])
   }, 60_000)
 
   it('collects contributions from plugins registered after the collector', async () => {
@@ -82,6 +143,127 @@ describe('desktop collector module', () => {
     expect(await read('channels.mjs')).toContain('["plugin:notes:save","plugin:clock:now"]')
     expect(await read('channels.d.ts')).toContain(
       'export type DesktopChannel = "plugin:notes:save" | "plugin:clock:now"'
+    )
+  }, 60_000)
+
+  it('writes an empty app-config.mjs when the app declares no desktop section', async () => {
+    const read = await generate()
+    expect(await read('app-config.mjs')).toContain('export default Object.freeze({})')
+  }, 60_000)
+
+  it('writes the app\'s desktop section to app-config.mjs', async () => {
+    const desktop: DesktopAppConfig = {
+      backgroundMode: true,
+      tray: { icon: 'build/trayTemplate.png', tooltip: 'Example App' },
+      openAtLogin: { default: true }
+    }
+    const read = await generateWith({ desktop })
+    expect(await read('app-config.mjs')).toContain(
+      `export default Object.freeze(${JSON.stringify(desktop)})`
+    )
+  }, 60_000)
+
+  it('lists the app\'s tray icon and its @Nx variants in packaged-files.json', async () => {
+    const read = await generateWith({ desktop: { tray: { icon: './build/trayTemplate.png' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([
+      'build/trayTemplate.png',
+      'build/trayTemplate@*x.png'
+    ])
+  }, 60_000)
+
+  it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
+    const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
+  }, 60_000)
+
+  it('writes the options the app sets for a plugin into its main contribution', async () => {
+    const read = await generateWith(
+      { calendar: { clientId: 'app-client-id', clientSecret: 'app-client-secret' } },
+      optionsPlugin(join(rootDir, 'main-notes.mjs'))
+    )
+    expect(await read('main-contributions.mjs')).toContain(
+      'options: {"clientId":"app-client-id","clientSecret":"app-client-secret"}'
+    )
+  }, 60_000)
+
+  it('fails Nuxt startup when a plugin option cannot be serialized, naming the plugin and the option', async () => {
+    await expect(
+      generateWith({ calendar: { clientId: () => 'id' } }, optionsPlugin(join(rootDir, 'main-notes.mjs')))
+    ).rejects.toThrow(/Plugin "calendar": option "clientId" cannot be serialized to JSON \(a function\)/)
+  }, 60_000)
+
+  it('also writes the files the Electron build reads to <root>/.nuxt/desktop when Nuxt builds elsewhere', async () => {
+    // `nuxt build` moves the build directory to node_modules/.cache/nuxt/.nuxt once `.nuxt` exists,
+    // while the Electron build always reads `<root>/.nuxt/desktop`.
+    const buildDir = join(rootDir, 'node_modules', '.cache', 'nuxt', '.nuxt')
+    await generateWith(
+      {
+        buildDir,
+        calendar: { clientId: 'from-this-build' },
+        desktop: { backgroundMode: true, tray: { icon: './build/trayTemplate.png' } }
+      },
+      optionsPlugin(join(rootDir, 'main-notes.mjs'))
+    )
+    const electronDir = join(rootDir, '.nuxt', 'desktop')
+
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toBe(
+      await readFile(join(buildDir, 'desktop', 'main-contributions.mjs'), 'utf8')
+    )
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toContain('from-this-build')
+    expect(await readFile(join(electronDir, 'channels.mjs'), 'utf8')).toContain('plugin:calendar:sync')
+    expect(await readFile(join(electronDir, 'app-config.mjs'), 'utf8')).toContain('"backgroundMode":true')
+    expect(JSON.parse(await readFile(join(electronDir, 'packaged-files.json'), 'utf8'))).toContain('build/trayTemplate.png')
+  }, 60_000)
+
+  it('keeps the plugin options out of the renderer bundle', async () => {
+    await mkdir(join(rootDir, 'app'), { recursive: true })
+    await writeFile(join(rootDir, 'app', 'app.vue'), '<template><p>RENDERER_PAGE_MARKER</p></template>\n')
+    const read = await loadAndBuild(
+      { calendar: { clientSecret: 'OPTION_SECRET_SENTINEL' } },
+      [optionsPlugin(join(rootDir, 'main-notes.mjs'))]
+    )
+
+    expect(await read('main-contributions.mjs')).toContain('OPTION_SECRET_SENTINEL')
+    const output = await readTree(join(rootDir, '.output'))
+    // The page's own text is there, so this is the bundle the renderer loads.
+    expect(output).toContain('RENDERER_PAGE_MARKER')
+    expect(output).not.toContain('OPTION_SECRET_SENTINEL')
+  }, 240_000)
+
+  it('adds the pages a plugin declares under its prefix, its alert pages without the app shell', async () => {
+    const pagesDir = join(rootDir, 'plugin-notes')
+    await mkdir(pagesDir, { recursive: true })
+    await writeFile(join(pagesDir, 'list.vue'), '<template><p>List</p></template>\n')
+    await writeFile(join(pagesDir, 'alert.vue'), '<template><p>Alert</p></template>\n')
+    const notes = defineDesktopPlugin({
+      meta: { id: 'notes' },
+      setup(_options, _nuxt, ctx) {
+        ctx.addPage('list', join(pagesDir, 'list.vue'))
+        ctx.addAlertPage('alert', join(pagesDir, 'alert.vue'))
+      }
+    })
+    let resolved: NuxtPage[] = []
+    const capture = (_options: unknown, hostNuxt: Nuxt) => {
+      hostNuxt.hook('pages:resolved', (pages) => {
+        resolved = pages
+      })
+    }
+    await generateWith({ pages: true }, notes as ReturnType<typeof plugin>, capture)
+    const byPath = Object.fromEntries(resolved.map(page => [page.path, page]))
+    expect(byPath['/notes/list']).toMatchObject({ name: 'notes-list', file: join(pagesDir, 'list.vue') })
+    expect(byPath['/notes/list']?.meta?.shell).toBeUndefined()
+    expect(byPath['/notes/alert']).toMatchObject({ name: 'notes-alert', file: join(pagesDir, 'alert.vue'), meta: { shell: false } })
+  }, 60_000)
+
+  it('fails Nuxt startup when a plugin declares a page outside its prefix', async () => {
+    const notes = defineDesktopPlugin({
+      meta: { id: 'notes' },
+      setup(_options, _nuxt, ctx) {
+        ctx.addAlertPage('/mail/alert', join(rootDir, 'alert.vue'))
+      }
+    })
+    await expect(generateWith({ pages: true }, notes as ReturnType<typeof plugin>)).rejects.toThrow(
+      'Plugin "notes": page path "/mail/alert" must live under "/notes/".'
     )
   }, 60_000)
 

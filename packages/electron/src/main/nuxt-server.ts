@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { errorMessage } from '@nuxtbuilder/kit/main'
+import { TimeoutError, withTimeout } from './timeout'
 
 /** Nitro must only ever be reachable from this machine. */
 export const NUXT_HOST = '127.0.0.1'
@@ -45,19 +47,6 @@ export interface StartOptions {
   timeoutMs?: number
 }
 
-/** Raised only by `withTimeout`, so callers can tell a timeout from any other failure. */
-class TimeoutError extends Error {
-  override name = 'TimeoutError'
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeoutError(message)), ms)
-  })
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
-}
-
 /**
  * Starts the Nitro server in-process through the `start()` exported by the
  * `electron` preset entry (packages/core/presets/electron). Port 0 lets the OS pick
@@ -80,7 +69,7 @@ export async function startNuxtServer({
     return await withTimeout(
       starting,
       timeoutMs,
-      `Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`
+      () => new TimeoutError(`Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`)
     )
   } catch (error) {
     // If start() still succeeds after we gave up, nobody owns that server: close it.
@@ -153,23 +142,55 @@ interface ErrorLog {
   error(...args: unknown[]): void
 }
 
-/** Runs `close`, but never waits longer than `ms` and never throws. */
+/** One thing to close on the way out, named for the log (such as "the Nuxt server"). */
+export interface ShutdownPart {
+  name: string
+  close: () => Promise<void>
+}
+
+/**
+ * Closes every part side by side, but never waits longer than `ms` and never throws. A part
+ * that fails is logged by name; on a timeout, the log names the parts still closing.
+ */
 export async function closeWithTimeout(
-  close: () => Promise<void>,
+  parts: readonly ShutdownPart[],
   ms: number,
   log: ErrorLog = console
 ): Promise<'closed' | 'timeout' | 'error'> {
+  const closing = new Set<string>()
+  let failed = false
+  const all = Promise.all(
+    parts.map(async ({ name, close }) => {
+      closing.add(name)
+      try {
+        await close()
+      } catch (error) {
+        failed = true
+        log.error(`[shutdown] ${name} failed to close`, error)
+      } finally {
+        closing.delete(name)
+      }
+    })
+  )
   try {
-    await withTimeout(close(), ms, `Timed out after ${ms}ms closing the Nuxt server`)
-    return 'closed'
+    await withTimeout(
+      all,
+      ms,
+      () =>
+        new TimeoutError(
+          `Timed out after ${ms}ms waiting for ${[...closing].join(' and ')} to close`
+        )
+    )
   } catch (error) {
-    log.error('[nuxt] failed to close cleanly', error)
-    return error instanceof TimeoutError ? 'timeout' : 'error'
+    log.error('[shutdown] did not close cleanly', error)
+    return 'timeout'
   }
+  return failed ? 'error' : 'closed'
 }
 
 export interface QuitHandlerOptions {
-  close: () => Promise<void>
+  /** What to close before quitting. */
+  close: readonly ShutdownPart[]
   quit: () => void
   timeoutMs: number
   log?: ErrorLog
@@ -206,7 +227,7 @@ export interface StartupErrorMessage {
 
 /** Builds the text shown in the error dialog when the Nuxt server cannot start. */
 export function describeStartupError(error: unknown): StartupErrorMessage {
-  const detail = error instanceof Error ? error.message : String(error)
+  const detail = errorMessage(error)
   return {
     title: 'Unable to start the application',
     content: `The Nuxt server failed to start.\n\n${detail}`

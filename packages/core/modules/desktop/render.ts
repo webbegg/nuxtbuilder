@@ -1,4 +1,5 @@
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import { posix } from 'node:path'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -21,6 +22,10 @@ const toSpecifier = (entry: string) =>
  * main-process module (whose default export is a `DesktopMainRegister`). Consumed by
  * the Electron main build.
  *
+ * Each entry also carries the plugin's options as JSON data (validated by the collector),
+ * which the host hands to the plugin as `ctx.options`. This file is bundled into the main
+ * process only, never into the renderer, so an option may hold a secret.
+ *
  * The loader is a dynamic `import()` on purpose: a static import would evaluate every
  * plugin module while the main bundle loads, so a plugin that throws at the top level
  * would crash the app outside the per-plugin error handling. The bundler still includes
@@ -29,10 +34,72 @@ const toSpecifier = (entry: string) =>
 export function renderMainContributions(list: readonly DesktopMainContribution[]): string {
   const items = list.map(
     item =>
-      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, load: () => import(${quote(toSpecifier(item.entry))}) }`
+      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, ${
+        item.options === undefined ? '' : `options: ${JSON.stringify(item.options)}, `
+      }load: () => import(${quote(toSpecifier(item.entry))}) }`
   )
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')
+}
+
+/**
+ * `app-config.mjs`: the app's `desktop` config section, data only. Consumed by the
+ * Electron main build, the same way as `main-contributions.mjs`.
+ */
+export function renderAppConfig(config: DesktopAppConfig): string {
+  return `${HEADER}\nexport default Object.freeze(${JSON.stringify(config)})\n`
+}
+
+/**
+ * `packaged-files.json`: the files the host loads from the app's own folder at runtime, as
+ * electron-builder `files` globs relative to the app root. Today that is the tray icon and its
+ * `@<n>x` variants (Electron picks the one for the display's scale factor). Read by the base
+ * packaging config of `@nuxtbuilder/electron`, so an app does not list them itself.
+ */
+export function renderPackagedFiles(config: DesktopAppConfig): string {
+  const icon = config.tray?.icon
+  if (!icon) return '[]\n'
+  const path = posix.normalize(icon)
+  const dot = path.lastIndexOf('.')
+  const variants = dot > path.lastIndexOf('/') ? `${path.slice(0, dot)}@*x${path.slice(dot)}` : `${path}@*x`
+  return `${JSON.stringify([path, variants], null, 2)}\n`
+}
+
+/**
+ * `general-settings-sections.mjs`: the sections plugins add to Settings → General, in
+ * contribution order, each with a lazy `load()` of its component (rendered as an async
+ * component). `key` is unique: the plugin id plus the section's position within it.
+ */
+export function renderGeneralSettingsSections(list: readonly DesktopSettingsSection[]): string {
+  const seen = new Map<string, number>()
+  const items = list.map((section) => {
+    const index = seen.get(section.id) ?? 0
+    seen.set(section.id, index + 1)
+    const key = `${section.id}:${index}`
+    return `  { id: ${quote(section.id)}, key: ${quote(key)}, load: () => import(${quote(toSpecifier(section.component))}) }`
+  })
+  const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
+  return [HEADER, body, ''].join('\n')
+}
+
+/** `general-settings-sections.d.ts`: the typing of `general-settings-sections.mjs`. */
+export function renderGeneralSettingsSectionTypes(): string {
+  return [
+    HEADER,
+    'import type { Component } from \'vue\'',
+    '',
+    'export interface GeneralSettingsSection {',
+    '  /** Id of the contributing plugin. */',
+    '  id: string',
+    '  /** Unique across sections: the plugin id plus its position within the plugin. */',
+    '  key: string',
+    '  load: () => Promise<{ default: Component }>',
+    '}',
+    '',
+    'declare const sections: readonly GeneralSettingsSection[]',
+    'export default sections',
+    ''
+  ].join('\n')
 }
 
 const allChannels = (list: readonly DesktopMainContribution[]) => list.flatMap(item => item.channels)

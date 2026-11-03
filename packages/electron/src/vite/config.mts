@@ -27,8 +27,37 @@ export const manifestPath = (appRoot: string): string =>
 export function desktopAliases(appRoot: string): Record<string, string> {
   return {
     '#desktop/main-contributions': manifestPath(appRoot),
+    '#desktop/app-config': join(generatedDir(appRoot), 'app-config.mjs'),
     '#desktop/channels': join(generatedDir(appRoot), 'channels.mjs')
   }
+}
+
+/** The packaging config electron-builder reads from the project root. */
+const BUILDER_CONFIG = 'electron-builder.yml'
+
+/**
+ * The top-level `appId` of the project's `electron-builder.yml`, or `undefined` when the
+ * file or the key is missing. Only a top-level scalar is read (an unindented `appId:`
+ * line, optionally quoted, with an optional trailing comment), which is how
+ * electron-builder expects it.
+ */
+export function readAppId(projectRoot: string): string | undefined {
+  const file = join(projectRoot, BUILDER_CONFIG)
+  if (!existsSync(file)) return undefined
+  const match = /^appId:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#]+))/m.exec(readFileSync(file, 'utf8'))
+  const value = match?.[1] ?? match?.[2] ?? match?.[3]
+  return value || undefined
+}
+
+function resolveAppId(projectRoot: string, appId: string | undefined): string {
+  const resolved = appId ?? readAppId(projectRoot)
+  if (!resolved) {
+    throw new Error(
+      `Cannot find the app ID: no top-level \`appId\` in ${BUILDER_CONFIG} in ${projectRoot}. ` +
+        `Set it there or pass \`appId\` to defineDesktopConfig.`
+    )
+  }
+  return resolved
 }
 
 /** Throws a friendly error when the Nuxt app has not generated its desktop manifest yet. */
@@ -78,8 +107,11 @@ const cjsOutput = {
 } as const
 
 export interface DefineDesktopConfigOptions {
-  /** The Nuxt app whose `.nuxt/desktop` folder holds the generated files. */
-  appRoot: string
+  /**
+   * The Nuxt app whose `.nuxt/desktop` folder holds the generated files. Defaults to
+   * `projectRoot`: an app is usually both the Nuxt app and the package electron-vite builds.
+   */
+  appRoot?: string
   /**
    * The package electron-vite builds (its `package.json` `dependencies` drive
    * externalization). electron-vite reads it from the process working directory, so
@@ -88,6 +120,11 @@ export interface DefineDesktopConfigOptions {
   projectRoot?: string
   /** Extra packages from `dependencies` to bundle instead of externalizing. */
   bundle?: readonly string[]
+  /**
+   * The app ID the host registers with the OS. Defaults to the `appId` of the project's
+   * `electron-builder.yml`, so packaging and runtime agree.
+   */
+  appId?: string
   /** Vite config merged over the generated main-process config (e.g. a custom `build.lib.entry`). */
   main?: MainViteConfig
   /** Vite config merged over the generated preload config. */
@@ -98,24 +135,29 @@ export interface DefineDesktopConfigOptions {
  * electron-vite config for a NuxtBuilder app. There is no renderer build: the window
  * loads the Nuxt app.
  *
- * - `#desktop/main-contributions` (main) and `#desktop/channels` (preload) resolve to
- *   the files generated under `<appRoot>/.nuxt/desktop`. The preload gets only the
- *   channel list, so no plugin main-process code can end up in it.
+ * - `#desktop/main-contributions` and `#desktop/app-config` (main) and `#desktop/channels`
+ *   (preload) resolve to the files generated under `<appRoot>/.nuxt/desktop`. The preload
+ *   gets only the channel list, so no plugin main-process code can end up in it.
+ * - The main build gets the app's own app ID as `__NUXTBUILDER_APP_ID__`, read from the
+ *   project's `electron-builder.yml` unless `appId` is given.
  * - `@nuxtbuilder/*` packages and plugin entries are bundled, not externalized.
  * - Main and preload are emitted as `out/main/index.cjs` and `out/preload/index.cjs`.
  * - Main and preload build this package's own sources (`mainEntry`, `preloadEntry`), so an
  *   app config stays a single call. Override `build.lib.entry` through `main`/`preload`.
  *
- * Fails with a friendly error when the manifest has not been generated yet.
+ * Fails with a friendly error when the manifest has not been generated yet or when no
+ * app ID can be found.
  */
 export function defineDesktopConfig({
-  appRoot,
   projectRoot = process.cwd(),
+  appRoot = projectRoot,
   bundle = [],
+  appId,
   main = {},
   preload = {}
-}: DefineDesktopConfigOptions): UserConfig {
+}: DefineDesktopConfigOptions = {}): UserConfig {
   assertManifestExists(appRoot)
+  const resolvedAppId = resolveAppId(projectRoot, appId)
   const aliases = desktopAliases(appRoot)
   const externalizeDeps = {
     exclude: externalizeExclude(readDependencies(projectRoot), bundle)
@@ -124,8 +166,12 @@ export function defineDesktopConfig({
     main: mergeConfig(
       {
         resolve: {
-          alias: { '#desktop/main-contributions': aliases['#desktop/main-contributions'] }
+          alias: {
+            '#desktop/main-contributions': aliases['#desktop/main-contributions'],
+            '#desktop/app-config': aliases['#desktop/app-config']
+          }
         },
+        define: { __NUXTBUILDER_APP_ID__: JSON.stringify(resolvedAppId) },
         build: { lib: { entry: mainEntry }, rollupOptions: { output: cjsOutput }, externalizeDeps }
       },
       main

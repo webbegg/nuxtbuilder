@@ -1,11 +1,11 @@
 import type { BrowserWindowConstructorOptions } from 'electron'
-import type { NeutralColor } from './appearance-store'
+import type { ThemeId } from './appearance-store'
 import { buildChromeOptions } from './window-chrome'
 
 export interface MainWindowOptionsInput {
   platform: NodeJS.Platform
   dark: boolean
-  neutral: NeutralColor
+  theme: ThemeId
   icon: string
   preloadPath: string
 }
@@ -14,7 +14,7 @@ export interface MainWindowOptionsInput {
 export function buildMainWindowOptions({
   platform,
   dark,
-  neutral,
+  theme,
   icon,
   preloadPath
 }: MainWindowOptionsInput): BrowserWindowConstructorOptions {
@@ -26,7 +26,7 @@ export function buildMainWindowOptions({
     show: false,
     autoHideMenuBar: true,
     ...(platform === 'linux' ? { icon } : {}),
-    ...buildChromeOptions({ platform, dark, neutral }),
+    ...buildChromeOptions({ platform, dark, theme }),
     webPreferences: {
       preload: preloadPath,
       sandbox: true,

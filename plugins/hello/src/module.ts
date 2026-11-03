@@ -1,8 +1,8 @@
-import { addImportsDir, extendPages } from 'nuxt/kit'
+import { addImportsDir } from 'nuxt/kit'
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 
 // A NuxtBuilder plugin is a Nuxt module that owns a namespace derived from its id:
-//   components  Hello*            routes  /api/_hello/*            channels  plugin:hello:*
+//   components  Hello*   pages  /hello/*   routes  /api/_hello/*   channels  plugin:hello:*
 // Everything it contributes goes through `defineDesktopPlugin`, which enforces that.
 export default defineDesktopPlugin({
   meta: {
@@ -28,10 +28,14 @@ export default defineDesktopPlugin({
       method: 'get'
     })
 
-    // The kit has no wrapper for pages and composables: plain `nuxt/kit` calls are fine.
-    extendPages((pages) => {
-      pages.push({ name: 'hello', path: '/hello', file: ctx.resolve('./runtime/pages/hello.vue') })
-    })
+    // Pages live under /hello: '' is /hello itself. `ctx.addAlertPage` adds a page for the
+    // alert window, without the app shell.
+    ctx.addPage('', './runtime/pages/hello.vue')
+
+    // The kit has no wrapper for composables: plain `nuxt/kit` calls are fine.
     addImportsDir(ctx.resolve('./runtime/composables'))
+
+    // A section of its own in Settings → General, below the built-in settings.
+    ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
   }
 })

@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
-import type { DesktopMainContribution, DesktopPluginMain } from './types'
+import type { DesktopMainContribution, DesktopPluginMain, DesktopSettingsSection } from './types'
 
 declare module '@nuxt/schema' {
   interface NuxtHooks {
@@ -18,6 +18,11 @@ declare module '@nuxt/schema' {
      * utility classes used only inside a plugin reach the built CSS.
      */
     'desktop:tailwind-sources': (sources: string[]) => HookResult
+    /**
+     * Called by the framework's collector. Plugins push the components they add to
+     * Settings → General; the collector generates the list the page renders.
+     */
+    'desktop:general-settings-sections': (sections: DesktopSettingsSection[]) => HookResult
   }
 }
 
@@ -64,5 +69,15 @@ export function registerMainContribution(
 export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
   nuxt.hook('desktop:tailwind-sources', (sources) => {
     sources.push(dir)
+  })
+}
+
+/** Declares a section of the Settings → General page. */
+export function registerGeneralSettingsSection(
+  nuxt: Pick<Nuxt, 'hook'>,
+  section: DesktopSettingsSection
+): void {
+  nuxt.hook('desktop:general-settings-sections', (sections) => {
+    sections.push(section)
   })
 }

@@ -1,11 +1,23 @@
-import { describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { Appearance } from './appearance-store'
 import type { NuxtServer } from './nuxt-server'
 import type { WindowLike } from './native-appearance'
 import { startMain, type StartupDeps } from './startup'
+import type { TrayMenuItem, TrayOptions } from './tray-menu'
+import type {
+  DesktopAppConfig,
+  DesktopMainContext,
+  DesktopMainRegister
+} from '@nuxtbuilder/kit/main'
+import {
+  registerPluginContributions,
+  type PluginContribution,
+  type RegisteredPlugins
+} from './plugin-contributions'
 
-const STORED: Appearance = { colorMode: 'dark', primary: 'violet', neutral: 'zinc' }
+const STORED: Appearance = { colorMode: 'dark', theme: 'mono' }
 const URL_ = 'http://127.0.0.1:4000'
+const APP_ID = 'com.acme.notes'
 
 type Listener = (...args: never[]) => void
 
@@ -35,10 +47,73 @@ interface Ctx {
   resolveNuxt: Deferred<NuxtServer>
   nuxt: NuxtServer
   setWindowTotal(n: number): void
+  /** Every tray the host registered, with the menus it set, latest last. */
+  trays: { options: TrayOptions; menus: TrayMenuItem[][] }[]
+  /** Clicks the item with this label in the latest menu of the only tray. */
+  clickTray(label: string): void
+  /** Closes the last window, as Electron does: without a listener, the app quits. */
+  closeAllWindows(): void
+  /** The clocks the host watches, moved by hand. */
+  clock: {
+    /** Lets `ms` of awake time pass, with the wall clock moved `jump` ms more, then checks. */
+    check(ms?: number, jump?: number): void
+    /** Changes the time zone (its name and offset). */
+    setZone(zone: string): void
+    /** Whether the host is watching the clocks. */
+    watching(): boolean
+  }
 }
 
-function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
-  const { isDev = false, windowCount = 0 } = options
+interface SetupOptions {
+  isDev?: boolean
+  windowCount?: number
+  desktop?: DesktopAppConfig
+  /** Whether the OS started the app at login. */
+  startedAtLogin?: boolean
+  /** Whether the open-at-login default was applied on an earlier run. */
+  defaultApplied?: boolean
+  platform?: NodeJS.Platform
+  /** Whether this instance gets the single-instance lock (another copy is not running). */
+  lockGranted?: boolean
+  /** Whether a main window exists for `focusMainWindow` to show. */
+  mainWindowOpen?: boolean
+  /** Plugin main modules, registered for real by the fake `registerIpc`. */
+  plugins?: PluginContribution[]
+}
+
+/** Registers `contributions` the way the host does, against a fake ipcMain. */
+function registerPlugins(
+  contributions: readonly PluginContribution[],
+  log: Pick<Console, 'error'>
+): Promise<RegisteredPlugins> {
+  return registerPluginContributions({
+    contributions,
+    ipcMain: { handle: () => {} },
+    guard: () => {},
+    log
+  })
+}
+
+const plugin = (id: string, register: DesktopMainRegister): PluginContribution => ({
+  id,
+  channels: [],
+  load: async () => ({ default: register })
+})
+
+function setup(options: SetupOptions = {}): Ctx {
+  const {
+    isDev = false,
+    windowCount = 0,
+    desktop = {},
+    startedAtLogin = false,
+    defaultApplied = false,
+    platform = 'linux',
+    lockGranted = true,
+    mainWindowOpen = false,
+    plugins = []
+  } = options
+  const log = { log: vi.fn(), error: vi.fn() }
+  const trays: Ctx['trays'] = []
   const calls: string[] = []
   const listeners: Record<string, Listener> = {}
   const windows: WindowLike[] = []
@@ -47,6 +122,11 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
   const load = deferred<Appearance>()
   const resolveNuxt = deferred<NuxtServer>()
   const nuxt: NuxtServer = { url: URL_, close: vi.fn(async () => {}) }
+
+  let wall = Date.UTC(2026, 10, 3, 9, 0, 0)
+  let monotonic = 1_000
+  let zone = 'Europe/Madrid -60'
+  let tick: (() => void) | undefined
 
   const nativeTheme = {
     _source: 'system' as 'system' | 'light' | 'dark',
@@ -66,7 +146,10 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
 
   const deps: StartupDeps = {
     isDev,
-    platform: 'linux',
+    platform,
+    appId: APP_ID,
+    desktop,
+    setAppId: vi.fn((appId: string) => calls.push(`setAppId:${appId}`)),
     store: {
       load: () => {
         calls.push('store.load')
@@ -94,13 +177,62 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
     ),
     registerIpc: vi.fn(() => {
       calls.push('registerIpc')
+      return registerPlugins(plugins, log)
     }),
     applyCsp: vi.fn(() => calls.push('csp')),
     createWindow: vi.fn(() => {
       calls.push('createWindow')
       windowTotal++
     }),
-    log: { log: vi.fn(), error: vi.fn() }
+    loginItem: {
+      getState: vi.fn(async () => 'disabled' as const),
+      setEnabled: vi.fn(async (enabled: boolean) => {
+        calls.push(`loginItem.setEnabled:${enabled}`)
+        return enabled ? ('enabled' as const) : ('disabled' as const)
+      }),
+      wasStartedAtLogin: vi.fn(() => startedAtLogin)
+    },
+    loginItemDefault: {
+      isApplied: vi.fn(async () => defaultApplied),
+      markApplied: vi.fn(async () => {
+        calls.push('loginItemDefault.markApplied')
+      })
+    },
+    focusMainWindow: vi.fn(() => {
+      calls.push('focusMainWindow')
+      return mainWindowOpen
+    }),
+    singleInstance: {
+      requestLock: vi.fn(() => {
+        calls.push('requestLock')
+        return lockGranted
+      })
+    },
+    dock: { hide: vi.fn(() => calls.push('dock.hide')) },
+    powerMonitor: {
+      on: vi.fn((event: string, listener: Listener) => {
+        listeners[`powerMonitor:${event}`] = listener
+      })
+    },
+    clock: {
+      wallNow: () => wall,
+      monotonicNow: () => monotonic,
+      timeZone: () => zone,
+      setInterval: vi.fn((fn: () => void) => {
+        tick = fn
+        return 'clock-interval'
+      }),
+      clearInterval: vi.fn(() => void (tick = undefined))
+    },
+    tray: {
+      create: vi.fn((trayOptions: TrayOptions) => {
+        calls.push('tray.create')
+        const tray = { options: trayOptions, menus: [] as TrayMenuItem[][] }
+        trays.push(tray)
+        return { setMenu: (items: TrayMenuItem[]) => tray.menus.push(items) }
+      })
+    },
+    log
   }
   return {
     deps,
@@ -111,12 +243,34 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
     load,
     resolveNuxt,
     nuxt,
-    setWindowTotal: (n: number) => (windowTotal = n)
+    setWindowTotal: (n: number) => (windowTotal = n),
+    trays,
+    clickTray: (label: string) => {
+      expect(trays).toHaveLength(1)
+      const item = trays[0].menus.at(-1)?.find((i) => i.type === 'normal' && i.label === label)
+      if (item?.type !== 'normal') throw new Error(`No tray item labelled ${label}`)
+      item.click()
+    },
+    clock: {
+      check(ms = 10_000, jump = 0) {
+        monotonic += ms
+        wall += ms + jump
+        tick?.()
+      },
+      setZone: (next) => void (zone = next),
+      watching: () => tick !== undefined
+    },
+    closeAllWindows: () => {
+      windowTotal = 0
+      const listener = listeners['app:window-all-closed'] as (() => void) | undefined
+      if (listener) listener()
+      else deps.app.quit()
+    }
   }
 }
 
-async function started(options: { isDev?: boolean; windowCount?: number } = {}): Promise<Ctx> {
-  const ctx = setup(options)
+/** Runs the startup with the stored appearance and a server that starts. */
+async function run(ctx: Ctx): Promise<Ctx> {
   const done = startMain(ctx.deps)
   ctx.load.resolve(STORED)
   ctx.resolveNuxt.resolve(ctx.nuxt)
@@ -124,12 +278,14 @@ async function started(options: { isDev?: boolean; windowCount?: number } = {}):
   return ctx
 }
 
+const started = (options: SetupOptions = {}): Promise<Ctx> => run(setup(options))
+
 describe('startup: loading', () => {
   it('loads the stored appearance in parallel with resolving the server', async () => {
     const ctx = setup()
     const done = startMain(ctx.deps)
     // Neither promise has settled yet, yet both were started.
-    expect(ctx.calls).toEqual(['store.load', 'resolveNuxt'])
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'store.load', 'resolveNuxt'])
     ctx.load.resolve(STORED)
     ctx.resolveNuxt.resolve(ctx.nuxt)
     await done
@@ -238,7 +394,7 @@ describe('startup: IPC registration failure', () => {
 
   it('waits for an asynchronous registration before applying the CSP and creating the window', async () => {
     const ctx = setup()
-    const registration = deferred<void>()
+    const registration = deferred<RegisteredPlugins>()
     ctx.deps.registerIpc = vi.fn(() => {
       ctx.calls.push('registerIpc')
       return registration.promise
@@ -249,7 +405,7 @@ describe('startup: IPC registration failure', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(ctx.deps.createWindow).not.toHaveBeenCalled()
     expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
-    registration.resolve()
+    registration.resolve(await registerPlugins([], ctx.deps.log))
     await done
     expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
     expect(ctx.deps.applyCsp).toHaveBeenCalledOnce()
@@ -271,7 +427,8 @@ describe('startup: wiring', () => {
     expect(ctx.deps.registerIpc).toHaveBeenCalledWith({
       trustedOrigin: URL_,
       initial: STORED,
-      onApplied: expect.any(Function)
+      onApplied: expect.any(Function),
+      loginItem: expect.any(Object)
     })
   })
 
@@ -285,7 +442,7 @@ describe('startup: wiring', () => {
     ctx.windows.push(win)
     const { onApplied } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
     ctx.nativeTheme.shouldUseDarkColors = false
-    onApplied({ colorMode: 'light', primary: 'violet', neutral: 'zinc' })
+    onApplied({ colorMode: 'light', theme: 'mono' })
     expect(ctx.nativeTheme.themeSource).toBe('light')
     expect(win.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
   })
@@ -318,6 +475,7 @@ describe('startup: ordering', () => {
   it('sets themeSource before the window exists, after IPC and CSP, with listeners before the window', async () => {
     const ctx = await started()
     expect(ctx.calls).toEqual([
+      `setAppId:${APP_ID}`,
       'store.load',
       'resolveNuxt',
       'app.on:before-quit',
@@ -325,6 +483,7 @@ describe('startup: ordering', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'app.on:window-all-closed',
       'createWindow',
       'app.on:activate'
     ])
@@ -354,10 +513,625 @@ describe('startup: activate', () => {
 
   it('creates the new window with the latest applied appearance', async () => {
     const ctx = await started()
-    const light: Appearance = { colorMode: 'light', primary: 'violet', neutral: 'stone' }
+    const light: Appearance = { colorMode: 'light', theme: 'coral' }
     vi.mocked(ctx.deps.registerIpc).mock.calls[0][0].onApplied(light)
     ctx.setWindowTotal(0)
     ;(ctx.listeners['app:activate'] as () => void)()
     expect(ctx.deps.createWindow).toHaveBeenLastCalledWith(URL_, light)
+  })
+})
+
+describe('startup: app ID', () => {
+  it("sets the app's own app ID before anything else, never the generic Electron one", async () => {
+    const ctx = await started()
+    expect(ctx.deps.setAppId).toHaveBeenCalledExactlyOnceWith(APP_ID)
+    expect(ctx.calls[0]).toBe(`setAppId:${APP_ID}`)
+    expect(ctx.deps.setAppId).not.toHaveBeenCalledWith('com.electron')
+  })
+
+  it('sets the app ID even when the server fails to start', async () => {
+    const ctx = setup()
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.reject(new Error('boom'))
+    await done
+    expect(ctx.deps.setAppId).toHaveBeenCalledExactlyOnceWith(APP_ID)
+  })
+})
+
+describe('startup: app desktop config', () => {
+  it('without a desktop section, opens one main window at start as before', async () => {
+    const ctx = await started({ desktop: {} })
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+})
+
+describe('startup: started at login', () => {
+  it('creates no main window at start when the OS started the app at login', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+
+  it('still finishes the startup (IPC, CSP, theme) without a window', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    expect(ctx.calls).toEqual([
+      `setAppId:${APP_ID}`,
+      'store.load',
+      'resolveNuxt',
+      'app.on:before-quit',
+      'registerIpc',
+      'csp',
+      'themeSource=dark',
+      'nativeTheme.on:updated',
+      'app.on:window-all-closed',
+      'app.on:activate'
+    ])
+  })
+
+  it('opens the main window later, when the user activates the app', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    ;(ctx.listeners['app:activate'] as () => void)()
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+
+  it('creates the main window at start when the user started the app', async () => {
+    const ctx = await started({ startedAtLogin: false })
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('still registers the tray of a background app started at login', async () => {
+    const ctx = await started({
+      startedAtLogin: true,
+      desktop: { backgroundMode: true, tray: { tooltip: 'Notes' } }
+    })
+    expect(ctx.trays).toHaveLength(1)
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: open at login default', () => {
+  const ON: DesktopAppConfig = { openAtLogin: { default: true } }
+
+  it('switches open at login on during the first run when the app defaults it on', async () => {
+    const ctx = await started({ desktop: ON })
+    expect(ctx.deps.loginItem.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
+    expect(ctx.deps.loginItemDefault.markApplied).toHaveBeenCalledOnce()
+  })
+
+  it('applies the default after IPC registration and before the window opens', async () => {
+    const ctx = await started({ desktop: ON })
+    const at = (call: string): number => ctx.calls.indexOf(call)
+    expect(at('loginItem.setEnabled:true')).toBeGreaterThan(at('registerIpc'))
+    expect(at('loginItemDefault.markApplied')).toBeGreaterThan(at('loginItem.setEnabled:true'))
+    expect(at('loginItemDefault.markApplied')).toBeLessThan(at('createWindow'))
+  })
+
+  it("never overwrites the user's choice on later starts", async () => {
+    const ctx = await started({ desktop: ON, defaultApplied: true })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['declares no desktop section', {}],
+    ['declares no default', { openAtLogin: {} }],
+    ['defaults it off', { openAtLogin: { default: false } }]
+  ] as const)('leaves the login item alone when the app %s', async (_, desktop) => {
+    const ctx = await started({ desktop })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.isApplied).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it('logs a failure, does not mark the default applied and still opens the window', async () => {
+    const ctx = setup({ desktop: ON })
+    vi.mocked(ctx.deps.loginItem.setEnabled).mockRejectedValue(new Error('denied'))
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[login-item] could not apply the open-at-login default',
+      expect.any(Error)
+    )
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('does not apply the default when IPC registration fails', async () => {
+    const ctx = setup({ desktop: ON })
+    ctx.deps.registerIpc = vi.fn(() => Promise.reject(new Error('boom')))
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: open at login in dev', () => {
+  const ON: DesktopAppConfig = { openAtLogin: { default: true } }
+
+  it('never registers the login item for the default in dev', async () => {
+    const ctx = await started({ isDev: true, desktop: ON })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it('hands IPC a login item that reports unsupported and never registers in dev', async () => {
+    const ctx = await started({ isDev: true })
+    const { loginItem } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
+    await expect(loginItem.getState()).resolves.toBe('unsupported')
+    await expect(loginItem.setEnabled(true)).resolves.toBe('unsupported')
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+  })
+
+  it('hands IPC the real login item outside dev', async () => {
+    const ctx = await started({ isDev: false })
+    const { loginItem } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
+    await expect(loginItem.setEnabled(true)).resolves.toBe('enabled')
+    expect(ctx.deps.loginItem.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
+  })
+})
+
+const BACKGROUND: DesktopAppConfig = {
+  backgroundMode: true,
+  tray: { icon: 'build/trayTemplate.png', tooltip: 'Notes' }
+}
+
+describe('startup: background mode', () => {
+  it('registers the tray with the declared icon and tooltip and creates no main window', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    expect(ctx.trays).toHaveLength(1)
+    expect(ctx.trays[0].options).toMatchObject({ icon: 'build/trayTemplate.png', tooltip: 'Notes' })
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: closing every window', () => {
+  it('without background mode, quits when every window closes', async () => {
+    const ctx = await started({ platform: 'linux' })
+    ctx.closeAllWindows()
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+  })
+
+  it('without background mode on macOS, keeps running when every window closes', async () => {
+    const ctx = await started({ platform: 'darwin' })
+    ctx.closeAllWindows()
+    expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+  })
+
+  it.each(['linux', 'win32', 'darwin'] as const)(
+    'in background mode on %s, keeps running when every window closes',
+    async (platform) => {
+      const ctx = await started({ desktop: BACKGROUND, platform })
+      ctx.closeAllWindows()
+      expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+    }
+  )
+})
+
+describe('startup: Dock icon', () => {
+  it('in background mode on macOS, hides the Dock icon before the server starts', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    expect(ctx.deps.dock.hide).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('dock.hide')).toBeLessThan(ctx.calls.indexOf('resolveNuxt'))
+  })
+
+  it('in background mode elsewhere, leaves the Dock alone (there is none)', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+
+  it('without background mode on macOS, keeps the Dock icon', async () => {
+    const ctx = await started({ platform: 'darwin' })
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: tray', () => {
+  it('without background mode, registers no tray', async () => {
+    const ctx = await started({ desktop: { tray: { icon: 'build/trayTemplate.png' } } })
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+
+  it('on macOS, renders the declared icon as a template image', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    expect(ctx.trays[0].options.template).toBe(true)
+  })
+
+  it('elsewhere, renders the declared icon as is', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
+    expect(ctx.trays[0].options.template).toBe(false)
+  })
+
+  it('without a declared icon, asks for the framework icon, never as a template', async () => {
+    const ctx = await started({ desktop: { backgroundMode: true }, platform: 'darwin' })
+    expect(ctx.trays[0].options).toEqual({ icon: undefined, tooltip: undefined, template: false })
+  })
+
+  it('shows Open then Quit', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    const menu = ctx.trays[0].menus.at(-1) ?? []
+    expect(menu.map((item) => (item.type === 'normal' ? item.label : '-'))).toEqual([
+      'Open',
+      'Quit'
+    ])
+  })
+
+  it('Open creates the main window when there is none, with the latest appearance', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    const light: Appearance = { colorMode: 'light', theme: 'coral' }
+    vi.mocked(ctx.deps.registerIpc).mock.calls[0][0].onApplied(light)
+    ctx.clickTray('Open')
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, light)
+  })
+
+  it('Open shows the existing main window instead of creating another', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: true })
+    ctx.clickTray('Open')
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+
+  it('Quit quits through the before-quit path, which closes the server first', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    ctx.clickTray('Quit')
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    // The quit Electron then starts runs the before-quit handler, which defers it.
+    const preventDefault = vi.fn()
+    ;(ctx.listeners['app:before-quit'] as (e: { preventDefault(): void }) => void)({
+      preventDefault
+    })
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+  })
+
+  it('registers the tray only once startup succeeded', async () => {
+    const ctx = setup({ desktop: BACKGROUND })
+    vi.mocked(ctx.deps.registerIpc).mockImplementation(() => {
+      throw new Error('boom')
+    })
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: single instance', () => {
+  it('without background mode, does not take the single-instance lock', async () => {
+    const ctx = await started()
+    expect(ctx.deps.singleInstance.requestLock).not.toHaveBeenCalled()
+  })
+
+  it('in background mode, takes the lock before starting the server', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    expect(ctx.deps.singleInstance.requestLock).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('requestLock')).toBeLessThan(ctx.calls.indexOf('resolveNuxt'))
+  })
+
+  it('a second launch quits at once: no server, no tray, no window, no Dock change', async () => {
+    const ctx = setup({ desktop: BACKGROUND, platform: 'darwin', lockGranted: false })
+    await startMain(ctx.deps)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'requestLock'])
+    expect(ctx.trays).toEqual([])
+  })
+
+  it('when another copy launches, creates the main window if there is none', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+
+  it('when another copy launches, shows the existing main window', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: true })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+})
+
+/** The labels of the latest menu of the only tray, separators as '-'. */
+const trayLabels = (ctx: Ctx): string[] =>
+  (ctx.trays[0]?.menus.at(-1) ?? []).map((item) => (item.type === 'normal' ? item.label : '-'))
+
+const quitNow = (ctx: Ctx): void =>
+  (ctx.listeners['app:before-quit'] as (e: { preventDefault(): void }) => void)({
+    preventDefault: () => {}
+  })
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('startup: plugin start hooks', () => {
+  it('runs the start hooks after IPC registration succeeds, before the CSP and the window', async () => {
+    const ctx = setup({
+      plugins: [plugin('a', ({ onStart }) => onStart(() => void ctx.calls.push('start:a')))]
+    })
+    await run(ctx)
+    const at = (call: string): number => ctx.calls.indexOf(call)
+    expect(at('start:a')).toBeGreaterThan(at('registerIpc'))
+    expect(at('start:a')).toBeLessThan(at('csp'))
+    expect(at('start:a')).toBeLessThan(at('createWindow'))
+    expect(ctx.deps.app.exit).not.toHaveBeenCalled()
+  })
+
+  it('runs no start hook when the registration fails', async () => {
+    const start = vi.fn()
+    const ctx = await started({
+      plugins: [
+        plugin('a', ({ onStart }) => onStart(start)),
+        plugin('broken', () => {
+          throw new Error('cannot register')
+        })
+      ]
+    })
+    expect(start).not.toHaveBeenCalled()
+    expect(ctx.deps.app.exit).toHaveBeenCalledWith(1)
+  })
+
+  async function failedStart(options: SetupOptions = {}): Promise<Ctx> {
+    const ctx = setup({
+      plugins: [
+        plugin('broken', ({ onStart }) =>
+          onStart(() => {
+            throw new Error('cannot schedule')
+          })
+        )
+      ],
+      ...options
+    })
+    vi.mocked(ctx.nuxt.close).mockImplementation(async () => void ctx.calls.push('nuxt.close'))
+    return run(ctx)
+  }
+
+  it('a failing start hook shows the "Unable to start the application" dialog and exits with code 1', async () => {
+    const ctx = await failedStart()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith('[plugins] failed to start', expect.any(Error))
+    expect(ctx.deps.showErrorBox).toHaveBeenCalledWith(
+      'Unable to start the application',
+      'A plugin failed to start.\n\nPlugin "broken" failed to start: cannot schedule'
+    )
+    expect(ctx.deps.app.exit).toHaveBeenCalledWith(1)
+  })
+
+  it('closes the Nuxt server before exiting, since exit() skips before-quit', async () => {
+    const ctx = await failedStart()
+    expect(ctx.calls.indexOf('nuxt.close')).toBeGreaterThan(-1)
+    expect(ctx.calls.indexOf('nuxt.close')).toBeLessThan(ctx.calls.indexOf('exit:1'))
+  })
+
+  it('stops the plugins that already started before exiting', async () => {
+    const ctx = setup({
+      plugins: [
+        plugin('ok', ({ onStop }) => onStop(() => void ctx.calls.push('stop:ok'))),
+        plugin('broken', ({ onStart }) =>
+          onStart(() => Promise.reject(new Error('cannot schedule')))
+        )
+      ]
+    })
+    await run(ctx)
+    expect(ctx.calls.indexOf('stop:ok')).toBeGreaterThan(-1)
+    expect(ctx.calls.indexOf('stop:ok')).toBeLessThan(ctx.calls.indexOf('exit:1'))
+  })
+
+  it('creates no window and no tray, applies no CSP and does not listen for resume', async () => {
+    const ctx = await failedStart({ desktop: BACKGROUND })
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+    expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+    expect(ctx.deps.powerMonitor.on).not.toHaveBeenCalled()
+    expect(ctx.clock.watching()).toBe(false)
+  })
+})
+
+describe('startup: plugin stop hooks', () => {
+  it('runs the stop hooks in the before-quit path, before the quit goes through', async () => {
+    const ctx = await started({
+      plugins: [plugin('a', ({ onStop }) => onStop(() => void ctx.calls.push('stop:a')))]
+    })
+    vi.mocked(ctx.deps.app.quit).mockImplementation(() => void ctx.calls.push('quit'))
+    quitNow(ctx)
+    await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalled())
+    expect(ctx.calls.indexOf('stop:a')).toBeGreaterThan(-1)
+    expect(ctx.calls.indexOf('stop:a')).toBeLessThan(ctx.calls.indexOf('quit'))
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+  })
+
+  it('a stop hook that never finishes holds the quit no longer than the shutdown timeout', async () => {
+    const ctx = await started({
+      plugins: [plugin('hung', ({ onStop }) => onStop(() => new Promise(() => {})))]
+    })
+    vi.useFakeTimers()
+    quitNow(ctx)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    // The hung hook does not keep the server from closing.
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[shutdown] did not close cleanly',
+      expect.objectContaining({
+        message: 'Timed out after 5000ms waiting for the plugin stop hooks to close'
+      })
+    )
+  })
+
+  it('names the Nuxt server, not the plugins, when the server is what does not close', async () => {
+    const ctx = await started({
+      plugins: [plugin('a', ({ onStop }) => onStop(() => {}))]
+    })
+    vi.mocked(ctx.nuxt.close).mockImplementation(() => new Promise(() => {}))
+    vi.useFakeTimers()
+    quitNow(ctx)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[shutdown] did not close cleanly',
+      expect.objectContaining({
+        message: 'Timed out after 5000ms waiting for the Nuxt server to close'
+      })
+    )
+  })
+})
+
+describe('startup: plugin resume hooks', () => {
+  it('runs the resume hooks each time the system resumes', async () => {
+    const resume = vi.fn()
+    const ctx = await started({ plugins: [plugin('a', ({ onResume }) => onResume(resume))] })
+    const onResume = ctx.listeners['powerMonitor:resume'] as () => void
+    onResume()
+    onResume()
+    await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('startup: plugin clock-change hooks', () => {
+  const watched = (): { clockChange: Mock; started: () => Promise<Ctx> } => {
+    const clockChange = vi.fn()
+    return {
+      clockChange,
+      started: () =>
+        started({ plugins: [plugin('a', ({ onClockChange }) => onClockChange(clockChange))] })
+    }
+  }
+
+  it('runs the clock-change hooks when the wall clock jumps, forward or back', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.check(10_000, 60 * 60_000)
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledOnce())
+    ctx.clock.check(10_000, -5 * 60_000)
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledTimes(2))
+  })
+
+  it('runs the clock-change hooks when the time zone changes', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.setZone('America/New_York 300')
+    ctx.clock.check()
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledOnce())
+  })
+
+  it('does not run them as time passes normally, small drift included', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.check()
+    ctx.clock.check(10_000, 500)
+    ctx.clock.check(10_000, -500)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(clockChange).not.toHaveBeenCalled()
+  })
+
+  it('stops watching the clock when the app quits', async () => {
+    const { started } = watched()
+    const ctx = await started()
+    expect(ctx.clock.watching()).toBe(true)
+    quitNow(ctx)
+    await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalled())
+    expect(ctx.clock.watching()).toBe(false)
+  })
+})
+
+describe('startup: plugin tray items', () => {
+  /** Starts in background mode with plugins that hand out their tray. */
+  async function withTrays(
+    ids: string[],
+    options: SetupOptions = { desktop: BACKGROUND }
+  ): Promise<{ ctx: Ctx; trays: Record<string, DesktopMainContext['tray']> }> {
+    const trays: Record<string, DesktopMainContext['tray']> = {}
+    const ctx = await started({
+      ...options,
+      plugins: ids.map((id) => plugin(id, ({ tray }) => void (trays[id] = tray)))
+    })
+    return { ctx, trays }
+  }
+
+  it("shows a plugin's items in their own group after the host items", async () => {
+    const ctx = await started({
+      desktop: BACKGROUND,
+      plugins: [
+        plugin('calendar', ({ tray }) =>
+          tray.set([
+            { label: 'Next: Standup', enabled: false, click: () => {} },
+            { label: 'Sync now', click: () => {} }
+          ])
+        )
+      ]
+    })
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit', '-', 'Next: Standup', 'Sync now'])
+    const next = ctx.trays[0]?.menus.at(-1)?.[3]
+    expect(next).toMatchObject({ label: 'Next: Standup', enabled: false })
+  })
+
+  it("calls the plugin's callback when its item is clicked", async () => {
+    const click = vi.fn()
+    const ctx = await started({
+      desktop: BACKGROUND,
+      plugins: [plugin('calendar', ({ tray }) => tray.set([{ label: 'Sync now', click }]))]
+    })
+    ctx.clickTray('Sync now')
+    expect(click).toHaveBeenCalledOnce()
+  })
+
+  it("updating a plugin's items at runtime changes only its own group", async () => {
+    const { ctx, trays } = await withTrays(['a', 'b'])
+    trays.a?.set([{ label: 'A', click: () => {} }])
+    trays.b?.set([{ label: 'B', click: () => {} }])
+    trays.a?.set([{ label: 'A updated', click: () => {} }])
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit', '-', 'A updated', '-', 'B'])
+  })
+
+  it("clearing a plugin's items removes only its own group", async () => {
+    const { ctx, trays } = await withTrays(['a', 'b'])
+    trays.a?.set([{ label: 'A', click: () => {} }])
+    trays.b?.set([{ label: 'B', click: () => {} }])
+    trays.a?.clear()
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit', '-', 'B'])
+  })
+
+  it("two plugins cannot overwrite each other's items, even with the same labels", async () => {
+    const { ctx, trays } = await withTrays(['a', 'b'])
+    const a = vi.fn()
+    const b = vi.fn()
+    trays.a?.set([{ label: 'Sign in', click: a }])
+    trays.b?.set([{ label: 'Sign in', click: b }])
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit', '-', 'Sign in', '-', 'Sign in'])
+    const menu = ctx.trays[0]?.menus.at(-1) ?? []
+    for (const item of menu) if (item.type === 'normal' && item.label === 'Sign in') item.click()
+    expect(a).toHaveBeenCalledOnce()
+    expect(b).toHaveBeenCalledOnce()
+  })
+
+  it('without background mode, accepts tray items and shows nothing', async () => {
+    const { ctx, trays } = await withTrays(['a'], {})
+    expect(() => trays.a?.set([{ label: 'A', click: () => {} }])).not.toThrow()
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: plugins that only use handle', () => {
+  it('start, open the main window and quit as before', async () => {
+    const ctx = await started({
+      plugins: [
+        {
+          id: 'hello',
+          channels: ['plugin:hello:greet'],
+          load: async () => ({
+            default: ({ handle }) => handle('plugin:hello:greet', () => 'hi')
+          })
+        }
+      ]
+    })
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.app.exit).not.toHaveBeenCalled()
+    quitNow(ctx)
+    await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalledOnce())
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
   })
 })

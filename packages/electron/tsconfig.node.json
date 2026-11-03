@@ -1,6 +1,6 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
-  "include": ["src/cli/**/*", "src/main/**/*", "src/preload/**/*", "src/vite/**/*", "src/*.d.ts", "test/**/*"],
+  "include": ["src/builder/**/*", "src/cli/**/*", "src/main/**/*", "src/preload/**/*", "src/vite/**/*", "src/*.d.ts", "test/**/*"],
   "compilerOptions": {
     "composite": true,
     "allowImportingTsExtensions": true,

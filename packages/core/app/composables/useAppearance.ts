@@ -1,4 +1,4 @@
-import { applyAppearance, DEFAULT_APPEARANCE, updateAppearance, type Appearance } from '../utils/appearance'
+import { applyAppearance, DEFAULT_APPEARANCE, themeStyleElement, updateAppearance, type Appearance } from '../utils/appearance'
 import { safeStorage, selectPersistence } from '../utils/appearance-persistence'
 
 /**
@@ -18,7 +18,7 @@ export function useAppearance() {
       patch,
       apply: (prefs) => {
         appearance.value = prefs
-        applyAppearance(prefs, { colorMode, appConfig })
+        applyAppearance(prefs, { colorMode, appConfig, stylesheet: themeStyleElement(document) })
       },
       save: prefs => persistence.save(prefs)
     })

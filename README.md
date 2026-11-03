@@ -22,8 +22,10 @@ is published yet.
 apps/quickstart/   reference app: extends core, uses the hello plugin, owns the Electron config
 packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
-packages/electron/ main process, preload, electron-vite factory
+packages/electron/ main process, preload, electron-vite factory and the shared packaging base
+                   (src/builder/base-config.ts) each app's electron-builder.yml extends
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
+plugins/google-calendar/  meeting alerts for Indaface: Google sign-in, Calendar sync, an alert window and its page
 docs/              guides
 ```
 
@@ -32,10 +34,17 @@ docs/              guides
 Build time:
 
 1. A plugin module (built with `defineDesktopPlugin`) registers its pages, components and server
-   routes with Nuxt and, if it has a main-process half, pushes `{ id, entry, channels }` through the
-   `desktop:main-contributions` hook.
+   routes with Nuxt and, if it has a main-process half, pushes `{ id, entry, channels, options }`
+   through the `desktop:main-contributions` hook (`options` are the plugin's resolved options, which
+   reach its main module as `ctx.options`).
 2. The `@nuxtbuilder/core` module collects and validates the contributions (unique ids and channels)
    and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
+   It also writes `app-config.mjs`: the app's own `desktop` section of `nuxt.config` (background
+   mode, tray icon and tooltip, open at login), which the host reads at startup.
+   Settings → General sections that plugins add (`ctx.addGeneralSettingsSection`) go to
+   `.nuxt/desktop/general-settings-sections.mjs`. `packaged-files.json` lists the files the host
+   loads from the app's own folder at runtime (the tray icon and its `@Nx` variants), which the
+   shared packaging base adds to the app's electron-builder `files`.
 3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
    main process and the preload.
 
@@ -47,6 +56,21 @@ Runtime, inside Electron:
   allows the channels declared by plugins, to the plugin's `ipcMain` handler behind the
   trusted-sender check.
 - Renderer to server: plain HTTP to the plugin's Nitro route under `/api/_<id>/`.
+- An app that declares `desktop: { backgroundMode: true }` runs as a tray app: no window at
+  start, no Dock icon on macOS, keeps running when its window closes, and a second launch opens
+  the running copy's main window. The host owns the tray (Open, Quit). Apps without it keep one
+  main window at start. See [packages/electron](packages/electron/README.md#background-mode-and-tray).
+- The host's own settings use built-in channels rather than plugin channels, such as `desktop:get-open-at-login` and
+  `desktop:set-open-at-login` behind the same trusted-sender check (see
+  [packages/electron](packages/electron/README.md#open-at-login)).
+- Plugins get host capabilities in the main process: a system-browser OAuth sign-in (PKCE and a
+  one-shot `127.0.0.1` redirect; the token exchange runs in main) and an encrypted secret store
+  per plugin backed by the OS keychain, plus a plain JSON storage per plugin for state that is not
+  secret (see
+  [packages/electron](packages/electron/README.md#sign-in-secrets-and-storage-for-plugins)).
+- Plugins can open one alert window each: frameless, above full-screen apps, on every workspace,
+  shown without taking focus. It loads a page of the app, so the same guards apply (see
+  [packages/electron](packages/electron/README.md#alert-windows)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 
@@ -72,6 +96,7 @@ repository root:
 - [packages/kit](packages/kit/README.md): authoring API
 - [packages/electron](packages/electron/README.md): main process, preload, config factory, releases
 - [plugins/hello](plugins/hello/README.md): the example plugin
+- [plugins/google-calendar](plugins/google-calendar/README.md): meeting alerts (Indaface)
 
 ## Continuous integration
 

@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
-import type { DesktopMainContext, DesktopMainRegister } from '@nuxtbuilder/kit/main'
-import { registerPluginContributions, type PluginContribution } from './plugin-contributions'
+import type {
+  DesktopMainContext,
+  DesktopMainRegister,
+  DesktopSecrets,
+  DesktopSignInProvider,
+  DesktopStorage
+} from '@nuxtbuilder/kit/main'
+import {
+  registerPluginContributions,
+  type PluginContribution,
+  type PluginServices,
+  type RegisteredPlugins
+} from './plugin-contributions'
 
 interface TestEvent {
   senderFrame: { url: string }
@@ -264,7 +275,39 @@ describe('registerPluginContributions', () => {
       ipcMain,
       guard
     })
-    expect(Object.keys(received ?? {})).toEqual(['handle'])
+    expect(Object.keys(received ?? {})).toEqual([
+      'handle',
+      'onStart',
+      'onStop',
+      'onResume',
+      'onClockChange',
+      'tray',
+      'alerts',
+      'openExternal',
+      'signIn',
+      'secrets',
+      'storage',
+      'devSeed',
+      'options'
+    ])
+  })
+
+  it('hands each plugin its own options from the manifest, and {} when it has none', async () => {
+    const { ipcMain, guard } = setup()
+    const seen: Record<string, unknown> = {}
+    const recordOptions =
+      (id: string): DesktopMainRegister =>
+      ({ options }) =>
+        void (seen[id] = options)
+    await registerPluginContributions({
+      contributions: [
+        { ...plugin('calendar', [], recordOptions('calendar')), options: { clientId: 'client' } },
+        plugin('hello', [], recordOptions('hello'))
+      ],
+      ipcMain,
+      guard
+    })
+    expect(seen).toEqual({ calendar: { clientId: 'client' }, hello: {} })
   })
 })
 
@@ -449,5 +492,516 @@ describe('registerPluginContributions: timeout', () => {
       })
     ).rejects.toThrow(/late failure/)
     expect(ipcMain.handle).not.toHaveBeenCalled()
+  })
+})
+
+/** Registers `contributions` against a fake ipcMain and returns what the host drives later. */
+async function registered(
+  contributions: PluginContribution[],
+  log = { error: vi.fn() }
+): Promise<{ plugins: RegisteredPlugins; log: { error: Mock } }> {
+  const { ipcMain, guard } = setup()
+  const plugins = await registerPluginContributions({ contributions, ipcMain, guard, log })
+  return { plugins, log }
+}
+
+const labels = (groups: { id: string; items: { label: string }[] }[]): string[] =>
+  groups.map(({ id, items }) => `${id}:${items.map((i) => i.label).join(',')}`)
+
+describe('registerPluginContributions: start hooks', () => {
+  it('runs no start hook while registering, then every one in manifest order on start', async () => {
+    const calls: string[] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ onStart }) => {
+        onStart(() => void calls.push('a1'))
+        onStart(async () => void calls.push('a2'))
+      }),
+      plugin('b', [], ({ onStart }) => onStart(() => void calls.push('b')))
+    ])
+    expect(calls).toEqual([])
+    await plugins.start()
+    expect(calls).toEqual(['a1', 'a2', 'b'])
+  })
+
+  it('waits for an asynchronous start hook before starting the next plugin', async () => {
+    const calls: string[] = []
+    let release!: () => void
+    const { plugins } = await registered([
+      plugin('slow', [], ({ onStart }) =>
+        onStart(() => new Promise<void>((resolve) => (release = resolve)))
+      ),
+      plugin('next', [], ({ onStart }) => onStart(() => void calls.push('next')))
+    ])
+    const done = plugins.start()
+    await Promise.resolve()
+    expect(calls).toEqual([])
+    release()
+    await done
+    expect(calls).toEqual(['next'])
+  })
+
+  it('fails fast on a failing start hook, names the plugin and keeps the cause', async () => {
+    const cause = new Error('cannot schedule')
+    const later = vi.fn()
+    const { plugins } = await registered([
+      plugin('broken', [], ({ onStart }) =>
+        onStart(() => {
+          throw cause
+        })
+      ),
+      plugin('later', [], ({ onStart }) => onStart(later))
+    ])
+    const error = (await plugins.start().catch((e: Error) => e)) as Error
+    expect(error.message).toBe('Plugin "broken" failed to start: cannot schedule')
+    expect(error.cause).toBe(cause)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('fails when a start hook does not finish within the timeout', async () => {
+    vi.useFakeTimers()
+    const { ipcMain, guard } = setup()
+    const plugins = await registerPluginContributions({
+      contributions: [plugin('hung', [], ({ onStart }) => onStart(() => new Promise(() => {})))],
+      ipcMain,
+      guard,
+      timeoutMs: 250
+    })
+    const result = plugins.start().catch((e: Error) => e)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(((await result) as Error).message).toBe(
+      'Plugin "hung" did not finish starting within 250ms'
+    )
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('refuses lifecycle hooks added after registration ended', async () => {
+    let ctx: DesktopMainContext | undefined
+    await registered([plugin('late', [], (c) => void (ctx = c))])
+    expect(() => ctx?.onStart(() => {})).toThrow(
+      'Plugin "late" called onStart() after registration ended.'
+    )
+    expect(() => ctx?.onStop(() => {})).toThrow(/"late" called onStop\(\)/)
+    expect(() => ctx?.onResume(() => {})).toThrow(/"late" called onResume\(\)/)
+    expect(() => ctx?.onClockChange(() => {})).toThrow(/"late" called onClockChange\(\)/)
+  })
+
+  it('starts, stops and resumes a plugin that only uses handle without doing anything', async () => {
+    const { plugins } = await registered([
+      plugin('hello', ['plugin:hello:greet'], ({ handle }) => handle('plugin:hello:greet', () => 1))
+    ])
+    await plugins.start()
+    await plugins.resume()
+    await plugins.clockChange()
+    await plugins.stop()
+    expect(plugins.trayGroups()).toEqual([])
+  })
+})
+
+describe('registerPluginContributions: stop hooks', () => {
+  it('runs every stop hook of the started plugins', async () => {
+    const calls: string[] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ onStop }) => onStop(() => void calls.push('a'))),
+      plugin('b', [], ({ onStop }) => onStop(async () => void calls.push('b')))
+    ])
+    await plugins.start()
+    await plugins.stop()
+    expect(calls.sort()).toEqual(['a', 'b'])
+  })
+
+  it('runs no stop hook before the plugins started', async () => {
+    const stop = vi.fn()
+    const { plugins } = await registered([plugin('a', [], ({ onStop }) => onStop(stop))])
+    await plugins.stop()
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('stops the plugins whose start ran, including the one that failed, but not later ones', async () => {
+    const calls: string[] = []
+    const { plugins } = await registered([
+      plugin('ok', [], ({ onStop }) => onStop(() => void calls.push('ok'))),
+      plugin('broken', [], ({ onStart, onStop }) => {
+        onStart(() => {
+          throw new Error('boom')
+        })
+        onStop(() => void calls.push('broken'))
+      }),
+      plugin('never', [], ({ onStop }) => onStop(() => void calls.push('never')))
+    ])
+    await plugins.start().catch(() => {})
+    await plugins.stop()
+    expect(calls.sort()).toEqual(['broken', 'ok'])
+  })
+
+  it('logs a failing stop hook, still runs the others and never rejects', async () => {
+    const other = vi.fn()
+    const { plugins, log } = await registered([
+      plugin('broken', [], ({ onStop }) =>
+        onStop(() => {
+          throw new Error('cannot flush')
+        })
+      ),
+      plugin('other', [], ({ onStop }) => onStop(other))
+    ])
+    await plugins.start()
+    await expect(plugins.stop()).resolves.toBeUndefined()
+    expect(other).toHaveBeenCalledOnce()
+    expect(log.error).toHaveBeenCalledWith('[plugins] "broken" failed to stop', expect.any(Error))
+  })
+})
+
+describe('registerPluginContributions: resume hooks', () => {
+  it('runs every resume hook each time the system resumes', async () => {
+    const a = vi.fn()
+    const b = vi.fn()
+    const { plugins } = await registered([
+      plugin('a', [], ({ onResume }) => onResume(a)),
+      plugin('b', [], ({ onResume }) => onResume(b))
+    ])
+    await plugins.start()
+    await plugins.resume()
+    await plugins.resume()
+    expect(a).toHaveBeenCalledTimes(2)
+    expect(b).toHaveBeenCalledTimes(2)
+  })
+
+  it('logs a failing resume hook, still runs the others and never rejects', async () => {
+    const other = vi.fn()
+    const { plugins, log } = await registered([
+      plugin('broken', [], ({ onResume }) => onResume(() => Promise.reject(new Error('offline')))),
+      plugin('other', [], ({ onResume }) => onResume(other))
+    ])
+    await plugins.start()
+    await expect(plugins.resume()).resolves.toBeUndefined()
+    expect(other).toHaveBeenCalledOnce()
+    expect(log.error).toHaveBeenCalledWith('[plugins] "broken" failed to resume', expect.any(Error))
+  })
+})
+
+describe('registerPluginContributions: clock-change hooks', () => {
+  it('runs every clock-change hook each time the clock changes', async () => {
+    const a = vi.fn()
+    const b = vi.fn()
+    const { plugins } = await registered([
+      plugin('a', [], ({ onClockChange }) => onClockChange(a)),
+      plugin('b', [], ({ onClockChange }) => onClockChange(b))
+    ])
+    await plugins.start()
+    await plugins.clockChange()
+    await plugins.clockChange()
+    expect(a).toHaveBeenCalledTimes(2)
+    expect(b).toHaveBeenCalledTimes(2)
+  })
+
+  it('logs a failing clock-change hook, still runs the others and never rejects', async () => {
+    const other = vi.fn()
+    const { plugins, log } = await registered([
+      plugin('broken', [], ({ onClockChange }) =>
+        onClockChange(() => Promise.reject(new Error('cannot plan')))
+      ),
+      plugin('other', [], ({ onClockChange }) => onClockChange(other))
+    ])
+    await plugins.start()
+    await expect(plugins.clockChange()).resolves.toBeUndefined()
+    expect(other).toHaveBeenCalledOnce()
+    expect(log.error).toHaveBeenCalledWith(
+      '[plugins] "broken" failed to handle a clock change',
+      expect.any(Error)
+    )
+  })
+})
+
+describe('registerPluginContributions: tray items', () => {
+  it("groups each plugin's items under its id, in manifest order", async () => {
+    const { plugins } = await registered([
+      plugin('b-first', [], ({ tray }) => tray.set([{ label: 'B', click: () => {} }])),
+      plugin('a-second', [], ({ tray }) =>
+        tray.set([
+          { label: 'A1', click: () => {} },
+          { label: 'A2', enabled: false, click: () => {} }
+        ])
+      )
+    ])
+    expect(labels(plugins.trayGroups())).toEqual(['b-first:B', 'a-second:A1,A2'])
+    expect(plugins.trayGroups()[1]?.items[1]?.enabled).toBe(false)
+  })
+
+  it('keeps manifest order when a later plugin sets its items first', async () => {
+    const trays: DesktopMainContext['tray'][] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ tray }) => void trays.push(tray)),
+      plugin('b', [], ({ tray }) => void trays.push(tray))
+    ])
+    trays[1]?.set([{ label: 'B', click: () => {} }])
+    trays[0]?.set([{ label: 'A', click: () => {} }])
+    expect(labels(plugins.trayGroups())).toEqual(['a:A', 'b:B'])
+  })
+
+  it("updating or clearing a plugin's items changes only its own group", async () => {
+    const trays: DesktopMainContext['tray'][] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ tray }) => {
+        trays.push(tray)
+        tray.set([{ label: 'A', click: () => {} }])
+      }),
+      plugin('b', [], ({ tray }) => {
+        trays.push(tray)
+        tray.set([{ label: 'B', click: () => {} }])
+      })
+    ])
+    trays[0]?.set([{ label: 'A updated', click: () => {} }])
+    expect(labels(plugins.trayGroups())).toEqual(['a:A updated', 'b:B'])
+    trays[1]?.clear()
+    expect(labels(plugins.trayGroups())).toEqual(['a:A updated'])
+  })
+
+  it('calls the item click callback', async () => {
+    const click = vi.fn()
+    const { plugins } = await registered([
+      plugin('a', [], ({ tray }) => tray.set([{ label: 'Go', click }]))
+    ])
+    plugins.trayGroups()[0]?.items[0]?.click()
+    expect(click).toHaveBeenCalledOnce()
+  })
+
+  it('logs a click callback that throws, naming the plugin, instead of letting it escape', async () => {
+    const failure = new Error('boom')
+    const { plugins, log } = await registered([
+      plugin('a', [], ({ tray }) =>
+        tray.set([
+          {
+            label: 'Go',
+            click: () => {
+              throw failure
+            }
+          }
+        ])
+      )
+    ])
+    expect(() => plugins.trayGroups()[0]?.items[0]?.click()).not.toThrow()
+    expect(log.error).toHaveBeenCalledWith('[plugins] "a" failed to handle a tray click', failure)
+  })
+
+  it('shows the items as they were set, even if the plugin mutates its array later', async () => {
+    const items = [{ label: 'A', click: () => {} }]
+    const { plugins } = await registered([plugin('a', [], ({ tray }) => tray.set(items))])
+    items.push({ label: 'sneaky', click: () => {} })
+    items[0]!.label = 'renamed'
+    expect(labels(plugins.trayGroups())).toEqual(['a:A'])
+  })
+
+  it('notifies tray change listeners on every set and clear, also after startup', async () => {
+    let tray: DesktopMainContext['tray'] | undefined
+    const { plugins } = await registered([plugin('a', [], (ctx) => void (tray = ctx.tray))])
+    const listener = vi.fn()
+    plugins.onTrayChange(listener)
+    tray?.set([{ label: 'A', click: () => {} }])
+    tray?.clear()
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the tray items of a plugin set during registration', async () => {
+    const { plugins } = await registered([
+      plugin('a', [], ({ tray }) => tray.set([{ label: 'A', click: () => {} }]))
+    ])
+    const listener = vi.fn()
+    plugins.onTrayChange(listener)
+    expect(labels(plugins.trayGroups())).toEqual(['a:A'])
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerPluginContributions: alerts', () => {
+  const fakeAlerts = (): { open: Mock; update: Mock; close: Mock } => ({
+    open: vi.fn(),
+    update: vi.fn(),
+    close: vi.fn()
+  })
+
+  it('hands each plugin the alert window of its own id, usable after registration', async () => {
+    const { ipcMain, guard } = setup()
+    const byId = new Map([
+      ['a', fakeAlerts()],
+      ['b', fakeAlerts()]
+    ])
+    const contexts: DesktopMainContext[] = []
+    await registerPluginContributions({
+      contributions: [
+        plugin('a', [], (ctx) => void contexts.push(ctx)),
+        plugin('b', [], (ctx) => void contexts.push(ctx))
+      ],
+      ipcMain,
+      guard,
+      servicesFor: (id) => ({ alerts: byId.get(id)! })
+    })
+    contexts[1]?.alerts.open('/b/alert', { n: 1 })
+    contexts[1]?.alerts.update({ n: 2 })
+    contexts[0]?.alerts.close()
+    expect(byId.get('b')?.open).toHaveBeenCalledWith('/b/alert', { n: 1 })
+    expect(byId.get('b')?.update).toHaveBeenCalledWith({ n: 2 })
+    expect(byId.get('a')?.close).toHaveBeenCalledOnce()
+    expect(byId.get('a')?.open).not.toHaveBeenCalled()
+  })
+
+  it('refuses alerts in a host without alert windows, naming the plugin', async () => {
+    let alerts: DesktopMainContext['alerts'] | undefined
+    await registered([plugin('a', [], (ctx) => void (alerts = ctx.alerts))])
+    expect(() => alerts?.open('/a/alert', {})).toThrow(
+      'Plugin "a": alert windows are not available in this host.'
+    )
+  })
+})
+
+describe('registerPluginContributions: openExternal', () => {
+  async function contextWith(
+    openExternal: (url: string) => Promise<void>
+  ): Promise<DesktopMainContext> {
+    const { ipcMain, guard } = setup()
+    let ctx: DesktopMainContext | undefined
+    await registerPluginContributions({
+      contributions: [plugin('calendar', [], (c) => void (ctx = c))],
+      ipcMain,
+      guard,
+      servicesFor: () => ({ openExternal })
+    })
+    return ctx!
+  }
+
+  it.each(['https://meet.google.com/abc-defg-hij', 'http://example.com/join'])(
+    'opens %s in the system browser, also after registration',
+    async (url) => {
+      const openExternal = vi.fn(async () => {})
+      const ctx = await contextWith(openExternal)
+      await expect(ctx.openExternal(url)).resolves.toBeUndefined()
+      expect(openExternal).toHaveBeenCalledWith(url)
+    }
+  )
+
+  it.each(['file:///etc/passwd', 'javascript:alert(1)', 'not a url', ''])(
+    'rejects %j without opening anything, naming the plugin',
+    async (url) => {
+      const openExternal = vi.fn(async () => {})
+      const ctx = await contextWith(openExternal)
+      await expect(ctx.openExternal(url)).rejects.toThrow(
+        /^Plugin "calendar": openExternal only opens http\(s\) URLs/
+      )
+      expect(openExternal).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects when the browser cannot be opened', async () => {
+    const ctx = await contextWith(async () => {
+      throw new Error('no browser')
+    })
+    await expect(ctx.openExternal('https://example.com')).rejects.toThrow('no browser')
+  })
+})
+
+describe('registerPluginContributions: sign-in and secrets', () => {
+  const PROVIDER: DesktopSignInProvider = {
+    authorizationEndpoint: 'https://accounts.example.com/auth',
+    tokenEndpoint: 'https://oauth2.example.com/token',
+    clientId: 'client',
+    scopes: ['openid']
+  }
+
+  /** Registers plugins `a` and `b`, keeping each one's context to use after registration. */
+  async function registerTwo(
+    servicesFor?: (pluginId: string) => Partial<PluginServices>
+  ): Promise<Map<string, DesktopMainContext>> {
+    const { ipcMain, guard } = setup()
+    const contexts = new Map<string, DesktopMainContext>()
+    await registerPluginContributions({
+      contributions: ['a', 'b'].map((id) => plugin(id, [], (ctx) => void contexts.set(id, ctx))),
+      ipcMain,
+      guard,
+      servicesFor
+    })
+    return contexts
+  }
+
+  it("binds secrets to each plugin's own namespace, usable after registration", async () => {
+    const stores = new Map<string, Map<string, string>>()
+    const secrets = vi.fn((pluginId: string): DesktopSecrets => {
+      const values = stores.get(pluginId) ?? new Map<string, string>()
+      stores.set(pluginId, values)
+      return {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    })
+    const contexts = await registerTwo((id) => ({ secrets: secrets(id) }))
+
+    await contexts.get('a')!.secrets.set('session', 'a-tokens')
+
+    expect(secrets.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+    await expect(contexts.get('a')!.secrets.get('session')).resolves.toBe('a-tokens')
+    await expect(contexts.get('b')!.secrets.get('session')).resolves.toBeUndefined()
+  })
+
+  it("binds storage to each plugin's own namespace, usable after registration", async () => {
+    const stores = new Map<string, Map<string, unknown>>()
+    const storage = vi.fn((pluginId: string): DesktopStorage => {
+      const values = stores.get(pluginId) ?? new Map<string, unknown>()
+      stores.set(pluginId, values)
+      return {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    })
+    const contexts = await registerTwo((id) => ({ storage: storage(id) }))
+
+    await contexts.get('a')!.storage.set('handled', { standup: 1 })
+
+    expect(storage.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+    await expect(contexts.get('a')!.storage.get('handled')).resolves.toEqual({ standup: 1 })
+    await expect(contexts.get('b')!.storage.get('handled')).resolves.toBeUndefined()
+  })
+
+  it('tells each plugin whether it is seeded, not seeded by default', async () => {
+    const contexts = await registerTwo((id) => (id === 'a' ? { devSeed: true } : {}))
+
+    expect(contexts.get('a')!.devSeed).toBe(true)
+    expect(contexts.get('b')!.devSeed).toBe(false)
+  })
+
+  it("hands signIn to the host's sign-in capability, usable after registration", async () => {
+    const signIn = vi.fn(async () => ({ accessToken: 'access' }))
+    const contexts = await registerTwo(() => ({ signIn }))
+
+    await expect(contexts.get('b')!.signIn(PROVIDER)).resolves.toEqual({ accessToken: 'access' })
+    expect(signIn).toHaveBeenCalledWith(PROVIDER, undefined)
+  })
+
+  it("passes the plugin's cancel signal on to the host's sign-in", async () => {
+    const signIn = vi.fn(async () => ({ accessToken: 'access' }))
+    const contexts = await registerTwo(() => ({ signIn }))
+    const { signal } = new AbortController()
+
+    await contexts.get('a')!.signIn(PROVIDER, { signal })
+    expect(signIn).toHaveBeenCalledWith(PROVIDER, { signal })
+  })
+
+  it('rejects signIn and secrets when the host provides neither', async () => {
+    const contexts = await registerTwo()
+    const ctx = contexts.get('a')!
+
+    await expect(ctx.signIn(PROVIDER)).rejects.toThrow('Sign-in is not available in this host.')
+    await expect(ctx.secrets.get('session')).rejects.toThrow(
+      'The secret store is not available in this host.'
+    )
+  })
+
+  it('rejects storage calls when the host provides no storage', async () => {
+    const ctx = (await registerTwo()).get('a')!
+
+    await expect(ctx.storage.get('handled')).rejects.toThrow(
+      'Plugin storage is not available in this host.'
+    )
+    await expect(ctx.storage.set('handled', {})).rejects.toThrow(
+      'Plugin storage is not available in this host.'
+    )
   })
 })

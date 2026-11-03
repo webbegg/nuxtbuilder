@@ -1,20 +1,40 @@
+import { copyFile, mkdir } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import { IconUsageScanner } from '@nuxt/icon/utils'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
 import {
+  renderAppConfig,
   renderChannels,
   renderChannelTypes,
+  renderGeneralSettingsSections,
+  renderGeneralSettingsSectionTypes,
   renderMainContributions,
+  renderPackagedFiles,
   renderTailwindSources
 } from './render'
 
 // The framework's collector. Plugins push their main-process contribution through
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
 // module renders the files the Electron build imports into `.nuxt/desktop/`. It
-// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`).
-export default defineNuxtModule({
-  meta: { name: '@nuxtbuilder/core/desktop' },
-  setup(_options, nuxt) {
+// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`)
+// and the sections plugins add to Settings → General (`desktop:general-settings-sections`),
+// and hands the app's own `desktop` config section to the Electron host.
+/**
+ * The generated files the Electron side reads: the main and preload builds import the `.mjs`
+ * files (`@nuxtbuilder/electron/vite`), and packaging reads `packaged-files.json`.
+ */
+const ELECTRON_FILES = new Set([
+  'desktop/main-contributions.mjs',
+  'desktop/channels.mjs',
+  'desktop/app-config.mjs',
+  'desktop/packaged-files.json'
+])
+
+export default defineNuxtModule<DesktopAppConfig>({
+  meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
+  setup(options, nuxt) {
     // Collected lazily (after every module has been installed and registered its
     // hook), so module order does not matter. Memoized so `modules:done` and the
     // three templates share one collection and one validation.
@@ -34,12 +54,45 @@ export default defineNuxtModule({
       return dirs
     })()
 
+    // Same lazy, memoized collection for the Settings → General sections.
+    let collectedSections: Promise<DesktopSettingsSection[]> | undefined
+    const collectSections = () => collectedSections ??= (async () => {
+      const sections: DesktopSettingsSection[] = []
+      await nuxt.callHook('desktop:general-settings-sections', sections)
+      return sections
+    })()
+
+    // @nuxt/icon scans the layers only, and plugins are modules, so the icons their pages use
+    // would be missing from the client bundle (the packaged app fetches no icon at runtime).
+    // Scan the plugin directories too, with the app's own scan options.
+    nuxt.hook('icon:clientBundleIcons', async (icons) => {
+      const dirs = await collectSources()
+      if (!dirs.length) return
+      const scan = (nuxt.options as { icon?: { clientBundle?: { scan?: ConstructorParameters<typeof IconUsageScanner>[0] } } })
+        .icon?.clientBundle?.scan
+      await new IconUsageScanner(scan && scan !== true ? scan : {}).scanFiles(dirs, icons)
+    })
+
     // Nuxt only logs an error thrown by a template's `getContents` and carries on
     // without the file. Collecting here, once every module has registered its hook,
     // makes an invalid contribution (for example a duplicate channel) fail the build.
     nuxt.hook('modules:done', async () => {
       await collect()
     })
+
+    // The Electron build always reads these from `<rootDir>/.nuxt/desktop`, but `nuxt build` moves
+    // the build directory to `node_modules/.cache/nuxt/.nuxt` once `.nuxt` exists (after
+    // `nuxt prepare`). Copy them there too, so the Electron build gets this build's plugin
+    // contributions, options, app config and packaged files rather than those of the last prepare.
+    const electronDir = resolve(nuxt.options.rootDir, '.nuxt', 'desktop')
+    if (resolve(nuxt.options.buildDir, 'desktop') !== electronDir) {
+      nuxt.hook('app:templatesGenerated', async (_app, templates) => {
+        const read = templates.filter(template => ELECTRON_FILES.has(template.filename))
+        if (!read.length) return
+        await mkdir(electronDir, { recursive: true })
+        await Promise.all(read.map(template => copyFile(template.dst, join(electronDir, basename(template.filename)))))
+      })
+    }
 
     // Imports main-process code: bundled by the Electron main build.
     addTemplate({
@@ -59,6 +112,34 @@ export default defineNuxtModule({
       filename: 'desktop/channels.d.ts',
       write: true,
       getContents: async () => renderChannelTypes(await collect())
+    })
+
+    // The app's `desktop` section (`{}` when it declares none), for the Electron main build.
+    addTemplate({
+      filename: 'desktop/app-config.mjs',
+      write: true,
+      getContents: () => renderAppConfig(options)
+    })
+
+    // The files the app ships for the host to load at runtime (the tray icon), for the base
+    // packaging config of `@nuxtbuilder/electron`.
+    addTemplate({
+      filename: 'desktop/packaged-files.json',
+      write: true,
+      getContents: () => renderPackagedFiles(options)
+    })
+
+    // Imported by the Settings → General page (`#build/desktop/general-settings-sections`).
+    addTemplate({
+      filename: 'desktop/general-settings-sections.mjs',
+      write: true,
+      getContents: async () => renderGeneralSettingsSections(await collectSections())
+    })
+
+    addTemplate({
+      filename: 'desktop/general-settings-sections.d.ts',
+      write: true,
+      getContents: () => renderGeneralSettingsSectionTypes()
     })
 
     // Imported by core's `main.css` (`#build/desktop/sources.css`), like Nuxt UI's `ui.css`.

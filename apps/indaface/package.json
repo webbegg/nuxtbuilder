@@ -1,0 +1,42 @@
+{
+  "name": "indaface",
+  "private": true,
+  "type": "module",
+  "productName": "Indaface",
+  "version": "1.0.0",
+  "description": "Indaface desktop app built on NuxtBuilder",
+  "author": "example.com",
+  "main": "./out/main/index.cjs",
+  "scripts": {
+    "dev": "nuxtbuilder dev",
+    "dev:nuxt": "nuxtbuilder dev:nuxt",
+    "dev:electron": "nuxtbuilder dev:electron",
+    "start": "nuxtbuilder start",
+    "build": "nuxtbuilder build",
+    "build:nuxt": "nuxtbuilder build:nuxt",
+    "build:electron": "nuxtbuilder build:electron",
+    "build:unpack": "nuxtbuilder build:unpack",
+    "build:win": "nuxtbuilder build:win",
+    "build:mac": "nuxtbuilder build:mac",
+    "build:linux": "nuxtbuilder build:linux",
+    "preview": "nuxtbuilder preview",
+    "postinstall": "nuxtbuilder postinstall",
+    "lint": "nuxtbuilder lint",
+    "typecheck": "nuxtbuilder typecheck"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
+    "@nuxtbuilder/core": "workspace:*",
+    "@nuxtbuilder/electron": "workspace:*",
+    "@nuxtbuilder/plugin-google-calendar": "workspace:*",
+    "electron": "^39.2.6",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^5.0.0",
+    "eslint": "^10.12.0",
+    "nuxt": "^4.6.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vite": "^7.2.6",
+    "vue-tsc": "^3.3.12"
+  }
+}

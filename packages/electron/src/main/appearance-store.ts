@@ -2,53 +2,37 @@ import { dirname } from 'node:path'
 
 export const COLOR_MODES = ['light', 'dark', 'system'] as const
 
-// Mirrored in packages/core/app/utils/appearance.ts; both test files pin the same lists.
-export const PRIMARY_COLORS = [
-  'red',
-  'orange',
-  'amber',
-  'yellow',
-  'lime',
-  'green',
-  'emerald',
-  'teal',
-  'cyan',
+/**
+ * The framework's theme presets, mirrored by hand from `THEME_IDS` in
+ * packages/core/app/utils/theme (Electron does not depend on core); both test files pin
+ * the same list.
+ */
+export const THEME_IDS = [
+  'default',
+  'mono',
+  'cobalt',
   'sky',
-  'blue',
-  'indigo',
-  'violet',
-  'purple',
-  'fuchsia',
-  'pink',
-  'rose'
-] as const
-
-export const NEUTRAL_COLORS = [
-  'slate',
-  'gray',
-  'zinc',
-  'neutral',
-  'stone',
-  'taupe',
-  'mauve',
-  'mist',
-  'olive'
+  'mint',
+  'iris',
+  'crimson',
+  'coral',
+  'sunset',
+  'carbon',
+  'bubblegum',
+  'parchment'
 ] as const
 
 export type ColorModePreference = (typeof COLOR_MODES)[number]
-export type PrimaryColor = (typeof PRIMARY_COLORS)[number]
-export type NeutralColor = (typeof NEUTRAL_COLORS)[number]
+export type ThemeId = (typeof THEME_IDS)[number]
 
 export interface Appearance {
   colorMode: ColorModePreference
-  primary: PrimaryColor
-  neutral: NeutralColor
+  theme: ThemeId
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
   colorMode: 'system',
-  primary: 'green',
-  neutral: 'slate'
+  theme: 'default'
 }
 
 const FILE_VERSION = 1
@@ -61,13 +45,15 @@ function isPlainObject(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
 }
 
-/** Lenient: keeps valid fields, defaults the rest, drops unknown keys. Never throws. */
+/**
+ * Lenient: keeps valid fields, defaults the rest, drops unknown keys. Never throws.
+ * A file saved before themes (`primary`/`neutral`, no `theme`) loads as the Default theme.
+ */
 export function parseAppearance(raw: unknown): Appearance {
   if (!isPlainObject(raw)) return { ...DEFAULT_APPEARANCE }
   return {
     colorMode: isOneOf(COLOR_MODES, raw.colorMode) ? raw.colorMode : DEFAULT_APPEARANCE.colorMode,
-    primary: isOneOf(PRIMARY_COLORS, raw.primary) ? raw.primary : DEFAULT_APPEARANCE.primary,
-    neutral: isOneOf(NEUTRAL_COLORS, raw.neutral) ? raw.neutral : DEFAULT_APPEARANCE.neutral
+    theme: isOneOf(THEME_IDS, raw.theme) ? raw.theme : DEFAULT_APPEARANCE.theme
   }
 }
 
@@ -78,15 +64,11 @@ export function validateAppearance(raw: unknown): AppearanceValidation {
   if (
     !isPlainObject(raw) ||
     !isOneOf(COLOR_MODES, raw.colorMode) ||
-    !isOneOf(PRIMARY_COLORS, raw.primary) ||
-    !isOneOf(NEUTRAL_COLORS, raw.neutral)
+    !isOneOf(THEME_IDS, raw.theme)
   ) {
     return { ok: false }
   }
-  return {
-    ok: true,
-    value: { colorMode: raw.colorMode, primary: raw.primary, neutral: raw.neutral }
-  }
+  return { ok: true, value: { colorMode: raw.colorMode, theme: raw.theme } }
 }
 
 export interface AppearanceFs {

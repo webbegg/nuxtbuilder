@@ -1,8 +1,18 @@
 import type {
+  DesktopAlerts,
+  DesktopLifecycleHook,
+  DesktopMainContext,
   DesktopMainHandler,
   DesktopMainRegister,
+  DesktopPluginOptionValues,
+  DesktopSecrets,
+  DesktopStorage,
+  DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
+import { errorMessage } from '@nuxtbuilder/kit/main'
+import { withTimeout } from './timeout'
+import type { TrayMenuGroup } from './tray-menu'
 
 /** One entry of the generated `main-contributions.mjs` manifest. */
 export interface PluginContribution {
@@ -10,6 +20,8 @@ export interface PluginContribution {
   id: string
   /** The only channels this plugin may handle. */
   channels: readonly string[]
+  /** The plugin's options from the app's build, handed to it as `ctx.options`; none when absent. */
+  options?: DesktopPluginOptionValues
   /**
    * Loads the plugin's main-process module (a dynamic `import()` in the generated
    * manifest). Lazy on purpose: evaluating the module can throw, and that must be
@@ -18,7 +30,7 @@ export interface PluginContribution {
   load: () => Promise<{ default: DesktopMainRegister }>
 }
 
-/** How long a plugin may take to load and register before startup fails. */
+/** How long a plugin may take to load and register, or to run its start hooks, before startup fails. */
 export const PLUGIN_REGISTER_TIMEOUT_MS = 10_000
 
 /** The part of Electron's `ipcMain` the registration needs, injected so it can be faked. */
@@ -31,8 +43,64 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   ipcMain: IpcMainLike<E>
   /** Throws when the IPC sender is not trusted (the guard the appearance IPC uses). */
   guard: (event: E) => void
-  /** Time allowed per plugin to load its module and finish `register`. */
+  /** Time allowed per plugin to load its module and finish `register`, and to run its start hooks. */
   timeoutMs?: number
+  /** Where failing stop, resume and clock-change hooks, and tray clicks that throw, are reported. */
+  log?: Pick<Console, 'error'>
+  /**
+   * The host services of plugin `pluginId`, called once per plugin before its `register`.
+   * A service it leaves out fails every call as not available in this host.
+   */
+  servicesFor?: (pluginId: string) => Partial<PluginServices>
+}
+
+/** What the host provides a plugin beyond its handlers, hooks and tray. */
+export interface PluginServices {
+  /** The plugin's own alert window (see `createAlertWindows`). */
+  alerts: DesktopAlerts
+  /** Opens a URL in the system browser (Electron's `shell.openExternal`); only http(s) URLs reach it. */
+  openExternal: (url: string) => Promise<void>
+  /** The host's system-browser sign-in. */
+  signIn: DesktopMainContext['signIn']
+  /** The plugin's namespace of the host's encrypted secret store. */
+  secrets: DesktopSecrets
+  /** The plugin's namespace of the host's plain JSON storage. */
+  storage: DesktopStorage
+  /** Whether the plugin gets its development seed (see `devSeedFor`); `false` when left out. */
+  devSeed: boolean
+}
+
+/** The registered plugins, as the host drives them after registration. */
+export interface RegisteredPlugins {
+  /**
+   * Runs every plugin's start hooks in manifest order, awaiting each one. Fails fast:
+   * the first hook that throws, rejects or does not finish within the timeout rejects
+   * with an error naming the plugin, and later plugins do not start.
+   */
+  start(): Promise<void>
+  /**
+   * Runs the stop hooks of every plugin whose start ran (including one whose start
+   * failed), concurrently. Never rejects: a failing hook is logged.
+   */
+  stop(): Promise<void>
+  /** Runs every resume hook, concurrently. Never rejects: a failing hook is logged. */
+  resume(): Promise<void>
+  /** Runs every clock-change hook, concurrently. Never rejects: a failing hook is logged. */
+  clockChange(): Promise<void>
+  /** Each plugin's tray items, one group per plugin that has items, in manifest order. */
+  trayGroups(): TrayMenuGroup[]
+  /** Calls `listener` whenever a plugin sets or clears its tray items. */
+  onTrayChange(listener: () => void): void
+}
+
+/** What the host keeps per registered plugin. */
+interface PluginState {
+  id: string
+  start: DesktopLifecycleHook[]
+  stop: DesktopLifecycleHook[]
+  resume: DesktopLifecycleHook[]
+  clockChange: DesktopLifecycleHook[]
+  tray: TrayMenuGroup['items']
 }
 
 /** A plugin broke the registration contract; the message already names the plugin. */
@@ -40,27 +108,10 @@ class PluginContributionError extends Error {
   override name = 'PluginContributionError'
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
-
-/** Rejects when `run` does not settle within `ms`; the timer never outlives `run`. */
-function withTimeout<T>(id: string, ms: number, run: () => Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new PluginContributionError(`Plugin "${id}" did not finish registering within ${ms}ms`)
-        ),
-      ms
-    )
-  })
-  return Promise.race([run(), timeout]).finally(() => clearTimeout(timer))
-}
-
 /**
- * Loads every plugin's main module, calls its `register({ handle })` in manifest order
- * and awaits each one.
+ * Loads every plugin's main module, calls its `register(ctx)` in manifest order and
+ * awaits each one. Resolves with the registered plugins, whose lifecycle hooks and tray
+ * items the host drives from then on (see `RegisteredPlugins`).
  *
  * `handle` only accepts channels the plugin declared in the manifest and wraps the
  * handler with the trusted-sender guard, so a plugin cannot answer an undeclared
@@ -79,14 +130,26 @@ function withTimeout<T>(id: string, ms: number, run: () => Promise<T>): Promise<
  * that fails or times out therefore leaves nothing registered, and a `register` that
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
+ * `onStart`, `onStop`, `onResume` and `onClockChange` follow the same rule as `handle`; `tray` and
+ * `alerts`, `secrets` and `storage` are bound to the plugin's own id and work at any time,
+ * so a plugin cannot change another plugin's items or alert, or read its secrets or
+ * stored values. `signIn`
+ * and `openExternal` also work at any time; `openExternal` only opens http(s) URLs.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
   ipcMain,
   guard,
-  timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS
-}: RegisterPluginsOptions<E>): Promise<void> {
-  for (const { id, channels, load } of contributions) {
+  timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
+  log = console,
+  servicesFor = () => ({})
+}: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
+  const plugins: PluginState[] = []
+  const trayListeners: (() => void)[] = []
+  const trayChanged = (): void => trayListeners.forEach((listener) => listener())
+
+  for (const { id, channels, options = {}, load } of contributions) {
+    const state: PluginState = { id, start: [], stop: [], resume: [], clockChange: [], tray: [] }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
     let open = true
@@ -109,17 +172,73 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       }
       handlers.set(channel, handler)
     }
-    try {
-      await withTimeout(id, timeoutMs, async () => {
-        const { default: register } = await load()
-        if (typeof register !== 'function') {
+    const hook =
+      (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>
+      (fn: DesktopLifecycleHook): void => {
+        if (!open) {
           throw new PluginContributionError(
-            `Plugin "${id}": the main module must have a default export created with defineDesktopMain.`
+            `Plugin "${id}" called ${name}() after registration ended.`
           )
         }
-        await register({ handle })
-      })
+        into.push(fn)
+      }
+    const services = servicesFor(id)
+    const openExternal = services.openExternal ?? unavailableOpenExternal
+    const signIn = services.signIn ?? signInUnavailable
+    const ctx: DesktopMainContext = {
+      handle,
+      onStart: hook('onStart', state.start),
+      onStop: hook('onStop', state.stop),
+      onResume: hook('onResume', state.resume),
+      onClockChange: hook('onClockChange', state.clockChange),
+      tray: {
+        set: (items) => {
+          state.tray = items.map((item) =>
+            toTrayItem(item, (error) =>
+              log.error(`[plugins] "${id}" failed to handle a tray click`, error)
+            )
+          )
+          trayChanged()
+        },
+        clear: () => {
+          state.tray = []
+          trayChanged()
+        }
+      },
+      alerts: services.alerts ?? unavailableAlerts(id),
+      openExternal: async (url) => {
+        if (!isWebUrl(url)) {
+          throw new PluginContributionError(
+            `Plugin "${id}": openExternal only opens http(s) URLs, got ${JSON.stringify(url)}.`
+          )
+        }
+        await openExternal(url)
+      },
+      signIn: (provider, options) => signIn(provider, options),
+      secrets: services.secrets ?? secretsUnavailable(),
+      storage: services.storage ?? storageUnavailable(),
+      devSeed: services.devSeed ?? false,
+      options
+    }
+    try {
+      await withTimeout(
+        (async () => {
+          const { default: register } = await load()
+          if (typeof register !== 'function') {
+            throw new PluginContributionError(
+              `Plugin "${id}": the main module must have a default export created with defineDesktopMain.`
+            )
+          }
+          await register(ctx)
+        })(),
+        timeoutMs,
+        () =>
+          new PluginContributionError(
+            `Plugin "${id}" did not finish registering within ${timeoutMs}ms`
+          )
+      )
       open = false
+      plugins.push(state)
       for (const [channel, handler] of handlers) {
         ipcMain.handle(channel, (event, ...args) => {
           guard(event)
@@ -129,11 +248,127 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     } catch (error) {
       if (error instanceof PluginContributionError) throw error
       throw new PluginContributionError(
-        `Plugin "${id}" failed to register its main-process handlers: ${messageOf(error)}`,
+        `Plugin "${id}" failed to register its main-process handlers: ${errorMessage(error)}`,
         { cause: error }
       )
     } finally {
       open = false
     }
   }
+
+  // Plugins whose start ran (or was attempted), so only those are stopped.
+  const started: PluginState[] = []
+  const settleAll = async (
+    of: readonly PluginState[],
+    hooks: (plugin: PluginState) => DesktopLifecycleHook[],
+    action: string
+  ): Promise<void> => {
+    await Promise.all(
+      of.flatMap((plugin) =>
+        hooks(plugin).map(async (fn) => {
+          try {
+            await fn()
+          } catch (error) {
+            log.error(`[plugins] "${plugin.id}" failed to ${action}`, error)
+          }
+        })
+      )
+    )
+  }
+
+  return {
+    async start() {
+      for (const plugin of plugins) {
+        started.push(plugin)
+        try {
+          await withTimeout(
+            (async () => {
+              for (const fn of plugin.start) await fn()
+            })(),
+            timeoutMs,
+            () =>
+              new PluginContributionError(
+                `Plugin "${plugin.id}" did not finish starting within ${timeoutMs}ms`
+              )
+          )
+        } catch (error) {
+          if (error instanceof PluginContributionError) throw error
+          throw new PluginContributionError(
+            `Plugin "${plugin.id}" failed to start: ${errorMessage(error)}`,
+            { cause: error }
+          )
+        }
+      }
+    },
+    stop: () => settleAll(started, (plugin) => plugin.stop, 'stop'),
+    resume: () => settleAll(plugins, (plugin) => plugin.resume, 'resume'),
+    clockChange: () => settleAll(plugins, (plugin) => plugin.clockChange, 'handle a clock change'),
+    trayGroups: () =>
+      plugins
+        .filter((plugin) => plugin.tray.length > 0)
+        .map((plugin) => ({ id: plugin.id, items: [...plugin.tray] })),
+    onTrayChange(listener) {
+      trayListeners.push(listener)
+    }
+  }
+}
+
+/** Whether `url` is an absolute `http:` or `https:` URL, the only ones `openExternal` opens. */
+function isWebUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** For hosts without alert windows (the default): every call fails, naming the plugin. */
+function unavailableAlerts(id: string): DesktopAlerts {
+  const fail = (): never => {
+    throw new PluginContributionError(
+      `Plugin "${id}": alert windows are not available in this host.`
+    )
+  }
+  return { open: fail, update: fail, close: fail }
+}
+
+async function unavailableOpenExternal(): Promise<void> {
+  throw new Error('openExternal is not available in this host.')
+}
+
+const signInUnavailable = (): Promise<never> =>
+  Promise.reject(new Error('Sign-in is not available in this host.'))
+
+const secretsUnavailable = (): DesktopSecrets => {
+  const unavailable = (): Promise<never> =>
+    Promise.reject(new Error('The secret store is not available in this host.'))
+  return { get: unavailable, set: unavailable, delete: unavailable }
+}
+
+const storageUnavailable = (): DesktopStorage => {
+  const unavailable = (): Promise<never> =>
+    Promise.reject(new Error('Plugin storage is not available in this host.'))
+  return { get: unavailable, set: unavailable, delete: unavailable }
+}
+
+/**
+ * Copies a plugin's item into the host's menu shape, so later mutations do not leak in. A click
+ * callback that throws goes to `onError` instead of escaping into Electron's menu handling.
+ */
+function toTrayItem(
+  { label, enabled, click }: DesktopTrayItem,
+  onError: (error: unknown) => void
+): TrayMenuGroup['items'][number] {
+  const safeClick = (): void => {
+    try {
+      click()
+    } catch (error) {
+      onError(error)
+    }
+  }
+  return enabled === undefined
+    ? { type: 'normal', label, click: safeClick }
+    : { type: 'normal', label, enabled, click: safeClick }
 }

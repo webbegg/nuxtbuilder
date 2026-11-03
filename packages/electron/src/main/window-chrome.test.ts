@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { NEUTRAL_COLORS } from './appearance-store'
+import { THEME_IDS } from './appearance-store'
 import {
-  NEUTRAL_900_HEX,
+  THEME_BACKGROUND_HEX,
   TITLEBAR_HEIGHT,
   buildChromeOptions,
   overlayFor,
@@ -14,64 +14,67 @@ describe('TITLEBAR_HEIGHT', () => {
   })
 })
 
-describe('NEUTRAL_900_HEX', () => {
-  it('pins the Tailwind v4 neutral-900 hex for every neutral', () => {
-    expect(NEUTRAL_900_HEX).toEqual({
-      slate: '#0f172b',
-      gray: '#101828',
-      zinc: '#18181b',
-      neutral: '#171717',
-      stone: '#1c1917',
-      taupe: '#1d1816',
-      mauve: '#1d161e',
-      mist: '#161b1d',
-      olive: '#1d1d16'
+describe('THEME_BACKGROUND_HEX', () => {
+  it("pins each theme's light and dark --ui-bg as sRGB hex", () => {
+    expect(THEME_BACKGROUND_HEX).toEqual({
+      default: { light: '#ffffff', dark: '#0f172b' },
+      mono: { light: '#ffffff', dark: '#0a0a0a' },
+      cobalt: { light: '#f8f9fa', dark: '#212529' },
+      sky: { light: '#f9fbfb', dark: '#161b1d' },
+      mint: { light: '#fbfbf9', dark: '#1d1d16' },
+      iris: { light: '#fafafa', dark: '#1d161e' },
+      crimson: { light: '#fafafa', dark: '#0a0a0a' },
+      coral: { light: '#fafaf9', dark: '#1c1917' },
+      sunset: { light: '#fbfaf9', dark: '#1d1816' },
+      carbon: { light: '#fffaee', dark: '#292929' },
+      bubblegum: { light: '#faeefa', dark: '#1c151d' },
+      parchment: { light: '#f5f4eb', dark: '#1a1a19' }
     })
   })
 
-  it('covers every neutral in the allow-list with a valid #rrggbb value', () => {
-    expect(Object.keys(NEUTRAL_900_HEX).sort()).toEqual([...NEUTRAL_COLORS].sort())
-    for (const neutral of NEUTRAL_COLORS) {
-      expect(NEUTRAL_900_HEX[neutral]).toMatch(/^#[0-9a-f]{6}$/)
+  it('covers every theme id with valid #rrggbb values', () => {
+    expect(Object.keys(THEME_BACKGROUND_HEX)).toEqual([...THEME_IDS])
+    for (const theme of THEME_IDS) {
+      expect(THEME_BACKGROUND_HEX[theme].light).toMatch(/^#[0-9a-f]{6}$/)
+      expect(THEME_BACKGROUND_HEX[theme].dark).toMatch(/^#[0-9a-f]{6}$/)
     }
   })
 })
 
 describe('resolveWindowColors', () => {
-  it('uses a white background and dark symbols in light mode', () => {
-    expect(resolveWindowColors({ dark: false, neutral: 'slate' })).toEqual({
+  it('keeps the stock white background and dark symbols for the Default theme in light mode', () => {
+    expect(resolveWindowColors({ dark: false, theme: 'default' })).toEqual({
       background: '#ffffff',
       symbol: '#1f2937'
     })
   })
 
-  it('ignores the neutral in light mode', () => {
-    expect(resolveWindowColors({ dark: false, neutral: 'olive' }).background).toBe('#ffffff')
-  })
-
-  it('uses the neutral-900 background and light symbols in dark mode', () => {
-    expect(resolveWindowColors({ dark: true, neutral: 'slate' })).toEqual({
+  it('keeps the stock slate-900 background and light symbols for the Default theme in dark mode', () => {
+    expect(resolveWindowColors({ dark: true, theme: 'default' })).toEqual({
       background: '#0f172b',
       symbol: '#f8fafc'
     })
-    expect(resolveWindowColors({ dark: true, neutral: 'olive' })).toEqual({
+  })
+
+  it("uses the theme's own page background in each mode", () => {
+    expect(resolveWindowColors({ dark: false, theme: 'parchment' })).toEqual({
+      background: '#f5f4eb',
+      symbol: '#1f2937'
+    })
+    expect(resolveWindowColors({ dark: true, theme: 'mint' })).toEqual({
       background: '#1d1d16',
       symbol: '#f8fafc'
     })
-  })
-
-  it.each([...NEUTRAL_COLORS])('dark background equals the pinned table for %s', (neutral) => {
-    expect(resolveWindowColors({ dark: true, neutral }).background).toBe(NEUTRAL_900_HEX[neutral])
   })
 })
 
 describe('buildChromeOptions', () => {
   it('builds hiddenInset with traffic lights and no overlay on darwin', () => {
-    const options = buildChromeOptions({ platform: 'darwin', dark: true, neutral: 'zinc' })
+    const options = buildChromeOptions({ platform: 'darwin', dark: true, theme: 'mono' })
     expect(options).toEqual({
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 16, y: 25 },
-      backgroundColor: '#18181b'
+      backgroundColor: '#0a0a0a'
     })
     expect(options).not.toHaveProperty('titleBarOverlay')
   })
@@ -79,8 +82,8 @@ describe('buildChromeOptions', () => {
   it.each(['win32', 'linux'] as const)(
     'builds a hidden title bar with overlay on %s',
     (platform) => {
-      const dark = buildChromeOptions({ platform, dark: true, neutral: 'slate' })
-      const light = buildChromeOptions({ platform, dark: false, neutral: 'slate' })
+      const dark = buildChromeOptions({ platform, dark: true, theme: 'default' })
+      const light = buildChromeOptions({ platform, dark: false, theme: 'default' })
       expect(dark).toEqual({
         titleBarStyle: 'hidden',
         titleBarOverlay: { color: '#01000000', symbolColor: '#f8fafc', height: 64 },
@@ -96,30 +99,28 @@ describe('buildChromeOptions', () => {
   )
 
   it('treats other platforms like linux', () => {
-    expect(buildChromeOptions({ platform: 'freebsd', dark: false, neutral: 'gray' })).toMatchObject(
-      {
-        titleBarStyle: 'hidden',
-        titleBarOverlay: { height: 64 }
-      }
-    )
+    expect(buildChromeOptions({ platform: 'freebsd', dark: false, theme: 'sky' })).toMatchObject({
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { height: 64 }
+    })
   })
 })
 
 describe('overlayFor', () => {
   it('is null on darwin', () => {
-    expect(overlayFor({ platform: 'darwin', dark: true, neutral: 'slate' })).toBeNull()
-    expect(overlayFor({ platform: 'darwin', dark: false, neutral: 'slate' })).toBeNull()
+    expect(overlayFor({ platform: 'darwin', dark: true, theme: 'default' })).toBeNull()
+    expect(overlayFor({ platform: 'darwin', dark: false, theme: 'default' })).toBeNull()
   })
 
   it.each(['win32', 'linux'] as const)(
     'returns the overlay for dark and light on %s',
     (platform) => {
-      expect(overlayFor({ platform, dark: true, neutral: 'slate' })).toEqual({
+      expect(overlayFor({ platform, dark: true, theme: 'default' })).toEqual({
         color: '#01000000',
         symbolColor: '#f8fafc',
         height: 64
       })
-      expect(overlayFor({ platform, dark: false, neutral: 'slate' })).toEqual({
+      expect(overlayFor({ platform, dark: false, theme: 'default' })).toEqual({
         color: '#01000000',
         symbolColor: '#1f2937',
         height: 64

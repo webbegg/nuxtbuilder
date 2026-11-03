@@ -7,13 +7,32 @@ the `@nuxtbuilder/plugin-hello` plugin and owns its Electron config. Copy it to 
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello']` |
 | `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
-| `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
-| `electron-builder.yml`, `build/` | Packaging config and icons |
-| `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
+| `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
+| `electron-builder.yml`, `build/` | The app's identity over the framework's base packaging config, and its icons |
+| `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |
+| `package.json` | Scripts that call the `nuxtbuilder` CLI, and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
 
 The app shell, appearance settings, window chrome, SPA mode (`ssr: false`) and the Electron Nitro
 preset come from the core layer, and their tests run in `packages/core`. Adding a plugin takes a
 dependency and a `modules` entry; see [Writing a plugin](../../docs/writing-a-plugin.md).
+
+## Presets for a new app
+
+A new app copies this folder and changes only what is its own. Each config file is thin because it
+extends a framework preset:
+
+| File | Preset | What the app keeps |
+| --- | --- | --- |
+| `nuxt.config.ts` | The `@nuxtbuilder/core` layer, which also sets the default ESLint stylistic options (`eslint.config.stylistic`) | Its plugins (`modules`), its `desktop` section, its title |
+| `eslint.config.mjs` | `appLintConfig` from `@nuxtbuilder/core/eslint`: Tailwind class checks against core's stylesheet; `out` and `dist` ignored | Its own rules, as more arguments to `withNuxt` |
+| `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite`: main and preload from the framework, the app root read from the working directory | Options only to override (`appRoot`, `bundle`, `main`, `preload`) |
+| `electron-builder.yml` | `extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts`: the output folders, `out/` in the asar, the Nuxt output as `resources/nuxt`, the tray icon from `desktop.tray.icon` | `appId`, `productName`, `win.executableName`, `linux.executableName`; its icons go in `build/` |
+| `package.json` scripts | The `nuxtbuilder` CLI of `@nuxtbuilder/electron`: one command per script (see [Scripts](#scripts)) | Nothing: each script is `nuxtbuilder <its name>` |
+| `tsconfig.json` | The standard Nuxt file: it references the configs Nuxt generates in `.nuxt/` | Nothing (TypeScript does not inherit `references` through `extends`, so there is no shared base) |
+
+The tray icon is packaged with its `@2x` variant: the core layer lists it in
+`.nuxt/desktop/packaged-files.json` and the base packaging config adds it to `files`. Keep the icon
+inside the app folder.
 
 ## Development
 
@@ -24,15 +43,42 @@ pnpm install   # from the workspace root; also runs `nuxt prepare` and writes .n
 pnpm dev
 ```
 
-`pnpm dev` runs `dev:nuxt` (`nuxt dev`, `http://localhost:3000`) and `dev:electron`
-(`electron-vite dev`) in parallel. The Electron main process waits for the dev server, and the
+`pnpm dev` runs `nuxt prepare` and then `dev:nuxt` (`nuxt dev`, `http://localhost:3000`) and
+`dev:electron` (`electron-vite dev`) in parallel, each output line prefixed with its script name.
+`nuxt prepare` runs first because electron-vite bundles main once at startup, from what Nuxt writes
+to `.nuxt/desktop`. The Electron main process waits for the dev server, and the
 window loads `NUXT_DEV_URL` (default `http://localhost:3000`). Closing the Electron window does not
 stop `nuxt dev`; stop everything with Ctrl-C.
 
+## Scripts
+
+Every script in `package.json` is a call to the `nuxtbuilder` CLI, a bin of `@nuxtbuilder/electron`
+(`"build:mac": "nuxtbuilder build:mac"`). The CLI runs the app's own tools (`nuxt`,
+`electron-vite`, `electron-builder`, `eslint`) in the app folder, so a new app copies the scripts
+unchanged. `pnpm exec nuxtbuilder help` lists the commands:
+
+| Command | What it runs |
+| --- | --- |
+| `dev` | `nuxt prepare`, then `dev:nuxt` and `dev:electron` side by side |
+| `dev:nuxt` / `dev:electron` | `nuxt dev` / `electron-vite dev` |
+| `start` | `electron-vite preview` |
+| `build` / `preview` | plain `nuxt build` / `nuxt preview` |
+| `build:nuxt` | `nuxt build` with `NUXT_DESKTOP=1` |
+| `build:electron` | `electron-vite build` |
+| `build:unpack` | `build:nuxt`, `build:electron`, `electron-builder --dir` |
+| `build:win` / `build:mac` / `build:linux` | `build:nuxt`, `build:electron`, `electron-builder --win` / `--mac` / `--linux` |
+| `postinstall` | `nuxt prepare`, `electron-builder install-app-deps` |
+| `lint` / `typecheck` | `eslint .` / `nuxt typecheck` |
+
+A command stops at the first tool that fails and exits with its code. Extra arguments go to the
+last tool it runs (`pnpm build:mac --publish never` passes `--publish never` to electron-builder);
+for `dev`, to both `nuxt dev` and `electron-vite dev`. In `dev`, a process that exits cleanly
+leaves the other running (closing the window does not stop `nuxt dev`), a failing one stops both,
+and Ctrl-C stops both.
+
 ## Desktop build
 
-`pnpm build:nuxt` runs the `nuxtbuilder-build-nuxt` bin of `@nuxtbuilder/electron`: `nuxt build`
-here with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset from `packages/core/presets/electron`.
+`pnpm build:nuxt` runs `nuxt build` here with `NUXT_DESKTOP=1`, so Nitro uses the `electron` preset from `packages/core/presets/electron`.
 The output is the same as `node-server`, except that `.output/server/index.mjs` exports
 `start({ host, port })` -> `{ url, close() }` instead of listening on import. The Electron main
 process owns the server lifecycle.
@@ -45,8 +91,8 @@ process owns the server lifecycle.
 | `pnpm start` | `electron-vite preview`: see below |
 | `pnpm build` / `pnpm preview` | Plain `nuxt build` / `nuxt preview`. No `start()` entry, so not for the desktop app |
 
-`electron-builder.yml` packs only `out/` (the electron-vite output) into the asar and ships `.output`
-as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
+The base packaging config packs only `out/` (the electron-vite output, plus the tray icon) into the
+asar and ships `.output` as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
 `@nuxtbuilder/*`, `nuxt`) and plugins in `devDependencies`: electron-builder copies `dependencies`
 into the asar, and main is bundled by electron-vite. Main and preload are emitted as
 `out/main/index.cjs` and `out/preload/index.cjs` (CommonJS, as the sandboxed preload requires), so

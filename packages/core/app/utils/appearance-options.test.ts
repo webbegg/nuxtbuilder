@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { COLOR_MODES, NEUTRAL_COLORS, PRIMARY_COLORS } from './appearance'
-import {
-  COLOR_MODE_OPTIONS,
-  NEUTRAL_OPTIONS,
-  PRIMARY_OPTIONS,
-  saveErrorToast
-} from './appearance-options'
+import { COLOR_MODES } from './appearance'
+import { COLOR_MODE_OPTIONS, saveErrorToast, themeCards } from './appearance-options'
+import { THEME_IDS, themePreset, themeSwatch } from './theme'
 
 describe('appearance options', () => {
   it('offers exactly System, Light and Dark, in that order', () => {
@@ -13,14 +9,20 @@ describe('appearance options', () => {
     expect(COLOR_MODE_OPTIONS.map(o => o.value).toSorted()).toEqual([...COLOR_MODES].toSorted())
   })
 
-  it('builds primary options only from the allow-list with capitalized labels', () => {
-    expect(PRIMARY_OPTIONS.map(o => o.value)).toEqual([...PRIMARY_COLORS])
-    expect(PRIMARY_OPTIONS.find(o => o.value === 'emerald')?.label).toBe('Emerald')
+  it('offers a card for every theme, in catalog order, with the preset\'s name, description and swatch', () => {
+    const cards = themeCards('light')
+    expect(cards.map(c => c.value)).toEqual([...THEME_IDS])
+    expect(cards[0]).toEqual({
+      label: 'Default',
+      value: 'default',
+      description: 'The stock theme, everything inherited.',
+      swatch: themeSwatch(themePreset('default').doc, 'light')
+    })
+    expect(cards.find(c => c.value === 'parchment')?.label).toBe('Parchment')
   })
 
-  it('builds neutral options only from the allow-list with capitalized labels', () => {
-    expect(NEUTRAL_OPTIONS.map(o => o.value)).toEqual([...NEUTRAL_COLORS])
-    expect(NEUTRAL_OPTIONS.find(o => o.value === 'slate')?.label).toBe('Slate')
+  it('previews the cards in the given colour mode', () => {
+    expect(themeCards('dark')[0]!.swatch).toEqual(themeSwatch(themePreset('default').doc, 'dark'))
   })
 })
 

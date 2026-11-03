@@ -1,4 +1,4 @@
-import { applyAppearance, DEFAULT_APPEARANCE } from '../utils/appearance'
+import { applyAppearance, DEFAULT_APPEARANCE, themeStyleElement } from '../utils/appearance'
 import {
   APPEARANCE_LOAD_TIMEOUT_MS,
   loadWithTimeout,
@@ -18,6 +18,10 @@ export default defineNuxtPlugin(async () => {
   const persistence = selectPersistence({ desktop, storage: safeStorage(() => window.localStorage) })
   const prefs = await loadWithTimeout(persistence, APPEARANCE_LOAD_TIMEOUT_MS, DEFAULT_APPEARANCE)
 
-  applyAppearance(prefs, { colorMode: useColorMode(), appConfig: useAppConfig() })
+  applyAppearance(prefs, {
+    colorMode: useColorMode(),
+    appConfig: useAppConfig(),
+    stylesheet: themeStyleElement(document)
+  })
   useState('appearance', () => prefs).value = prefs
 })

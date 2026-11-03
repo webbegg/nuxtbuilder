@@ -10,7 +10,8 @@ import {
   generatedDir,
   mainEntry,
   manifestPath,
-  preloadEntry
+  preloadEntry,
+  readAppId
 } from './config.mts'
 
 const dirs: string[] = []
@@ -20,9 +21,14 @@ afterEach(() => {
 
 /** An app root with (or without) the generated manifest, and an optional package.json. */
 function appRoot(
-  options: { manifest?: boolean; dependencies?: Record<string, string> } = {}
+  options: {
+    manifest?: boolean
+    dependencies?: Record<string, string>
+    /** Content of `electron-builder.yml`; `null` writes none. */
+    builderConfig?: string | null
+  } = {}
 ): string {
-  const { manifest = true, dependencies } = options
+  const { manifest = true, dependencies, builderConfig = 'appId: com.acme.notes\n' } = options
   const root = mkdtempSync(join(tmpdir(), 'desktop-config-'))
   dirs.push(root)
   if (manifest) {
@@ -30,6 +36,7 @@ function appRoot(
     writeFileSync(join(root, '.nuxt', 'desktop', 'main-contributions.mjs'), 'export default []\n')
   }
   if (dependencies) writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }))
+  if (builderConfig !== null) writeFileSync(join(root, 'electron-builder.yml'), builderConfig)
   return root
 }
 
@@ -44,6 +51,7 @@ describe('generated paths', () => {
   it('aliases each generated module to its file', () => {
     expect(desktopAliases('/apps/q')).toEqual({
       '#desktop/main-contributions': resolve('/apps/q/.nuxt/desktop/main-contributions.mjs'),
+      '#desktop/app-config': resolve('/apps/q/.nuxt/desktop/app-config.mjs'),
       '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs')
     })
   })
@@ -96,19 +104,31 @@ describe('defineDesktopConfig', () => {
     )
   })
 
-  it('gives main the manifest alias and preload only the channels alias', () => {
+  it('gives main the manifest and app config aliases and preload only the channels alias', () => {
     const root = appRoot()
-    const config = defineDesktopConfig({ appRoot: root })
+    const config = defineDesktopConfig({ appRoot: root, projectRoot: root })
     expect(config.main?.resolve?.alias).toEqual({
-      '#desktop/main-contributions': manifestPath(root)
+      '#desktop/main-contributions': manifestPath(root),
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
     })
     expect(config.preload?.resolve?.alias).toEqual({
       '#desktop/channels': join(generatedDir(root), 'channels.mjs')
     })
   })
 
+  it('reads the generated files from the project root when no app root is given', () => {
+    const root = appRoot()
+    const config = defineDesktopConfig({ projectRoot: root })
+    expect(config.main?.resolve?.alias).toEqual({
+      '#desktop/main-contributions': manifestPath(root),
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+    })
+  })
+
   it('does not build a renderer: the window loads the Nuxt app', () => {
-    expect(defineDesktopConfig({ appRoot: appRoot() }).renderer).toBeUndefined()
+    expect(
+      defineDesktopConfig({ appRoot: appRoot(), projectRoot: appRoot() }).renderer
+    ).toBeUndefined()
   })
 
   it('excludes the project framework dependencies from externalization in main and preload', () => {
@@ -141,11 +161,13 @@ describe('defineDesktopConfig', () => {
     const root = appRoot()
     const config = defineDesktopConfig({
       appRoot: root,
+      projectRoot: root,
       main: { resolve: { alias: { '@': '/src' } }, build: { sourcemap: true } },
       preload: { build: { minify: false } }
     })
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
       '@': '/src'
     })
     expect(config.main?.build?.sourcemap).toBe(true)
@@ -154,7 +176,7 @@ describe('defineDesktopConfig', () => {
   })
 
   it("builds this package's own main and preload sources by default", () => {
-    const config = defineDesktopConfig({ appRoot: appRoot() })
+    const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: appRoot() })
     expect(config.main?.build?.lib).toMatchObject({ entry: mainEntry })
     expect(config.preload?.build?.lib).toMatchObject({ entry: preloadEntry })
     expect(mainEntry.endsWith(join('src', 'main', 'index.ts'))).toBe(true)
@@ -165,6 +187,7 @@ describe('defineDesktopConfig', () => {
   it('lets an app point main and preload at its own entries', () => {
     const config = defineDesktopConfig({
       appRoot: appRoot(),
+      projectRoot: appRoot(),
       main: { build: { lib: { entry: '/app/main.ts' } } },
       preload: { build: { lib: { entry: '/app/preload.ts' } } }
     })
@@ -175,7 +198,7 @@ describe('defineDesktopConfig', () => {
   it('always emits CommonJS .cjs files, whatever the "type" of the app package is', () => {
     // A "type": "module" app would otherwise get an ES module preload, which the
     // sandbox cannot load.
-    const config = defineDesktopConfig({ appRoot: appRoot() })
+    const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: appRoot() })
     for (const processConfig of [config.main, config.preload]) {
       expect(processConfig?.build?.rollupOptions?.output).toMatchObject({
         format: 'cjs',
@@ -183,5 +206,53 @@ describe('defineDesktopConfig', () => {
         chunkFileNames: '[name]-[hash].cjs'
       })
     }
+  })
+})
+
+describe('readAppId', () => {
+  it("reads the appId from the project's electron-builder.yml", () => {
+    expect(readAppId(appRoot({ builderConfig: 'appId: com.example.app\nproductName: x\n' }))).toBe(
+      'com.example.app'
+    )
+  })
+
+  it('accepts a quoted value and a trailing comment', () => {
+    expect(readAppId(appRoot({ builderConfig: "productName: x\nappId: 'com.a.b' # id\n" }))).toBe(
+      'com.a.b'
+    )
+    expect(readAppId(appRoot({ builderConfig: 'appId: "com.c.d"\r\n' }))).toBe('com.c.d')
+  })
+
+  it('ignores a nested appId key', () => {
+    expect(readAppId(appRoot({ builderConfig: 'mac:\n  appId: com.nested\n' }))).toBeUndefined()
+  })
+
+  it('returns undefined without an electron-builder.yml', () => {
+    expect(readAppId(appRoot({ builderConfig: null }))).toBeUndefined()
+  })
+})
+
+describe('defineDesktopConfig: app ID', () => {
+  it("injects the project's own app ID into the main build only", () => {
+    const project = appRoot({ builderConfig: 'appId: com.example.app\n' })
+    const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: project })
+    expect(config.main?.define).toEqual({ __NUXTBUILDER_APP_ID__: '"com.example.app"' })
+    expect(config.preload?.define).toBeUndefined()
+  })
+
+  it('lets the appId option override the packaging config', () => {
+    const config = defineDesktopConfig({
+      appRoot: appRoot(),
+      projectRoot: appRoot(),
+      appId: 'com.override.app'
+    })
+    expect(config.main?.define).toEqual({ __NUXTBUILDER_APP_ID__: '"com.override.app"' })
+  })
+
+  it('fails with a friendly error when no app ID can be found', () => {
+    const project = appRoot({ builderConfig: null })
+    expect(() => defineDesktopConfig({ appRoot: appRoot(), projectRoot: project })).toThrow(
+      new RegExp(`app ID.*electron-builder\\.yml.*${project.replace(/[\\/]/g, '.')}`, 's')
+    )
   })
 })

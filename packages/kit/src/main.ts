@@ -2,7 +2,19 @@
 // main-process code. It is bundled into the Electron main process, so it must
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
-export type { DesktopMainContribution } from './types'
+import type { DesktopPluginOptionValues } from './types'
+
+export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
+export { errorMessage, isPluginPagePath, pluginPagePrefix, type OAuthAccount } from './shared'
+export {
+  createOAuthSession,
+  OAuthTransientError,
+  type OAuthClient,
+  type OAuthProvider,
+  type OAuthSession,
+  type OAuthSessionContext,
+  type OAuthSessionOptions
+} from './oauth-session'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.
@@ -14,6 +26,188 @@ export interface IpcMainInvokeEventLike {
 
 export type DesktopMainHandler = (event: IpcMainInvokeEventLike, ...args: unknown[]) => unknown
 
+/** A lifecycle hook; the host awaits a returned promise. */
+export type DesktopLifecycleHook = () => void | Promise<void>
+
+/** One of the plugin's own items in the host's tray menu. */
+export interface DesktopTrayItem {
+  label: string
+  /** `false` shows the item greyed out; defaults to `true`. */
+  enabled?: boolean
+  click: () => void
+}
+
+/**
+ * The plugin's own group of items in the host's tray menu. The group is keyed by the
+ * plugin id, so a plugin can only change its own items. The tray exists in background
+ * mode only; elsewhere these calls are accepted and nothing is shown.
+ */
+export interface DesktopTray {
+  /** Shows `items` as the plugin's group, replacing the items set before (call it again to update). */
+  set(items: readonly DesktopTrayItem[]): void
+  /** Removes the plugin's items from the tray. */
+  clear(): void
+}
+
+/** The plugin's one tray group split into parts, from `createTrayParts`. */
+export interface DesktopTrayParts {
+  /** Adds a part after the ones created before; its `set` and `clear` change only its own items. */
+  part(): DesktopTray
+}
+
+/**
+ * Splits the plugin's one tray group into parts that each set or clear their own items,
+ * such as a sign-in item and a status line kept by different parts of the plugin. The
+ * group shows every part's items in the order the parts were created, and is cleared
+ * when no part has items.
+ */
+export function createTrayParts(tray: DesktopTray): DesktopTrayParts {
+  const parts: DesktopTrayItem[][] = []
+  const show = (): void => {
+    const items = parts.flat()
+    if (items.length === 0) tray.clear()
+    else tray.set(items)
+  }
+  return {
+    part() {
+      const index = parts.push([]) - 1
+      return {
+        set(items) {
+          parts[index] = [...items]
+          show()
+        },
+        clear() {
+          parts[index] = []
+          show()
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The plugin's own alert window: frameless, above every window (full-screen apps
+ * included), on every workspace, on the display under the cursor, shown without taking
+ * keyboard focus. Each plugin has at most one; it loads a route of the app, so its page
+ * can only call the plugin's declared channels, like any other page.
+ *
+ * `data` must survive structured cloning (plain objects, arrays, strings, numbers...).
+ * The page receives the data of `open` and of every later `update` through
+ * `window.desktop.onAlertData`, including the data sent before it subscribed: the host
+ * sends the latest data once the page has loaded, and a late subscriber gets it right
+ * away. The page may also read its data through one of the plugin's own channels (core:
+ * `useAlertData` does both).
+ */
+export interface DesktopAlerts {
+  /**
+   * Shows the alert on `route` (an app path such as `/my-plugin/alert`) with `data`.
+   * When the plugin's alert is already open it is reused: it navigates if `route`
+   * changed and receives `data`. Throws for a route that is not an app path or that is
+   * outside the plugin's own pages (`/<id>` and below).
+   *
+   * `size` sets the window's size in pixels when the alert opens (an open alert keeps
+   * its size). Each dimension left out takes the default, 420 × 360; the host keeps it
+   * within 280–960 wide and 160–800 high. Throws for a dimension that is not a finite
+   * number.
+   */
+  open(route: string, data: unknown, size?: DesktopAlertSize): void
+  /** Sends new `data` to the open alert page; does nothing when no alert is open. */
+  update(data: unknown): void
+  /** Closes the alert; does nothing when none is open. */
+  close(): void
+}
+
+/** The size an alert opens at, in pixels; see `DesktopAlerts.open`. */
+export interface DesktopAlertSize {
+  width?: number
+  height?: number
+}
+
+/** Where and how to sign in, for `signIn`: an OAuth 2.0 provider with a loopback redirect. */
+export interface DesktopSignInProvider {
+  authorizationEndpoint: string
+  tokenEndpoint: string
+  clientId: string
+  /** For providers that require one even for desktop clients (Google's is not confidential). */
+  clientSecret?: string
+  scopes: readonly string[]
+  /**
+   * Extra query parameters for the authorization URL, such as Google's
+   * `access_type: 'offline'`. They cannot replace the parameters the host sets.
+   */
+  authorizationParams?: Readonly<Record<string, string>>
+}
+
+/** The tokens a successful `signIn` resolves with. */
+export interface DesktopSignInTokens {
+  accessToken: string
+  /** Absent when the provider did not issue one. */
+  refreshToken?: string
+  /** Seconds the access token is valid for, counted from when `signIn` resolved. */
+  expiresIn?: number
+  /** The OpenID Connect ID token, when the scopes asked for one. */
+  idToken?: string
+  /** The scopes the provider granted, space-separated. */
+  scope?: string
+  tokenType?: string
+}
+
+/** Options of one `signIn`. */
+export interface DesktopSignInOptions {
+  /**
+   * Aborting it cancels the sign-in: the host stops listening for the redirect and
+   * `signIn` rejects with code `cancelled`. Use it to start over when the user asks to
+   * sign in again while a sign-in is pending (an abandoned browser tab).
+   */
+  signal?: AbortSignal
+}
+
+/**
+ * Why a `signIn` failed, on the rejected error's `code`: the user did not finish in time
+ * (`timeout`), the plugin aborted it through its `signal` (`cancelled`), the provider redirected with an error such as a refused consent (`denied`),
+ * the redirect did not carry the `state` the host sent (`state-mismatch`), the redirect
+ * had no code (`invalid-response`), the token endpoint failed or answered with an error
+ * (`token-exchange`), the browser could not be opened (`browser`), or the host could not
+ * listen on a loopback port (`loopback`).
+ */
+export type DesktopSignInErrorCode =
+  | 'timeout'
+  | 'cancelled'
+  | 'denied'
+  | 'state-mismatch'
+  | 'invalid-response'
+  | 'token-exchange'
+  | 'browser'
+  | 'loopback'
+
+/**
+ * The plugin's own encrypted secrets: string values by key, encrypted with the OS keychain
+ * (Electron `safeStorage`) and kept in the app's user data directory. Other plugins cannot
+ * read them. `set` rejects when the OS offers no encryption; nothing is ever written in
+ * plaintext.
+ */
+export interface DesktopSecrets {
+  /** Resolves with the value, or `undefined` when nothing is stored under `key`. */
+  get(key: string): Promise<string | undefined>
+  set(key: string, value: string): Promise<void>
+  /** Removes `key`; does nothing when it is not stored. */
+  delete(key: string): Promise<void>
+}
+
+/**
+ * The plugin's own plain storage: JSON values by key, kept unencrypted in the app's user
+ * data directory, for state that is not secret (use `secrets` for anything sensitive).
+ * Other plugins cannot read it. `get` resolves with a fresh copy of the stored value.
+ */
+export interface DesktopStorage {
+  /** Resolves with the value, or `undefined` when nothing is stored under `key`. */
+  get(key: string): Promise<unknown>
+  /** Stores `value`, which must survive `JSON.stringify` (plain objects, arrays, strings...). */
+  set(key: string, value: unknown): Promise<void>
+  /** Removes `key`; does nothing when it is not stored. */
+  delete(key: string): Promise<void>
+}
+
 /** Handed to a plugin's `main` module by the Electron host. */
 export interface DesktopMainContext {
   /**
@@ -22,8 +216,71 @@ export interface DesktopMainContext {
    * before calling `handler`.
    */
   handle(channel: string, handler: DesktopMainHandler): void
+  /**
+   * Runs `hook` once the host is ready (every plugin registered), whether or not a
+   * window is open. Start work there, such as timers. A hook that throws, rejects or
+   * does not finish in time fails the startup like a failing registration.
+   */
+  onStart(hook: DesktopLifecycleHook): void
+  /**
+   * Runs `hook` when the app quits, within the host's shutdown timeout. Cancel timers
+   * and finish in-flight work there. A failure is logged and does not stop the quit.
+   */
+  onStop(hook: DesktopLifecycleHook): void
+  /** Runs `hook` when the system wakes from sleep. A failure is logged. */
+  onResume(hook: DesktopLifecycleHook): void
+  /**
+   * Runs `hook` when the wall clock jumps (set by the user or by network time) or the time
+   * zone changes, but not as time passes normally. Re-plan work tied to wall-clock times
+   * there, as on `onResume`; timers keep counting awake time and do not follow the change.
+   * The host notices a change within seconds, so a wake from sleep may also run it once.
+   * A failure is logged.
+   */
+  onClockChange(hook: DesktopLifecycleHook): void
+  /** The plugin's own items in the tray menu; usable at any time. */
+  tray: DesktopTray
+  /** The plugin's own alert window; usable at any time. */
+  alerts: DesktopAlerts
+  /**
+   * Opens an `http:` or `https:` URL in the system browser; rejects for any other URL
+   * and when the browser cannot be opened. Usable at any time.
+   */
+  openExternal(url: string): Promise<void>
+  /**
+   * Signs the user in through the system browser: opens the provider's authorization page
+   * with PKCE and a `state` value, receives the redirect once on a `127.0.0.1` port, shows
+   * a "you can return to the app" page and exchanges the code for tokens. Rejects with an
+   * error whose `code` is a `DesktopSignInErrorCode`; trying again starts a new flow.
+   * Aborting `options.signal` cancels the flow and frees its port.
+   */
+  signIn(provider: DesktopSignInProvider, options?: DesktopSignInOptions): Promise<DesktopSignInTokens>
+  /** The plugin's own encrypted secret store; usable at any time. */
+  secrets: DesktopSecrets
+  /** The plugin's own plain (unencrypted) JSON storage; usable at any time. */
+  storage: DesktopStorage
+  /**
+   * Whether the plugin should load its development sample data (its development seed):
+   * `true` when the developer lists the plugin id in the comma-separated
+   * `NUXTBUILDER_DEV_SEED` environment variable, such as
+   * `NUXTBUILDER_DEV_SEED=my-plugin pnpm dev`. Always `false` in a packaged app, whatever
+   * the environment, so sample data never reaches users.
+   */
+  devSeed: boolean
+  /**
+   * The options the app set for this plugin in its `nuxt.config` (under the plugin's
+   * config key), merged over the plugin's defaults when the app was built; `{}` when there
+   * are none. A JSON copy: check each value's type before using it. They are part of the
+   * main bundle only, so a value such as an OAuth client secret never reaches page code.
+   * The host always sets it; it is optional only so contexts built by hand still type-check.
+   */
+  options?: DesktopPluginOptionValues
 }
 
+/**
+ * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
+ * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage` and `options`
+ * work at any time. `devSeed` is fixed for the whole run.
+ */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 
 /**
@@ -37,4 +294,48 @@ export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<vo
  */
 export function defineDesktopMain(register: DesktopMainRegister): DesktopMainRegister {
   return register
+}
+
+/** The longest delay Node's `setTimeout` accepts (2^31 - 1 ms, about 24.8 days). */
+export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
+
+/**
+ * The timer seam: schedules a plugin's work, injected so tests can run on a fake clock
+ * (`fakeClock` in `@nuxtbuilder/kit/testing`). Delays count time the process is awake,
+ * like Node's timers: they do not run during sleep, so re-plan from the wall clock on
+ * `onResume` and `onClockChange`.
+ */
+export interface DesktopTimers {
+  /** Runs `fn` once after `ms` milliseconds; returns a timer to give `clearTimeout`. */
+  setTimeout(fn: () => void, ms: number): unknown
+  /** Cancels `timer`; does nothing for a timer that already fired or was cleared. */
+  clearTimeout(timer: unknown): void
+}
+
+/** A `nodeTimers` timer: the Node timeout armed for the current step. */
+interface NodeTimer {
+  current: ReturnType<typeof setTimeout>
+}
+
+/**
+ * `DesktopTimers` on Node's timers. A delay above `MAX_TIMER_DELAY_MS`, which Node would
+ * fire after 1 ms instead, is armed in steps of at most that limit until the whole delay
+ * has passed.
+ */
+export const nodeTimers: DesktopTimers = {
+  setTimeout(fn, ms) {
+    const timer = {} as NodeTimer
+    const arm = (remaining: number): void => {
+      timer.current =
+        remaining > MAX_TIMER_DELAY_MS
+          ? setTimeout(() => arm(remaining - MAX_TIMER_DELAY_MS), MAX_TIMER_DELAY_MS)
+          : setTimeout(fn, remaining)
+    }
+    arm(ms)
+    return timer
+  },
+  clearTimeout(timer) {
+    const current = (timer as Partial<NodeTimer> | undefined)?.current
+    if (current !== undefined) clearTimeout(current)
+  }
 }
