@@ -55,7 +55,7 @@ describe('google-calendar plugin module', () => {
     expect(existsSync(pages[0]!.file!)).toBe(true)
   })
 
-  it('contributes a main module that exists, with its alert, join and dismiss channels', async () => {
+  it('contributes a main module that exists, with its alert and Google account channels', async () => {
     expect(await mainContributions()).toEqual([
       {
         id: 'google-calendar',
@@ -63,10 +63,25 @@ describe('google-calendar plugin module', () => {
         channels: [
           'plugin:google-calendar:alert',
           'plugin:google-calendar:join',
-          'plugin:google-calendar:dismiss'
+          'plugin:google-calendar:dismiss',
+          'plugin:google-calendar:account',
+          'plugin:google-calendar:sign-in',
+          'plugin:google-calendar:sign-out'
         ]
       }
     ])
+  })
+
+  it('adds the Google account section to Settings → General, from a file that exists', async () => {
+    await googleCalendar({}, nuxt)
+
+    const call = hook.mock.calls.find(([name]) => name === 'desktop:general-settings-sections')!
+    const sections: Array<{ id: string; component: string }> = []
+    await call[1](sections)
+    expect(sections).toEqual([
+      { id: 'google-calendar', component: expect.stringMatching(/GeneralSection\.vue$/) }
+    ])
+    expect(existsSync(sections[0]!.component)).toBe(true)
   })
 
   it('declares every channel its main module handles, and seeds no meeting by default', async () => {

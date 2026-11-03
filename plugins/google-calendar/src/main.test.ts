@@ -74,11 +74,9 @@ const listed = (...meetings: Meeting[]): AlertData => ({
 describe('google-calendar main module: open', () => {
   it('handles its alert, join and dismiss channels', async () => {
     const { ctx } = await started([])
-    expect(ctx.handle.mock.calls.map(([channel]) => channel)).toEqual([
-      CHANNELS.alert,
-      CHANNELS.join,
-      CHANNELS.dismiss
-    ])
+    expect(ctx.handle.mock.calls.map(([channel]) => channel)).toEqual(
+      expect.arrayContaining([CHANNELS.alert, CHANNELS.join, CHANNELS.dismiss])
+    )
   })
 
   it('opens one alert at start listing every due meeting, and no meeting that is not due', async () => {
