@@ -29,7 +29,8 @@ _Avoid_: Backend, main plugin, server half
 
 **Main context**:
 The `DesktopMainContext` the host passes to a main module: handlers, hooks, tray, alerts,
-secrets, storage, sign-in, plugin options and the development seed.
+secrets, storage, sign-in, the plugin data directory, the folder picker, plugin options and the
+development seed.
 _Avoid_: Host API, plugin API
 
 **Plugin options**:
@@ -45,6 +46,17 @@ _Avoid_: Plugin route, plugin view
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.
 _Avoid_: Popup page, notification page
+
+**Plugin data directory**:
+The plugin's own folder for the files it keeps, `<userData>/plugin-data/<plugin id>`, created by
+the host before the main module registers and given as `ctx.dataDirectory`; no two plugins share
+one.
+_Avoid_: Plugin folder, data path, workspace (a workspace is the user's own folder)
+
+**Folder picker**:
+The system folder dialog a main module opens through `ctx.pickFolder` to ask the user for a
+folder; it resolves with the folder, or with nothing when the user cancels.
+_Avoid_: Directory dialog, folder chooser, file picker
 
 **Development seed**:
 Sample data a plugin loads instead of its real data when its id is listed in
