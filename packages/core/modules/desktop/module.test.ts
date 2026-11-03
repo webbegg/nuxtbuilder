@@ -197,7 +197,11 @@ describe('desktop collector module', () => {
     // while the Electron build always reads `<root>/.nuxt/desktop`.
     const buildDir = join(rootDir, 'node_modules', '.cache', 'nuxt', '.nuxt')
     await generateWith(
-      { buildDir, calendar: { clientId: 'from-this-build' }, desktop: { backgroundMode: true } },
+      {
+        buildDir,
+        calendar: { clientId: 'from-this-build' },
+        desktop: { backgroundMode: true, tray: { icon: './build/trayTemplate.png' } }
+      },
       optionsPlugin(join(rootDir, 'main-notes.mjs'))
     )
     const electronDir = join(rootDir, '.nuxt', 'desktop')
@@ -208,6 +212,7 @@ describe('desktop collector module', () => {
     expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toContain('from-this-build')
     expect(await readFile(join(electronDir, 'channels.mjs'), 'utf8')).toContain('plugin:calendar:sync')
     expect(await readFile(join(electronDir, 'app-config.mjs'), 'utf8')).toContain('"backgroundMode":true')
+    expect(JSON.parse(await readFile(join(electronDir, 'packaged-files.json'), 'utf8'))).toContain('build/trayTemplate.png')
   }, 60_000)
 
   it('keeps the plugin options out of the renderer bundle', async () => {

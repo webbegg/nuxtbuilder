@@ -21,8 +21,16 @@ import {
 // also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`)
 // and the sections plugins add to Settings → General (`desktop:general-settings-sections`),
 // and hands the app's own `desktop` config section to the Electron host.
-/** The generated files the Electron main and preload builds import (`@nuxtbuilder/electron/vite`). */
-const ELECTRON_FILES = new Set(['desktop/main-contributions.mjs', 'desktop/channels.mjs', 'desktop/app-config.mjs'])
+/**
+ * The generated files the Electron side reads: the main and preload builds import the `.mjs`
+ * files (`@nuxtbuilder/electron/vite`), and packaging reads `packaged-files.json`.
+ */
+const ELECTRON_FILES = new Set([
+  'desktop/main-contributions.mjs',
+  'desktop/channels.mjs',
+  'desktop/app-config.mjs',
+  'desktop/packaged-files.json'
+])
 
 export default defineNuxtModule<DesktopAppConfig>({
   meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
@@ -75,7 +83,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     // The Electron build always reads these from `<rootDir>/.nuxt/desktop`, but `nuxt build` moves
     // the build directory to `node_modules/.cache/nuxt/.nuxt` once `.nuxt` exists (after
     // `nuxt prepare`). Copy them there too, so the Electron build gets this build's plugin
-    // contributions, options and app config rather than the ones of the last prepare.
+    // contributions, options, app config and packaged files rather than those of the last prepare.
     const electronDir = resolve(nuxt.options.rootDir, '.nuxt', 'desktop')
     if (resolve(nuxt.options.buildDir, 'desktop') !== electronDir) {
       nuxt.hook('app:templatesGenerated', async (_app, templates) => {
