@@ -1,13 +1,16 @@
 # @nuxtbuilder/plugin-google-calendar
 
 Meeting alerts for Indaface: one minute before a meeting starts, an always-on-top alert lists
-every due meeting, with Join and Dismiss. It signs in to Google through the system browser; sync
-comes later, so for now the meetings come from a local, in-memory meeting set.
+every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
+syncs the meetings from the account's primary calendar; the tray shows the next one.
 
 | Part | Where |
 | --- | --- |
-| Main module: planning the alert, Join and Dismiss | `src/main.ts` |
+| Main module: planning the alert, Join and Dismiss, the next meeting in the tray | `src/main.ts` |
 | A meeting, the meeting set, the "due" rule and the next alert time | `src/meetings.ts` |
+| Google Calendar sync: full and incremental syncs, when they run, what is stored | `src/sync.ts` |
+| Which Calendar events are meetings, and their Join link | `src/events.ts` |
+| The plugin's one tray group, shared by the session item and the next meeting | `src/tray.ts` |
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
 | Noticing wall-clock and time zone changes | `src/clock.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
@@ -48,9 +51,57 @@ different time zone name or offset, re-plans. A time zone change never moves an 
 absolute, but it is re-planned all the same.
 
 The meeting set is a `MeetingSet` (`createMeetingSet` in `src/meetings.ts`): Google Calendar sync
-will call `replace` with the meetings it fetched, and the main module re-plans on each change. A
-meeting added, moved or removed is planned again: a moved meeting leaves the alert if it is no
-longer due and alerts at its new time.
+calls `replace` with the meetings it fetched, and the main module re-plans on each change. A
+meeting added, moved or removed is planned again: a moved or renamed meeting is updated in an open
+alert, or leaves it if it is no longer due and alerts at its new time; a cancelled or no longer
+qualifying meeting leaves it, and an empty alert closes.
+
+## Google Calendar sync
+
+Sync (`src/sync.ts`) reads the primary calendar with the Calendar API v3 `events.list`
+(`https://www.googleapis.com/calendar/v3/calendars/primary/events`, `singleEvents=true`, so each
+occurrence of a recurring event is its own event), with the session's access token.
+
+- **Window.** A full sync lists the events from now to **7 days** ahead (`timeMin` and `timeMax`),
+  through every page, and keeps the `nextSyncToken` of the last page. Later syncs send that
+  `syncToken` instead (Google refuses it together with `timeMin`/`timeMax`) and apply only what
+  changed. Incremental syncs cannot move the window, so a full sync runs again once a day: an
+  event beyond the window that never changes enters at the latest 6 days before it starts. An
+  event beyond the window that changes reaches the plugin through an incremental sync anyway and
+  is kept.
+- **When.** Only while signed in: at start once the stored session is found, or right after
+  sign-in; then every 90 seconds (counted after each sync ends), and at once on wake from sleep.
+  A sync under way is shared, never run twice.
+- **410 GONE** (the sync token is no longer valid) runs a full sync at once.
+- **Failures.** A network error, an HTTP error, a request taking over 30 seconds, a failing later
+  page or no access token (Google unreachable) changes nothing: the last known meetings stay and
+  the next tick tries again. A sync applies only once every page arrived.
+- **Which events are meetings** (`src/events.ts`): an event with a start and end time (an all-day
+  event, with dates, is not), not cancelled, not declined by me, and with at least one other
+  attendee (meeting rooms do not count; `attendeesOmitted` counts as others). An event that stops
+  qualifying, or is cancelled or deleted, is removed. A missing title reads "(No title)"; the
+  organizer is their name, else their email.
+- **Join link**: the event's Google Meet link (`hangoutLink`), else the first `video` entry point
+  of its conference (`conferenceData.entryPoints`). Without either, the meeting alerts without
+  Join.
+- **Stored.** After each sync, the sync token, the time of the last full sync and the meetings are
+  saved in the plugin's plain storage (key `sync`, in
+  `<userData>/plugin-storage/google-calendar.json`), so after a restart the last known meetings
+  alert even offline, and the next sync is incremental. This file is plain JSON, not encrypted:
+  it holds the meetings' titles, start and end times, organizers and video links.
+- **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
+  alert closes) and deletes the stored `sync`; a sync under way is dropped. Signing in again runs
+  a full sync.
+- A 401 from Calendar (the access token was revoked before it expired) fails like any HTTP error
+  until the access token expires, within the hour, and is refreshed.
+
+## Next meeting in the tray
+
+The tray shows **"Next: <title> at <time>"** (disabled) for the meeting that starts next, in the
+plugin's single tray group, after the session's item when there is one ("Sign in to Google…" and
+the next meeting share the group, `src/tray.ts`). The time uses the system's locale and time zone,
+with the weekday when the meeting is not today. It moves on when that meeting starts, and the
+group is cleared when there is no next meeting and no session item.
 
 ## Handled meetings
 
@@ -83,7 +134,7 @@ saved they are kept in memory for this run; both are logged.
   signed in and reports the error.
 - `plugin:google-calendar:account` answers what Settings shows: `signed-in` with the email,
   `signed-out`, `signing-in`, or `unconfigured`.
-- While signed in, the plugin has no tray item.
+- While signed in, the session has no tray item; the tray shows only the next meeting.
 
 The OAuth client comes from the app's build: `MAIN_VITE_GOOGLE_CLIENT_ID` and
 `MAIN_VITE_GOOGLE_CLIENT_SECRET`, which electron-vite replaces at build time (see
@@ -93,15 +144,16 @@ Settings says so and the tray shows a disabled "Google sign-in is not configured
 
 ## Seeing an alert in development
 
-The meeting set is empty unless you ask for a seed:
+Without a Google account to sign in to, ask for a seed:
 
 ```bash
 GOOGLE_CALENDAR_DEV_SEED=1 pnpm --filter indaface dev
 ```
 
 This seeds two meetings starting 30 seconds after launch (one with a video link), so the alert
-opens right away. The seed is read only when `import.meta.env.DEV` is true; Vite replaces it with
-`false` in a build, so a packaged app never seeds, whatever the environment.
+opens right away. A seeded run alerts on the seed only: it does not sync from Google Calendar.
+The seed is read only when `import.meta.env.DEV` is true; Vite replaces it with `false` in a
+build, so a packaged app never seeds, whatever the environment.
 
 ## Tests
 
@@ -110,5 +162,9 @@ fake context, a fake clock (wall and monotonic time, timers, sleep, clock change
 storage: the alert at T−60 s, grouping, adding to an open alert, sleep and wake, clock changes,
 meeting set changes, handled meetings across restarts, Join and Dismiss. `src/clock.test.ts`
 covers the clock watcher with hand-driven clocks, and `src/session.test.ts` the Google session,
-with a fake sign-in, a Map-backed secret store and a fake token endpoint. `src/runtime` is
+with a fake sign-in, a Map-backed secret store and a fake token endpoint. `src/sync.test.ts`
+covers sync at the main module, with a fake Google Calendar API (`fakeGoogleCalendar` in
+`src/test-fakes.ts`: paging, sync tokens, cancelled entries in incremental syncs, 410, failures)
+and the fake clock: each sync rule, the meeting rules, the Join link, changes reaching an open
+alert, the tray item, restarts and signing out. `src/runtime` is
 type-checked by Indaface (`pnpm typecheck` in `apps/indaface`).

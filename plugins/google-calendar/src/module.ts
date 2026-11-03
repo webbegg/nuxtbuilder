@@ -4,7 +4,7 @@ import { ACCOUNT_CHANNELS } from './account'
 import { ALERT_ROUTE, CHANNELS } from './alert'
 
 // Alerts you one minute before a meeting starts, in an always-on-top window. The meetings
-// come from a local, in-memory meeting set for now; Google Calendar sync replaces it.
+// are synced from the signed-in Google account's primary calendar (see `sync.ts`).
 export default defineDesktopPlugin({
   meta: {
     id: 'google-calendar',

@@ -1,0 +1,738 @@
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  DesktopLifecycleHook,
+  DesktopMainHandler,
+  DesktopTrayItem
+} from '@nuxtbuilder/kit/main'
+import { ACCOUNT_CHANNELS } from './account'
+import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { createGoogleCalendarMain } from './main'
+import {
+  EVENTS_URL,
+  fakeClock,
+  fakeGoogleCalendar,
+  fakeStorage,
+  flush,
+  type FakeClock,
+  type FakeGoogleCalendar,
+  type GoogleEvent
+} from './test-fakes'
+
+// Google Calendar sync, exercised at the plugin's main-module seam: a fake context (with a
+// stored Google session), a fake clock and a fake Google Calendar API behind a fake `fetch`.
+
+const NOW = Date.UTC(2026, 10, 3, 9, 0, 0)
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/google-calendar/alert' } }
+const CLIENT = { clientId: 'client-id.apps.googleusercontent.com', clientSecret: 'client-secret' }
+const SESSION = JSON.stringify({ refreshToken: 'refresh-0', email: 'me@example.com' })
+const TOKEN_URL = 'https://oauth2.googleapis.com/token'
+const SYNC_MS = 90_000
+
+const iso = (at: number): string => new Date(at).toISOString()
+
+/** A meeting as Google returns it: accepted by me, with one other attendee and a Meet link. */
+function event(id: string, start: number, overrides: Partial<GoogleEvent> = {}): GoogleEvent {
+  return {
+    id,
+    status: 'confirmed',
+    summary: `Meeting ${id}`,
+    start: { dateTime: iso(start) },
+    end: { dateTime: iso(start + 30 * MINUTE) },
+    organizer: { email: 'ada@example.com', displayName: 'Ada Lovelace' },
+    attendees: [
+      { email: 'me@example.com', self: true, responseStatus: 'accepted' },
+      { email: 'ada@example.com', organizer: true, responseStatus: 'accepted' }
+    ],
+    hangoutLink: `https://meet.google.com/${id}`,
+    ...overrides
+  }
+}
+
+/** A fake main-module context; the secret store holds a Google session unless `signedOut`. */
+function fakeContext(storage: ReturnType<typeof fakeStorage>, signedOut: boolean) {
+  const secrets = new Map<string, string>(signedOut ? [] : [['session', SESSION]])
+  return {
+    handle: vi.fn<(channel: string, handler: DesktopMainHandler) => void>(),
+    onStart: vi.fn<(hook: DesktopLifecycleHook) => void>(),
+    onStop: vi.fn<(hook: DesktopLifecycleHook) => void>(),
+    onResume: vi.fn<(hook: DesktopLifecycleHook) => void>(),
+    tray: { set: vi.fn<(items: readonly DesktopTrayItem[]) => void>(), clear: vi.fn() },
+    alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+    openExternal: vi.fn(async () => {}),
+    signIn: vi.fn(async () => ({
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresIn: 3600,
+      idToken: `e30.${Buffer.from(JSON.stringify({ email: 'me@example.com' })).toString('base64url')}.sig`
+    })),
+    secrets: {
+      get: vi.fn(async (key: string) => secrets.get(key)),
+      set: vi.fn(async (key: string, value: string) => void secrets.set(key, value)),
+      delete: vi.fn(async (key: string) => void secrets.delete(key))
+    },
+    storage
+  }
+}
+
+/**
+ * `offline` makes every request fail; `refused` makes Google refuse to refresh the session
+ * (revoked or expired); calendar requests wait for `hold` when it is set.
+ */
+interface Network {
+  offline: boolean
+  refused?: boolean
+  hold?: Promise<void>
+}
+
+/**
+ * A fake `fetch`: Google's token endpoint refreshes to `access-1` (or is unreachable while
+ * `offline`), and the calendar requests go to `calendar`.
+ */
+function fakeFetch(calendar: FakeGoogleCalendar, network: Network): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    if (network.offline) throw new TypeError('fetch failed')
+    const url = new URL(String(input))
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (url.href === TOKEN_URL) {
+      return network.refused
+        ? json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' })
+        : json(200, { access_token: 'access-1', expires_in: 3600 })
+    }
+    if (url.href.startsWith(EVENTS_URL)) await network.hold
+    const answer = calendar.respond(url, new Headers(init?.headers))
+    if (answer === undefined) return json(404, {})
+    if (answer === 'network') throw new TypeError('fetch failed')
+    return json(answer.status, answer.body)
+  }) as typeof fetch
+}
+
+/** Times in the tray as UTC `HH:MM`, so the tests do not depend on the machine's locale. */
+const formatTime = (at: number): string => iso(at).slice(11, 16)
+
+interface Options {
+  calendar?: FakeGoogleCalendar
+  clock?: FakeClock
+  storage?: ReturnType<typeof fakeStorage>
+  signedOut?: boolean
+  /** Starts with Google unreachable. */
+  offline?: boolean
+}
+
+/** Registers the plugin with sync on, runs its start hooks and lets the first sync finish. */
+async function started(options: Options = {}) {
+  const calendar = options.calendar ?? fakeGoogleCalendar()
+  const clock = options.clock ?? fakeClock(NOW)
+  const storage = options.storage ?? fakeStorage()
+  const network: Network = { offline: options.offline ?? false }
+  const log = { error: vi.fn() }
+  const ctx = fakeContext(storage, options.signedOut ?? false)
+  const before = calendar.requests.length
+  await createGoogleCalendarMain({
+    now: clock.now,
+    timers: clock.timers,
+    watchClock: clock.watchClock,
+    log,
+    google: CLIENT,
+    fetch: fakeFetch(calendar, network),
+    formatTime
+  })(ctx)
+  for (const [hook] of ctx.onStart.mock.calls) await hook()
+  await flush()
+  const handlers = new Map(ctx.handle.mock.calls)
+  const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(EVENT, ...args)
+  const resume = async () => {
+    for (const [hook] of ctx.onResume.mock.calls) await hook()
+    await flush()
+  }
+  const stop = async () => {
+    for (const [hook] of ctx.onStop.mock.calls) await hook()
+  }
+  /** What the alert shows now: the last data opened or sent, or `undefined` once closed. */
+  const alert = (): AlertData | undefined => {
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder.at(-1) ?? -1
+    const opened = order(ctx.alerts.open)
+    const updated = order(ctx.alerts.update)
+    const closed = order(ctx.alerts.close)
+    if (closed > opened && closed > updated) return undefined
+    if (opened < 0) return undefined
+    return updated > opened ? ctx.alerts.update.mock.calls.at(-1)![0] : ctx.alerts.open.mock.calls.at(-1)![1]
+  }
+  /** The ids of the meetings the alert shows. */
+  const alerted = () => alert()?.meetings.map((meeting) => meeting.id) ?? []
+  /** The labels of the plugin's tray items, as last set (none once cleared). */
+  const trayLabels = (): string[] => {
+    const setAt = ctx.tray.set.mock.invocationCallOrder.at(-1) ?? -1
+    const clearedAt = ctx.tray.clear.mock.invocationCallOrder.at(-1) ?? -1
+    return setAt > clearedAt ? ctx.tray.set.mock.calls.at(-1)![0].map((item) => item.label) : []
+  }
+  /** The query parameters of this plugin instance's calendar requests, in order. */
+  const queries = () =>
+    calendar.requests.slice(before).map((url) => Object.fromEntries(url.searchParams))
+  return { ctx, calendar, clock, storage, network, log, call, resume, stop, alert, alerted, trayLabels, queries }
+}
+
+describe('google-calendar sync: first sync', () => {
+  it('lists the primary calendar from now to seven days ahead, expanding recurring events', async () => {
+    const { calendar, queries } = await started()
+    expect(calendar.requests.map((url) => `${url.origin}${url.pathname}`)).toEqual([EVENTS_URL])
+    expect(queries()).toEqual([
+      { singleEvents: 'true', timeMin: iso(NOW), timeMax: iso(NOW + 7 * DAY) }
+    ])
+  })
+
+  it('alerts the meetings it lists, one minute before they start', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const { clock, ctx, alerted } = await started({ calendar })
+    expect(ctx.alerts.open).not.toHaveBeenCalled()
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup'])
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, {
+      meetings: [
+        {
+          id: 'standup',
+          title: 'Meeting standup',
+          start: NOW + 10 * MINUTE,
+          organizer: 'Ada Lovelace',
+          joinable: true
+        }
+      ]
+    })
+  })
+})
+
+describe('google-calendar sync: pages', () => {
+  it('follows nextPageToken through every page of the first sync', async () => {
+    const calendar = fakeGoogleCalendar({ pageSize: 2 })
+    for (const id of ['a', 'b', 'c', 'd', 'e']) calendar.put(event(id, NOW + 30_000))
+    const { alerted, queries } = await started({ calendar })
+    expect(alerted()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    const window = { singleEvents: 'true', timeMin: iso(NOW), timeMax: iso(NOW + 7 * DAY) }
+    expect(queries()).toEqual([
+      window,
+      { ...window, pageToken: 'page-1' },
+      { ...window, pageToken: 'page-2' }
+    ])
+  })
+})
+
+describe('google-calendar sync: later syncs', () => {
+  it('sends the stored syncToken 90 seconds later, without the window, and applies the changes', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    calendar.put(event('review', NOW + 30_000))
+    const { clock, alerted, queries } = await started({ calendar })
+    expect(alerted()).toEqual(['standup', 'review'])
+
+    calendar.put(event('planning', NOW + 2 * MINUTE))
+    calendar.cancel('review')
+    await clock.advance(SYNC_MS - 1)
+    expect(queries()).toHaveLength(1)
+    await clock.advance(1)
+    expect(queries()).toEqual([
+      expect.objectContaining({ timeMin: iso(NOW) }),
+      { singleEvents: 'true', syncToken: 'sync-0-2' }
+    ])
+    expect(alerted()).toEqual(['standup', 'planning'])
+  })
+
+  it('keeps syncing every 90 seconds', async () => {
+    const { clock, queries } = await started()
+    await clock.advance(3 * SYNC_MS)
+    expect(queries().map((query) => query.syncToken)).toEqual([
+      undefined,
+      'sync-0-0',
+      'sync-0-0',
+      'sync-0-0'
+    ])
+  })
+})
+
+describe('google-calendar sync: when it runs', () => {
+  it('syncs on wake from sleep, without waiting for the 90-second tick', async () => {
+    const calendar = fakeGoogleCalendar()
+    const { clock, resume, alerted, queries } = await started({ calendar })
+    calendar.put(event('standup', NOW + 3 * HOUR + 30_000))
+    clock.sleep(3 * HOUR)
+    await resume()
+    expect(queries()).toHaveLength(2)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('after a wake, syncs 90 seconds after that sync, not on the tick set before sleep', async () => {
+    const { clock, resume, queries } = await started()
+    await clock.advance(SYNC_MS / 2)
+    clock.sleep(HOUR)
+    await resume()
+    expect(queries()).toHaveLength(2)
+    await clock.advance(SYNC_MS / 2)
+    expect(queries()).toHaveLength(2)
+    await clock.advance(SYNC_MS / 2)
+    expect(queries()).toHaveLength(3)
+  })
+
+  it('does not reach Google Calendar while signed out, on start, on a tick or on wake', async () => {
+    const { clock, resume, queries } = await started({ signedOut: true })
+    await clock.advance(5 * SYNC_MS)
+    await resume()
+    expect(queries()).toEqual([])
+  })
+
+  it('syncs right away once signed in, then every 90 seconds', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    const { clock, call, alerted, queries } = await started({ calendar, signedOut: true })
+    await call(ACCOUNT_CHANNELS.signIn)
+    await flush()
+    expect(queries()).toHaveLength(1)
+    expect(alerted()).toEqual(['standup'])
+    await clock.advance(SYNC_MS)
+    expect(queries()).toHaveLength(2)
+  })
+
+  it('stops syncing when the app quits', async () => {
+    const { clock, stop, queries } = await started()
+    await stop()
+    await clock.advance(5 * SYNC_MS)
+    expect(queries()).toHaveLength(1)
+    expect(clock.pendingTimers()).toBe(0)
+  })
+})
+
+describe('google-calendar sync: an invalid sync token', () => {
+  it('runs a full sync again on 410 GONE, in the same sync, and keeps only what it lists', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    calendar.put(event('review', NOW + 30_000))
+    const { clock, alerted, queries, log } = await started({ calendar })
+    calendar.invalidateSyncTokens()
+    calendar.cancel('review')
+    calendar.put(event('planning', NOW + 2 * MINUTE))
+    await clock.advance(SYNC_MS)
+    expect(queries()).toEqual([
+      expect.objectContaining({ timeMin: iso(NOW) }),
+      { singleEvents: 'true', syncToken: 'sync-0-2' },
+      { singleEvents: 'true', timeMin: iso(NOW + SYNC_MS), timeMax: iso(NOW + SYNC_MS + 7 * DAY) }
+    ])
+    expect(alerted()).toEqual(['standup', 'planning'])
+    expect(log.error).not.toHaveBeenCalled()
+
+    await clock.advance(SYNC_MS)
+    expect(queries().at(-1)).toEqual({ singleEvents: 'true', syncToken: 'sync-1-4' })
+  })
+})
+
+describe('google-calendar sync: network failures', () => {
+  it.each([
+    ['the network is down', 'network' as const],
+    ['Google answers a server error', { status: 503 }],
+    ['Google limits the rate', { status: 429 }]
+  ])('keeps the last known meetings when %s, and retries on the next tick', async (_, failure) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * MINUTE))
+    const { clock, alerted, queries, log } = await started({ calendar })
+    calendar.put(event('review', NOW + 2 * MINUTE))
+    calendar.fail(failure)
+    await clock.advance(SYNC_MS)
+    expect(queries()).toHaveLength(2)
+    expect(alerted()).toEqual(['standup'])
+    expect(log.error).toHaveBeenCalled()
+
+    await clock.advance(SYNC_MS)
+    expect(queries()[2]).toEqual({ singleEvents: 'true', syncToken: 'sync-0-1' })
+    expect(alerted()).toEqual(['standup', 'review'])
+  })
+
+  it('applies nothing from a sync whose later page fails, and starts over from the same token', async () => {
+    const calendar = fakeGoogleCalendar({ pageSize: 1 })
+    calendar.put(event('standup', NOW + 30_000))
+    const { clock, alerted, queries } = await started({ calendar })
+    calendar.put(event('review', NOW + 30_000))
+    calendar.put(event('planning', NOW + 30_000))
+    calendar.fail('pass', 'network')
+    await clock.advance(SYNC_MS)
+    expect(alerted()).toEqual(['standup'])
+    await clock.advance(SYNC_MS)
+    expect(queries().slice(1).map(({ syncToken, pageToken }) => [syncToken, pageToken])).toEqual([
+      ['sync-0-1', undefined],
+      ['sync-0-1', 'page-1'],
+      ['sync-0-1', undefined],
+      ['sync-0-1', 'page-2']
+    ])
+    expect(alerted()).toEqual(['standup', 'review', 'planning'])
+  })
+
+  it('keeps the meetings when the access token cannot be refreshed, and syncs once it can', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * HOUR + 10 * MINUTE))
+    const { clock, network, resume, alerted, queries } = await started({ calendar })
+    clock.sleep(2 * HOUR) // the access token expires
+    network.offline = true
+    await resume()
+    await clock.advanceTo(NOW + 2 * HOUR + 9 * MINUTE)
+    expect(queries()).toHaveLength(1)
+    expect(alerted()).toEqual(['standup'])
+    network.offline = false
+    await clock.advance(SYNC_MS)
+    expect(queries()).toHaveLength(2)
+  })
+})
+
+describe('google-calendar sync: which events are meetings', () => {
+  const me = { email: 'me@example.com', self: true }
+  const grace = { email: 'grace@example.com' }
+  const room = { email: 'room-1@resource.calendar.google.com', resource: true, responseStatus: 'accepted' as const }
+
+  it.each<[string, Partial<GoogleEvent>]>([
+    ['an all-day event', { start: { date: '2026-11-03' }, end: { date: '2026-11-04' } }],
+    ['an event I declined', { attendees: [{ ...me, responseStatus: 'declined' }, grace] }],
+    ['an event with no attendees (just my calendar)', { attendees: undefined }],
+    ['an event where I am the only attendee', { attendees: [{ ...me, organizer: true, responseStatus: 'accepted' }] }],
+    ['an event with only me and a meeting room', { attendees: [{ ...me, responseStatus: 'accepted' }, room] }]
+  ])('does not alert %s', async (_, overrides) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000, overrides))
+    const { alerted } = await started({ calendar })
+    expect(alerted()).toEqual([])
+  })
+
+  it('does not alert a cancelled event (one-off or a cancelled instance of a recurring one)', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    const { clock, alerted } = await started({ calendar })
+    expect(alerted()).toEqual(['standup'])
+    calendar.cancel('standup')
+    calendar.put(event('weekly_20261103T090100Z', NOW + 2 * MINUTE, { status: 'cancelled' }))
+    await clock.advance(SYNC_MS)
+    expect(alerted()).toEqual([])
+  })
+
+  it.each<[string, Partial<GoogleEvent>]>([
+    ['accepted', { attendees: [{ ...me, responseStatus: 'accepted' }, grace] }],
+    ['tentatively accepted', { attendees: [{ ...me, responseStatus: 'tentative' }, grace] }],
+    ['not answered yet', { attendees: [{ ...me, responseStatus: 'needsAction' }, grace] }],
+    ['tentatively confirmed by its organizer', { status: 'tentative' }],
+    ['one whose guest list Google left out', { attendees: [{ ...me, responseStatus: 'accepted' }], attendeesOmitted: true }]
+  ])('alerts an event with another attendee that I have %s', async (_, overrides) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000, overrides))
+    const { alerted } = await started({ calendar })
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('reads the start and end in any time zone offset', async () => {
+    const calendar = fakeGoogleCalendar()
+    // 10:00:30 at UTC+1 is 09:00:30 UTC, 30 seconds after NOW.
+    calendar.put(event('standup', 0, {
+      start: { dateTime: '2026-11-03T10:00:30+01:00', timeZone: 'Europe/Madrid' },
+      end: { dateTime: '2026-11-03T10:30:00+01:00', timeZone: 'Europe/Madrid' }
+    }))
+    const { alert } = await started({ calendar })
+    expect(alert()?.meetings[0]?.start).toBe(NOW + 30_000)
+  })
+
+  it('shows the title, and the organizer by name or else by email', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('a', NOW + 30_000, { summary: 'Daily standup' }))
+    calendar.put(event('b', NOW + 30_000, { summary: undefined, organizer: { email: 'grace@example.com' } }))
+    const { alert } = await started({ calendar })
+    expect(alert()?.meetings.map(({ title, organizer }) => [title, organizer])).toEqual([
+      ['Daily standup', 'Ada Lovelace'],
+      ['(No title)', 'grace@example.com']
+    ])
+  })
+})
+
+describe('google-calendar sync: the Join link', () => {
+  const conference = (...entryPoints: Array<{ entryPointType: string; uri: string }>) => ({
+    hangoutLink: undefined,
+    conferenceData: { entryPoints }
+  })
+
+  it.each<[string, Partial<GoogleEvent>, string | undefined]>([
+    ['the Google Meet link', { hangoutLink: 'https://meet.google.com/abc-defg-hij' }, 'https://meet.google.com/abc-defg-hij'],
+    [
+      'the first video entry point of another conference',
+      conference(
+        { entryPointType: 'phone', uri: 'tel:+1-555-0100' },
+        { entryPointType: 'video', uri: 'https://zoom.us/j/1' },
+        { entryPointType: 'video', uri: 'https://zoom.us/j/2' }
+      ),
+      'https://zoom.us/j/1'
+    ],
+    ['nothing without a video entry point', conference({ entryPointType: 'phone', uri: 'tel:+1-555-0100' }), undefined],
+    ['nothing without a conference', { hangoutLink: undefined }, undefined]
+  ])('joins with %s', async (_, overrides, url) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000, overrides))
+    const { ctx, alert, call } = await started({ calendar })
+    expect(alert()?.meetings[0]?.joinable).toBe(url !== undefined)
+    if (url === undefined) {
+      await expect(call(CHANNELS.join, 'standup')).rejects.toThrow()
+    } else {
+      await call(CHANNELS.join, 'standup')
+      expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  })
+})
+
+describe('google-calendar sync: changes reach the open alert', () => {
+  it('updates the open alert when a listed meeting is renamed', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    const { ctx, clock, alert } = await started({ calendar })
+    calendar.put(event('standup', NOW + 30_000, { summary: 'Standup (moved room)' }))
+    await clock.advance(SYNC_MS)
+    expect(ctx.alerts.update).toHaveBeenCalledOnce()
+    expect(alert()?.meetings.map((meeting) => meeting.title)).toEqual(['Standup (moved room)'])
+  })
+
+  it('updates the start of a listed meeting moved within its alert minute', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * MINUTE))
+    calendar.put(event('review', NOW + 2 * MINUTE))
+    const { clock, alert } = await started({ calendar })
+    await clock.advanceTo(NOW + MINUTE) // the alert time, before the next sync
+    expect(alert()?.meetings.map((meeting) => meeting.start)).toEqual([NOW + 2 * MINUTE, NOW + 2 * MINUTE])
+    calendar.put(event('standup', NOW + 2 * MINUTE + 30_000))
+    await clock.advanceTo(NOW + SYNC_MS)
+    expect(alert()?.meetings.map(({ id, start }) => [id, start])).toEqual([
+      ['standup', NOW + 2 * MINUTE + 30_000],
+      ['review', NOW + 2 * MINUTE]
+    ])
+  })
+
+  it.each<[string, (calendar: FakeGoogleCalendar) => void]>([
+    ['cancelled', (calendar) => calendar.cancel('review')],
+    ['declined', (calendar) => calendar.put(event('review', NOW + 30_000, {
+      attendees: [{ email: 'me@example.com', self: true, responseStatus: 'declined' }, { email: 'ada@example.com' }]
+    }))],
+    ['moved to tomorrow', (calendar) => calendar.put(event('review', NOW + DAY))]
+  ])('takes a listed meeting off the alert when it is %s, keeping the others', async (_, change) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    calendar.put(event('review', NOW + 30_000))
+    const { clock, alerted } = await started({ calendar })
+    change(calendar)
+    await clock.advance(SYNC_MS)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('closes the alert when its last meeting is cancelled', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    const { ctx, clock } = await started({ calendar })
+    calendar.cancel('standup')
+    await clock.advance(SYNC_MS)
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('google-calendar sync: the next meeting in the tray', () => {
+  it("shows the next meeting's title and start time", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
+    calendar.put(event('standup', NOW + HOUR, { summary: 'Daily standup' }))
+    const { trayLabels } = await started({ calendar })
+    expect(trayLabels()).toEqual(['Next: Daily standup at 10:00'])
+  })
+
+  it('moves on to the following meeting once the next one starts', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
+    calendar.put(event('standup', NOW + HOUR, { summary: 'Daily standup' }))
+    const { clock, trayLabels } = await started({ calendar })
+    await clock.advanceTo(NOW + HOUR - 1)
+    expect(trayLabels()).toEqual(['Next: Daily standup at 10:00'])
+    await clock.advanceTo(NOW + HOUR)
+    expect(trayLabels()).toEqual(['Next: Planning at 12:00'])
+  })
+
+  it('follows a sync: a new earlier meeting, and nothing once no meeting is left', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
+    const { clock, trayLabels } = await started({ calendar })
+    calendar.put(event('standup', NOW + HOUR, { summary: 'Daily standup' }))
+    await clock.advance(SYNC_MS)
+    expect(trayLabels()).toEqual(['Next: Daily standup at 10:00'])
+    calendar.cancel('standup')
+    calendar.cancel('planning')
+    await clock.advance(SYNC_MS)
+    expect(trayLabels()).toEqual([])
+  })
+
+  it('is a label only, greyed out', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    const { ctx } = await started({ calendar })
+    expect(ctx.tray.set.mock.calls.at(-1)![0]).toEqual([
+      expect.objectContaining({ label: 'Next: Meeting standup at 10:00', enabled: false })
+    ])
+  })
+
+  it('shares the tray group with "Sign in to Google…": only the sign-in item while signed out', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR, { summary: 'Daily standup' }))
+    const { call, trayLabels } = await started({ calendar, signedOut: true })
+    expect(trayLabels()).toEqual(['Sign in to Google…'])
+    await call(ACCOUNT_CHANNELS.signIn)
+    await flush()
+    expect(trayLabels()).toEqual(['Next: Daily standup at 10:00'])
+  })
+})
+
+describe('google-calendar sync: across restarts', () => {
+  it('continues from the stored syncToken after a restart', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    const storage = fakeStorage()
+    const first = await started({ calendar, storage })
+    await first.stop()
+    calendar.put(event('review', NOW + HOUR))
+    const second = await started({ calendar, storage, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()).toEqual([{ singleEvents: 'true', syncToken: 'sync-0-1' }])
+    expect(second.trayLabels()).toEqual(['Next: Meeting standup at 10:00'])
+    await second.clock.advanceTo(NOW + HOUR - MINUTE)
+    expect(second.alerted()).toEqual(['standup', 'review'])
+  })
+
+  it('alerts the last known meetings after a restart while Google cannot be reached', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    const storage = fakeStorage()
+    await (await started({ calendar, storage })).stop()
+    const second = await started({ calendar, storage, clock: fakeClock(NOW + MINUTE), offline: true })
+    await second.clock.advanceTo(NOW + HOUR - MINUTE)
+    expect(second.alerted()).toEqual(['standup'])
+    expect(second.queries()).toEqual([])
+  })
+
+  it('forgets meetings that ended while the app was not running', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    calendar.put(event('planning', NOW + 3 * HOUR))
+    const storage = fakeStorage()
+    await (await started({ calendar, storage })).stop()
+    calendar.fail('network')
+    const second = await started({ calendar, storage, clock: fakeClock(NOW + 2 * HOUR) })
+    expect(second.trayLabels()).toEqual(['Next: Meeting planning at 12:00'])
+    await second.clock.advanceTo(NOW + 3 * HOUR)
+    expect(second.alerted()).toEqual(['planning'])
+  })
+
+  it('runs a full sync when what it stored cannot be read or is not understood', async () => {
+    const calendar = fakeGoogleCalendar()
+    const storage = fakeStorage(new Map([['sync', { syncToken: 42 }]]))
+    const { queries } = await started({ calendar, storage })
+    expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+
+    const broken = fakeStorage()
+    broken.get.mockRejectedValue(new Error('EACCES'))
+    const again = await started({ calendar, storage: broken })
+    expect(again.queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+    expect(again.log.error).toHaveBeenCalled()
+  })
+
+  it('keeps syncing in memory when what it syncs cannot be saved', async () => {
+    const calendar = fakeGoogleCalendar()
+    const storage = fakeStorage()
+    storage.set.mockRejectedValue(new Error('ENOSPC'))
+    const { clock, queries, log } = await started({ calendar, storage })
+    await clock.advance(SYNC_MS)
+    expect(queries()[1]).toEqual({ singleEvents: 'true', syncToken: 'sync-0-0' })
+    expect(log.error).toHaveBeenCalled()
+  })
+})
+
+describe('google-calendar sync: the look-ahead window moves on', () => {
+  it('lists the window again once a day, so a meeting set far ahead and never changed still alerts', async () => {
+    const calendar = fakeGoogleCalendar()
+    const farOff = NOW + 7 * DAY + HOUR // beyond the first window
+    calendar.put(event('quarterly', farOff))
+    const { clock, queries, trayLabels } = await started({ calendar })
+    expect(trayLabels()).toEqual([])
+    await clock.advanceTo(NOW + DAY - 1)
+    expect(queries().filter((query) => query.timeMin !== undefined)).toHaveLength(1)
+    await clock.advanceTo(NOW + DAY + SYNC_MS)
+    const full = queries().filter((query) => query.timeMin !== undefined)
+    expect(full).toHaveLength(2)
+    expect(full[1]!.timeMax).toBe(iso(Date.parse(full[1]!.timeMin!) + 7 * DAY))
+    expect(trayLabels()).toEqual([expect.stringMatching(/^Next: Meeting quarterly at /)])
+  })
+
+  it('still applies changes to meetings beyond the window that incremental syncs return', async () => {
+    const calendar = fakeGoogleCalendar()
+    const { clock, trayLabels } = await started({ calendar })
+    calendar.put(event('offsite', NOW + 10 * DAY))
+    await clock.advance(SYNC_MS)
+    expect(trayLabels()).toEqual(['Next: Meeting offsite at 09:00'])
+  })
+})
+
+describe('google-calendar sync: signing out', () => {
+  it('forgets the meetings, closes the alert and stops syncing', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    calendar.put(event('planning', NOW + HOUR))
+    const { ctx, clock, call, storage, queries, trayLabels } = await started({ calendar })
+    await call(ACCOUNT_CHANNELS.signOut)
+    await flush()
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    expect(trayLabels()).toEqual(['Sign in to Google…'])
+    expect(storage.values.has('sync')).toBe(false)
+    await clock.advance(5 * SYNC_MS)
+    expect(queries()).toHaveLength(1)
+  })
+
+  it('starts over with a full sync when signing in again', async () => {
+    const calendar = fakeGoogleCalendar()
+    const { call, queries } = await started({ calendar })
+    await call(ACCOUNT_CHANNELS.signOut)
+    await call(ACCOUNT_CHANNELS.signIn)
+    await flush()
+    expect(queries().map((query) => query.syncToken)).toEqual([undefined, undefined])
+  })
+
+  it('forgets the stored meetings when it starts signed out', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR))
+    const storage = fakeStorage()
+    await (await started({ calendar, storage })).stop()
+    expect(storage.values.has('sync')).toBe(true)
+    const second = await started({ calendar, storage, signedOut: true })
+    expect(second.trayLabels()).toEqual(['Sign in to Google…'])
+    expect(storage.values.has('sync')).toBe(false)
+  })
+
+  it('forgets the meetings and stops syncing when Google refuses to refresh the session', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
+    const { clock, network, resume, storage, queries, trayLabels } = await started({ calendar })
+    expect(trayLabels()).toEqual(['Next: Planning at 12:00'])
+    clock.sleep(2 * HOUR) // the access token expires
+    network.refused = true
+    await resume()
+    expect(trayLabels()).toEqual(['Sign in to Google…'])
+    expect(storage.values.has('sync')).toBe(false)
+    await clock.advance(5 * SYNC_MS)
+    expect(queries()).toHaveLength(1)
+  })
+
+  it('drops a sync that finishes after signing out', async () => {
+    const calendar = fakeGoogleCalendar()
+    const { ctx, clock, call, network, trayLabels } = await started({ calendar })
+    calendar.put(event('standup', NOW + SYNC_MS + 30_000))
+    let release!: () => void
+    network.hold = new Promise((resolve) => (release = resolve))
+    await clock.advance(SYNC_MS)
+    await call(ACCOUNT_CHANNELS.signOut)
+    release()
+    await flush()
+    expect(ctx.alerts.open).not.toHaveBeenCalled()
+    expect(trayLabels()).toEqual(['Sign in to Google…'])
+  })
+})

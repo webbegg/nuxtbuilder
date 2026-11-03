@@ -18,6 +18,8 @@ export interface GoogleSessionOptions {
   client?: GoogleClient
   fetch: typeof fetch
   now: () => number
+  /** Called after every change of the account (signed in, signed out, signing in). */
+  onChange?: (account: GoogleAccount) => void
 }
 
 export interface GoogleSession {
@@ -107,7 +109,7 @@ function parseSession(value: string | undefined): StoredSession | undefined {
  */
 export function registerGoogleSession(
   { handle, onStart, onResume, tray, signIn, secrets }: GoogleSessionContext,
-  { client, fetch, now }: GoogleSessionOptions
+  { client, fetch, now, onChange }: GoogleSessionOptions
 ): GoogleSession {
   let state: State = client ? { status: 'signed-out' } : { status: 'unconfigured' }
   let access: { token: string; expiresAt: number } | undefined
@@ -141,6 +143,7 @@ export function registerGoogleSession(
   const setState = (next: State): void => {
     state = next
     showTray()
+    onChange?.(account())
   }
 
   /** Forgets the session, in memory and in the secret store. */

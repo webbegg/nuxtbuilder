@@ -4,6 +4,7 @@ import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
 import { createMeetingSet, type Meeting, type MeetingSet } from './meetings'
+import { fakeClock as fakeClockAt, fakeStorage, type FakeClock } from './test-fakes'
 
 const NOW = Date.UTC(2026, 10, 3, 9, 59, 30)
 const MINUTE = 60_000
@@ -33,16 +34,6 @@ const later: Meeting = {
   videoUrl: 'https://meet.google.com/later'
 }
 
-/** A fake plain storage, kept in `values` so a second plugin instance can share it. */
-function fakeStorage(values = new Map<string, unknown>()) {
-  return {
-    values,
-    get: vi.fn(async (key: string) => structuredClone(values.get(key))),
-    set: vi.fn(async (key: string, value: unknown) => void values.set(key, structuredClone(value))),
-    delete: vi.fn(async (key: string) => void values.delete(key))
-  }
-}
-
 /** A fake main-module context recording every call. */
 function fakeContext(storage = fakeStorage()) {
   return {
@@ -59,76 +50,8 @@ function fakeContext(storage = fakeStorage()) {
   }
 }
 
-/** Lets pending promise callbacks (such as storage writes) run. */
-const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
-
-/**
- * A fake clock. `now` is the wall clock; timers run on a separate monotonic clock, like
- * Node's: `advance` lets time pass while awake (both clocks move, due timers fire in
- * order), `sleep` moves only the wall clock (timers do not run during sleep), and
- * `setWall` changes the wall clock as a user or NTP would. `clockChanged` reports a
- * clock or time zone change to whoever watches the clock.
- */
-function fakeClock(start = NOW) {
-  let wall = start
-  let monotonic = 0
-  let nextId = 1
-  const timers = new Map<number, { at: number; fn: () => void }>()
-  const watchers = new Set<() => void>()
-  const nextTimer = (until: number) =>
-    [...timers.entries()]
-      .filter(([, timer]) => timer.at <= until)
-      .sort(([, a], [, b]) => a.at - b.at)[0]
-  return {
-    now: () => wall,
-    timers: {
-      setTimeout: (fn: () => void, ms: number) => {
-        // Node fires a longer delay after 1 ms instead, which would spin.
-        if (ms > 2 ** 31 - 1) throw new Error(`setTimeout delay too long: ${ms}`)
-        const id = nextId++
-        timers.set(id, { at: monotonic + Math.max(0, ms), fn })
-        return id
-      },
-      clearTimeout: (id: unknown) => void timers.delete(id as number)
-    },
-    watchClock: (listener: () => void) => {
-      watchers.add(listener)
-      return () => void watchers.delete(listener)
-    },
-    async advance(ms: number) {
-      const until = monotonic + ms
-      for (let entry = nextTimer(until); entry; entry = nextTimer(until)) {
-        const [id, timer] = entry
-        wall += timer.at - monotonic
-        monotonic = timer.at
-        timers.delete(id)
-        timer.fn()
-        await flush()
-      }
-      wall += until - monotonic
-      monotonic = until
-      await flush()
-    },
-    /** Advances until the wall clock reads `at`. */
-    async advanceTo(at: number) {
-      await this.advance(at - wall)
-    },
-    sleep(ms: number) {
-      wall += ms
-    },
-    setWall(at: number) {
-      wall = at
-    },
-    async clockChanged() {
-      for (const watcher of [...watchers]) watcher()
-      await flush()
-    },
-    pendingTimers: () => timers.size,
-    watching: () => watchers.size
-  }
-}
-
-type FakeClock = ReturnType<typeof fakeClock>
+/** A fake clock starting at `NOW` (see `test-fakes.ts`). */
+const fakeClock = (start = NOW) => fakeClockAt(start)
 
 /** Registers the plugin with `meetings`, runs its start hook and returns the context. */
 async function started(
