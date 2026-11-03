@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -38,19 +38,39 @@ async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(
 }
 
 async function generateWith(
-  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } }, pages?: boolean },
+  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } }, pages?: boolean } & Record<string, unknown>,
   ...plugins: Array<ReturnType<typeof plugin>>
+): Promise<(name: string) => Promise<string>> {
+  return loadAndBuild({ ...config, _prepare: true }, plugins)
+}
+
+async function loadAndBuild(
+  config: Record<string, unknown>,
+  plugins: ReadonlyArray<ReturnType<typeof plugin>>
 ): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
     cwd: rootDir,
     ready: true,
     // The collector is listed first on purpose: plugins registered after it must still be collected.
-    overrides: { ...config, modules: [collector, ...plugins], ssr: false, extends: [], _prepare: true, telemetry: false, devtools: { enabled: false } }
+    overrides: { ssr: false, extends: [], telemetry: false, devtools: { enabled: false }, ...config, modules: [collector, ...plugins] }
   })
-  // What `nuxt prepare` does: generate the app files without bundling.
+  // With `_prepare`, what `nuxt prepare` does: generate the app files without bundling.
   await buildNuxt(nuxt)
   return name => readFile(join(rootDir, '.nuxt', 'desktop', name), 'utf8')
 }
+
+/** Every file under `dir`, recursively, as one string. */
+async function readTree(dir: string): Promise<string> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+  return (await Promise.all(files.map(file => readFile(file, 'utf8')))).join('\n')
+}
+
+/** A plugin defined with the kit, so its options are resolved from the app's config. */
+const optionsPlugin = (entry: string) => defineDesktopPlugin<{ clientId?: string, clientSecret?: string }>({
+  meta: { id: 'calendar' },
+  main: { entry, channels: ['plugin:calendar:sync'] }
+}) as unknown as ReturnType<typeof plugin>
 
 beforeEach(async () => {
   await mkdir(fixturesDir, { recursive: true })
@@ -155,6 +175,60 @@ describe('desktop collector module', () => {
     const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
     expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
   }, 60_000)
+
+  it('writes the options the app sets for a plugin into its main contribution', async () => {
+    const read = await generateWith(
+      { calendar: { clientId: 'app-client-id', clientSecret: 'app-client-secret' } },
+      optionsPlugin(join(rootDir, 'main-notes.mjs'))
+    )
+    expect(await read('main-contributions.mjs')).toContain(
+      'options: {"clientId":"app-client-id","clientSecret":"app-client-secret"}'
+    )
+  }, 60_000)
+
+  it('fails Nuxt startup when a plugin option cannot be serialized, naming the plugin and the option', async () => {
+    await expect(
+      generateWith({ calendar: { clientId: () => 'id' } }, optionsPlugin(join(rootDir, 'main-notes.mjs')))
+    ).rejects.toThrow(/Plugin "calendar": option "clientId" cannot be serialized to JSON \(a function\)/)
+  }, 60_000)
+
+  it('also writes the files the Electron build reads to <root>/.nuxt/desktop when Nuxt builds elsewhere', async () => {
+    // `nuxt build` moves the build directory to node_modules/.cache/nuxt/.nuxt once `.nuxt` exists,
+    // while the Electron build always reads `<root>/.nuxt/desktop`.
+    const buildDir = join(rootDir, 'node_modules', '.cache', 'nuxt', '.nuxt')
+    await generateWith(
+      {
+        buildDir,
+        calendar: { clientId: 'from-this-build' },
+        desktop: { backgroundMode: true, tray: { icon: './build/trayTemplate.png' } }
+      },
+      optionsPlugin(join(rootDir, 'main-notes.mjs'))
+    )
+    const electronDir = join(rootDir, '.nuxt', 'desktop')
+
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toBe(
+      await readFile(join(buildDir, 'desktop', 'main-contributions.mjs'), 'utf8')
+    )
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toContain('from-this-build')
+    expect(await readFile(join(electronDir, 'channels.mjs'), 'utf8')).toContain('plugin:calendar:sync')
+    expect(await readFile(join(electronDir, 'app-config.mjs'), 'utf8')).toContain('"backgroundMode":true')
+    expect(JSON.parse(await readFile(join(electronDir, 'packaged-files.json'), 'utf8'))).toContain('build/trayTemplate.png')
+  }, 60_000)
+
+  it('keeps the plugin options out of the renderer bundle', async () => {
+    await mkdir(join(rootDir, 'app'), { recursive: true })
+    await writeFile(join(rootDir, 'app', 'app.vue'), '<template><p>RENDERER_PAGE_MARKER</p></template>\n')
+    const read = await loadAndBuild(
+      { calendar: { clientSecret: 'OPTION_SECRET_SENTINEL' } },
+      [optionsPlugin(join(rootDir, 'main-notes.mjs'))]
+    )
+
+    expect(await read('main-contributions.mjs')).toContain('OPTION_SECRET_SENTINEL')
+    const output = await readTree(join(rootDir, '.output'))
+    // The page's own text is there, so this is the bundle the renderer loads.
+    expect(output).toContain('RENDERER_PAGE_MARKER')
+    expect(output).not.toContain('OPTION_SECRET_SENTINEL')
+  }, 240_000)
 
   it('adds the pages a plugin declares under its prefix, its alert pages without the app shell', async () => {
     const pagesDir = join(rootDir, 'plugin-notes')

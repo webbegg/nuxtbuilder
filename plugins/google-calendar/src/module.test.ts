@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
-import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import type { DesktopMainContext } from '@nuxtbuilder/kit/main'
+import { fakeDesktopMainContext, type FakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { ACCOUNT_CHANNELS } from './account'
 
 // The module is exercised without a running Nuxt: `nuxt/kit` is faked so the test sees
 // exactly what the plugin registers.
@@ -24,7 +26,7 @@ beforeEach(() => {
   nuxt = { options: {}, hook } as unknown as Nuxt
 })
 
-async function mainContributions(): Promise<Array<{ id: string; entry: string; channels: string[] }>> {
+async function mainContributions(): Promise<Array<{ id: string; entry: string; channels: string[]; options?: unknown }>> {
   await googleCalendar({}, nuxt)
   const call = hook.mock.calls.find(([name]) => name === 'desktop:main-contributions')!
   const list: Array<{ id: string; entry: string; channels: string[] }> = []
@@ -109,5 +111,45 @@ describe('google-calendar plugin module', () => {
         { title: 'Design review', joinable: false }
       ]
     })
+  })
+
+  it('hands the OAuth client the app sets in its nuxt.config to the main module', async () => {
+    nuxt = { options: { googleCalendar: { clientId: 'app-id', clientSecret: 'app-secret' } }, hook } as unknown as Nuxt
+    const [contribution] = await mainContributions()
+    expect(contribution!.options).toEqual({ clientId: 'app-id', clientSecret: 'app-secret' })
+  })
+})
+
+describe('google-calendar main module: the OAuth client from the plugin options', () => {
+  const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/settings' } }
+
+  async function registered(ctx: DesktopMainContext & Pick<FakeDesktopMainContext, 'hooks' | 'handlers'>) {
+    await register(ctx)
+    for (const start of ctx.hooks.start) await start()
+    return (channel: string) => ctx.handlers.get(channel)!(EVENT)
+  }
+
+  it('signs in with the client id and secret from its options', async () => {
+    const signIn = vi.fn(() => new Promise<never>(() => {}))
+    const call = await registered(
+      fakeDesktopMainContext({ signIn, options: { clientId: 'app-id', clientSecret: 'app-secret' } })
+    )
+
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-out' })
+    void call(ACCOUNT_CHANNELS.signIn)
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    expect(signIn.mock.calls[0]).toEqual([
+      expect.objectContaining({ clientId: 'app-id', clientSecret: 'app-secret' }),
+      expect.anything()
+    ])
+  })
+
+  it.each([
+    ['without options', {}],
+    ['with a client secret but no client id', { clientSecret: 'app-secret' }],
+    ['with a client id that is not a string', { clientId: 42 }]
+  ])('is unconfigured %s', async (_label, options) => {
+    const call = await registered(fakeDesktopMainContext({ options }))
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
   })
 })

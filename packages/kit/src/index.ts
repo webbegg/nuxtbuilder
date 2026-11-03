@@ -13,6 +13,7 @@ export type {
   DesktopMainContribution,
   DesktopPluginMain,
   DesktopPluginMeta,
+  DesktopPluginOptionValues,
   DesktopSettingsSection
 } from './types'
 export { defineDesktopMain } from './main'

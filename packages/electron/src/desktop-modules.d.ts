@@ -12,6 +12,8 @@ declare module '#desktop/main-contributions' {
   const contributions: readonly {
     id: string
     channels: readonly string[]
+    /** The plugin's options from the app's `nuxt.config`; absent when it has none. */
+    options?: Readonly<Record<string, unknown>>
     /** Lazy `import()` of the plugin's main module; a top-level throw surfaces as a rejection. */
     load: () => Promise<{ default: DesktopMainRegister }>
   }[]

@@ -61,7 +61,10 @@ export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOpt
   defaults?: ModuleDef<TOptions>['defaults']
   /** Other Nuxt modules this plugin needs, as in `defineNuxtModule`. */
   moduleDependencies?: ModuleDef<TOptions>['moduleDependencies']
-  /** Main-process contribution; see `@nuxtbuilder/kit/main`. */
+  /**
+   * Main-process contribution; see `@nuxtbuilder/kit/main`. The resolved options go with
+   * it and reach the main module as `ctx.options`, so they must be JSON-serializable.
+   */
   main?: DesktopPluginMain
   /**
    * Build-time setup. Same `(options, nuxt)` arguments as a Nuxt module, plus
@@ -166,7 +169,11 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
     defaults,
     moduleDependencies,
     async setup(resolvedOptions, nuxt) {
-      if (contribution) registerMainContribution(nuxt, contribution)
+      if (contribution) {
+        // Left off when the app sets none, so the contribution is unchanged for option-less plugins.
+        const options = Object.keys(resolvedOptions).length > 0 ? { options: resolvedOptions } : {}
+        registerMainContribution(nuxt, { ...contribution, ...options })
+      }
       if (tailwindSource) registerTailwindSource(nuxt, tailwindSource)
       await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url, nuxt))
     }

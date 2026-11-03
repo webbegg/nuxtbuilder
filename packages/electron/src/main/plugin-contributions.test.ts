@@ -287,8 +287,27 @@ describe('registerPluginContributions', () => {
       'signIn',
       'secrets',
       'storage',
-      'devSeed'
+      'devSeed',
+      'options'
     ])
+  })
+
+  it('hands each plugin its own options from the manifest, and {} when it has none', async () => {
+    const { ipcMain, guard } = setup()
+    const seen: Record<string, unknown> = {}
+    const recordOptions =
+      (id: string): DesktopMainRegister =>
+      ({ options }) =>
+        void (seen[id] = options)
+    await registerPluginContributions({
+      contributions: [
+        { ...plugin('calendar', [], recordOptions('calendar')), options: { clientId: 'client' } },
+        plugin('hello', [], recordOptions('hello'))
+      ],
+      ipcMain,
+      guard
+    })
+    expect(seen).toEqual({ calendar: { clientId: 'client' }, hello: {} })
   })
 })
 
