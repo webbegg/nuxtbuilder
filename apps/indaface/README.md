@@ -61,6 +61,8 @@ pnpm --filter indaface build:mac      # or build:win / build:linux, on that OS
 
 How the build and the embedded Nitro server work is described in the
 [quickstart README](../quickstart/README.md#desktop-build).
+Every script in `package.json` calls the framework's `nuxtbuilder` CLI; its commands are listed in
+the [quickstart README](../quickstart/README.md#scripts).
 
 ## Before shipping
 
