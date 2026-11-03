@@ -10,6 +10,7 @@ import {
   type Meeting,
   type MeetingSet
 } from './meetings'
+import { registerGoogleSession, type GoogleClient } from './session'
 
 /** Timer functions, injected so tests can run on a fake clock. */
 export interface Timers {
@@ -34,6 +35,10 @@ export interface GoogleCalendarMainOptions {
   watchClock?: (onChange: () => void) => () => void
   /** Where failures to read or save the handled meetings are reported. */
   log?: Pick<Console, 'error'>
+  /** The Google OAuth client; without one, sign-in is not possible. */
+  google?: GoogleClient
+  /** Reaches Google's token and revoke endpoints. */
+  fetch?: typeof fetch
 }
 
 /** The longest delay `setTimeout` accepts; a later alert time is planned again on the way. */
@@ -77,9 +82,11 @@ export function createGoogleCalendarMain({
   now = Date.now,
   timers = nodeTimers,
   watchClock = watchClockChanges,
-  log = console
+  log = console,
+  google,
+  fetch = globalThis.fetch
 }: GoogleCalendarMainOptions): DesktopMainRegister {
-  return defineDesktopMain(({ handle, onStart, onStop, onResume, alerts, openExternal, storage }) => {
+  return defineDesktopMain(({ handle, onStart, onStop, onResume, alerts, openExternal, storage, ...ctx }) => {
     const meetingSet = isMeetingSet(source) ? source : createMeetingSet(source)
     const handled = createHandledMeetings(storage, log)
     let listed: Meeting[] = []
@@ -165,6 +172,8 @@ export function createGoogleCalendarMain({
     handle(CHANNELS.dismiss, async () => {
       await markHandled(listed)
     })
+
+    registerGoogleSession({ handle, onStart, onResume, ...ctx }, { client: google, fetch, now })
   })
 }
 
@@ -172,4 +181,12 @@ export function createGoogleCalendarMain({
 // even part of a packaged app. Set GOOGLE_CALENDAR_DEV_SEED=1 with `pnpm dev` to see an alert.
 const seeded = import.meta.env.DEV && process.env.GOOGLE_CALENDAR_DEV_SEED === '1'
 
-export default createGoogleCalendarMain({ meetings: seeded ? devSeedMeetings(Date.now()) : [] })
+// The OAuth client comes from the app's build environment (see apps/indaface/.env.example):
+// Vite replaces these with the values set when the app was built, never read at runtime.
+const clientId = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID
+const clientSecret = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET
+
+export default createGoogleCalendarMain({
+  meetings: seeded ? devSeedMeetings(Date.now()) : [],
+  google: clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined
+})

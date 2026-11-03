@@ -11,6 +11,7 @@ hello example plugin.
 | `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | Packaging config (`appId: com.indaface.app`) and icons |
 | `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
+| `.env.example` | The Google OAuth client variables; copy it to the git-ignored `.env.local` |
 
 Indaface runs as a background (tray) app: `desktop` in `nuxt.config.ts` declares background
 mode and the tray (`build/trayTemplate.png` plus its `@2x`, a macOS template image, and the tooltip
@@ -30,6 +31,19 @@ pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
 GOOGLE_CALENDAR_DEV_SEED=1 pnpm --filter indaface dev   # also seeds two due meetings: an alert opens
 ```
 
+### Google sign-in
+
+Sign-in needs a Google Cloud OAuth client of type "Desktop app" with the Google Calendar API
+enabled. No client is committed: copy `.env.example` to `.env.local` (git-ignored) and set
+`MAIN_VITE_GOOGLE_CLIENT_ID` and `MAIN_VITE_GOOGLE_CLIENT_SECRET`. electron-vite replaces them in
+the main bundle when the app is built, in `dev` and in packaged builds alike, so a packaged app
+carries the client it was built with; environment variables of the same name work too (for CI).
+Google documents a Desktop-app client secret as not confidential, so shipping it is expected.
+Without a client id the app runs, and Settings and the tray say sign-in is not configured.
+
+With the consent screen in "Testing", Google expires refresh tokens after 7 days; set it to
+"Published" (unverified is fine for personal use, up to 100 users) to stay signed in.
+
 An agent can run and drive it with the shared run skill driver; see
 [`.claude/skills/run-indaface`](.claude/skills/run-indaface/SKILL.md).
 
@@ -48,4 +62,5 @@ How the build and the embedded Nitro server work is described in the
 - `author` in `package.json` and `maintainer` in `electron-builder.yml` are still template values.
 - The icons in `build/` and `public/favicon.ico` are the template's.
 - Code signing and notarization are not configured (`notarize: false`).
+- Set the Google OAuth client for the release build (see [Google sign-in](#google-sign-in)).
 - The workspace CI lints and typechecks this app, but its build step only builds the quickstart.

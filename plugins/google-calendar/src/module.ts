@@ -1,5 +1,6 @@
 import { extendPages } from 'nuxt/kit'
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
+import { ACCOUNT_CHANNELS } from './account'
 import { ALERT_ROUTE, CHANNELS } from './alert'
 
 // Alerts you one minute before a meeting starts, in an always-on-top window. The meetings
@@ -12,7 +13,14 @@ export default defineDesktopPlugin({
 
   main: {
     entry: './main.ts',
-    channels: [CHANNELS.alert, CHANNELS.join, CHANNELS.dismiss]
+    channels: [
+      CHANNELS.alert,
+      CHANNELS.join,
+      CHANNELS.dismiss,
+      ACCOUNT_CHANNELS.account,
+      ACCOUNT_CHANNELS.signIn,
+      ACCOUNT_CHANNELS.signOut
+    ]
   },
 
   setup(_options, _nuxt, ctx) {
@@ -25,5 +33,8 @@ export default defineDesktopPlugin({
         meta: { shell: false }
       })
     })
+
+    // The Google account in Settings → General: its email with Sign out, or Sign in.
+    ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
   }
 })

@@ -24,7 +24,7 @@ packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
 packages/electron/ main process, preload, electron-vite factory
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
-plugins/google-calendar/  meeting alerts for Indaface: an alert window and its page
+plugins/google-calendar/  meeting alerts for Indaface: an alert window and its page, Google sign-in
 docs/              guides
 ```
 

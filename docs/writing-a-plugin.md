@@ -216,6 +216,10 @@ export default defineDesktopMain(({ signIn, secrets }) => {
 })
 ```
 
+[`plugins/google-calendar`](../plugins/google-calendar/README.md#google-sign-in) is a full example:
+it keeps the refresh token in `secrets`, refreshes it at start and on resume, clears the session
+when the provider refuses the refresh, and offers sign-in again from the tray and Settings.
+
 ### Keeping plain state
 
 `storage` keeps JSON values under keys, in the plugin's own namespace, for state that is not
