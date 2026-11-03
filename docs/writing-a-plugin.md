@@ -134,10 +134,13 @@ the rest is optional.
 | `tray.clear()` | Removes the plugin's group from the tray menu |
 | `signIn(provider)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
 | `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
+| `alerts.open(route, data)` | Shows the plugin's alert window on `route`, an app path such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path |
+| `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
+| `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
 
 `handle`, `onStart`, `onStop` and `onResume` may only be called while `register` runs; afterwards
-they throw. `tray`, `signIn` and `secrets` work at any time, from `register`, a hook, a handler or
-a timer.
+they throw. `tray`, `alerts`, `openExternal`, `signIn` and `secrets` work at any time, from
+`register`, a hook, a handler or a timer.
 
 ```ts
 export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
@@ -211,6 +214,60 @@ export default defineDesktopMain(({ signIn, secrets }) => {
   /* call connect() from a tray item or a handler */
 })
 ```
+
+### Alert windows
+
+`alerts` is the plugin's own alert window, for something the user must not miss, such as a
+meeting about to start. The host owns the window: frameless, above every other window (the
+`screen-saver` level, so full-screen apps included), visible on every workspace or Space, placed
+in the middle of the display under the cursor and shown without taking keyboard focus. On macOS
+it is a non-activating panel. Each plugin has at most one: `alerts.open` on an open alert sends it
+the new data, and loads the new route if it changed, instead of opening another window.
+
+The alert loads a page of the app on the app's own origin, so it is an ordinary page: the
+trusted-sender check, the CSP and the channel allowlist apply as in the main window, and it
+follows the user's appearance settings. Add the page with `extendPages` and `meta: { shell: false }`
+so it renders without the app's sidebar:
+
+```ts
+extendPages((pages) => {
+  pages.push({
+    path: '/my-plugin/alert',
+    file: ctx.resolve('./runtime/pages/alert.vue'),
+    meta: { shell: false }
+  })
+})
+```
+
+`data` must survive structured cloning (plain objects, arrays, strings, numbers). A newly opened
+or reloaded page has missed the data `open` sent, so it reads the current data through one of the
+plugin's own channels; later `open` and `update` calls reach it through `window.desktop.onAlertData`.
+`useAlertData(channel)` from the core layer does both, and keeps pushed data over an older read:
+
+```ts
+// main.ts
+export default defineDesktopMain(({ handle, onStart, alerts, openExternal }) => {
+  let data = { meetings: [] as Meeting[] }
+  handle('plugin:my-plugin:alert', () => data)
+  handle('plugin:my-plugin:join', (_event, id) => openExternal(linkOf(id)))
+  onStart(() => {
+    data = { meetings: dueMeetings() }
+    alerts.open('/my-plugin/alert', data)
+  })
+})
+```
+
+```vue
+<!-- runtime/pages/alert.vue -->
+<script setup lang="ts">
+const { data, error } = useAlertData<{ meetings: Meeting[] }>('plugin:my-plugin:alert')
+</script>
+```
+
+Keep what the page must not choose, such as the URL a button opens, in the main process, and
+let the page send an id: `openExternal` already refuses anything but `http(s)`, but only the main
+module knows which links are legitimate. [`plugins/google-calendar`](../plugins/google-calendar)
+is a complete example.
 
 ### What the build generates
 

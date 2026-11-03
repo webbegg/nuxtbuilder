@@ -24,6 +24,7 @@ packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
 packages/electron/ main process, preload, electron-vite factory
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
+plugins/google-calendar/  meeting alerts for Indaface: an alert window and its page
 docs/              guides
 ```
 
@@ -62,6 +63,9 @@ Runtime, inside Electron:
   one-shot `127.0.0.1` redirect; the token exchange runs in main) and an encrypted secret store
   per plugin backed by the OS keychain (see
   [packages/electron](packages/electron/README.md#sign-in-and-secrets-for-plugins)).
+- Plugins can open one alert window each: frameless, above full-screen apps, on every workspace,
+  shown without taking focus. It loads a page of the app, so the same guards apply (see
+  [packages/electron](packages/electron/README.md#alert-windows)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 
@@ -87,6 +91,7 @@ repository root:
 - [packages/kit](packages/kit/README.md): authoring API
 - [packages/electron](packages/electron/README.md): main process, preload, config factory, releases
 - [plugins/hello](plugins/hello/README.md): the example plugin
+- [plugins/google-calendar](plugins/google-calendar/README.md): meeting alerts (Indaface)
 
 ## Continuous integration
 

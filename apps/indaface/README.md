@@ -19,13 +19,15 @@ window. electron-builder ships the tray icon through `files`.
 
 Features belong in plugins, not in `app/`: a plugin carries its pages, components, API routes and
 Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `modules` entry; see
-[Writing a plugin](../../docs/writing-a-plugin.md).
+[Writing a plugin](../../docs/writing-a-plugin.md). Indaface adds
+[`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts.
 
 ## Development
 
 ```bash
 pnpm install                  # from the workspace root
 pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
+GOOGLE_CALENDAR_DEV_SEED=1 pnpm --filter indaface dev   # also seeds two due meetings: an alert opens
 ```
 
 An agent can run and drive it with the shared run skill driver; see

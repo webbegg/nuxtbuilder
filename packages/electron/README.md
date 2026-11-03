@@ -198,6 +198,32 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
 Both are tested with fakes: a fake browser that follows the redirect against the real loopback
 listener and a fake token endpoint, and a fake `safeStorage` over an in-memory file system.
 
+### Alert windows
+
+`createAlertWindows` (`src/main/alert-window.ts`) owns the plugins' alert windows, one per plugin
+id; `registerPluginContributions` hands each plugin `alerts` bound to its id, and `openExternal`
+(`shell.openExternal`, `http:` and `https:` only).
+
+- **Options** (`buildAlertWindowOptions`): 420 × 360, centered on the work area of the display
+  under the cursor (`screen.getDisplayNearestPoint(screen.getCursorScreenPoint())`), frameless,
+  not resizable, minimizable or full-screenable, skipped in the taskbar, created hidden with the
+  appearance's background color and the same sandboxed preload as the main window. On macOS it is
+  a `panel` (non-activating, so it can float over full-screen apps).
+- After creation: `setAlwaysOnTop(true, 'screen-saver')` and `setVisibleOnAllWorkspaces(true,
+  { visibleOnFullScreen: true, skipTransformProcessType: true })` (the last keeps a background
+  app's Dock icon hidden), then `showInactive()` on `ready-to-show`, so it never takes focus.
+- `open(route, data)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
+  refused), creates the window or reuses the open one (loading the route again only if it
+  changed), and sends `data` on `desktop:alert-data`; the preload exposes it as
+  `window.desktop.onAlertData`, receive-only. `update` sends to the open alert only; `close` closes
+  it, and the next `open` creates a new window.
+- The window gets the same guards as the main window (`attachWindowGuards`). It is left out of the
+  windows whose title bar overlay follows the appearance, and out of the count `activate` checks,
+  so clicking the Dock icon still opens the main window while only an alert is open.
+
+Tested with a fake window factory (`alert-window.test.ts`); the context binding is tested in
+`plugin-contributions.test.ts`.
+
 ### Shutdown
 
 The main process keeps the server handle. On `before-quit` it defers the quit, runs the plugins'
