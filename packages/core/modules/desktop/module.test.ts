@@ -179,6 +179,24 @@ describe('desktop collector module', () => {
     ).rejects.toThrow(/Plugin "calendar": option "clientId" cannot be serialized to JSON \(a function\)/)
   }, 60_000)
 
+  it('also writes the files the Electron build reads to <root>/.nuxt/desktop when Nuxt builds elsewhere', async () => {
+    // `nuxt build` moves the build directory to node_modules/.cache/nuxt/.nuxt once `.nuxt` exists,
+    // while the Electron build always reads `<root>/.nuxt/desktop`.
+    const buildDir = join(rootDir, 'node_modules', '.cache', 'nuxt', '.nuxt')
+    await generateWith(
+      { buildDir, calendar: { clientId: 'from-this-build' }, desktop: { backgroundMode: true } },
+      optionsPlugin(join(rootDir, 'main-notes.mjs'))
+    )
+    const electronDir = join(rootDir, '.nuxt', 'desktop')
+
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toBe(
+      await readFile(join(buildDir, 'desktop', 'main-contributions.mjs'), 'utf8')
+    )
+    expect(await readFile(join(electronDir, 'main-contributions.mjs'), 'utf8')).toContain('from-this-build')
+    expect(await readFile(join(electronDir, 'channels.mjs'), 'utf8')).toContain('plugin:calendar:sync')
+    expect(await readFile(join(electronDir, 'app-config.mjs'), 'utf8')).toContain('"backgroundMode":true')
+  }, 60_000)
+
   it('keeps the plugin options out of the renderer bundle', async () => {
     await mkdir(join(rootDir, 'app'), { recursive: true })
     await writeFile(join(rootDir, 'app', 'app.vue'), '<template><p>RENDERER_PAGE_MARKER</p></template>\n')
