@@ -37,6 +37,42 @@ export interface DesktopTray {
   clear(): void
 }
 
+/** The plugin's one tray group split into parts, from `createTrayParts`. */
+export interface DesktopTrayParts {
+  /** Adds a part after the ones created before; its `set` and `clear` change only its own items. */
+  part(): DesktopTray
+}
+
+/**
+ * Splits the plugin's one tray group into parts that each set or clear their own items,
+ * such as a sign-in item and a status line kept by different parts of the plugin. The
+ * group shows every part's items in the order the parts were created, and is cleared
+ * when no part has items.
+ */
+export function createTrayParts(tray: DesktopTray): DesktopTrayParts {
+  const parts: DesktopTrayItem[][] = []
+  const show = (): void => {
+    const items = parts.flat()
+    if (items.length === 0) tray.clear()
+    else tray.set(items)
+  }
+  return {
+    part() {
+      const index = parts.push([]) - 1
+      return {
+        set(items) {
+          parts[index] = [...items]
+          show()
+        },
+        clear() {
+          parts[index] = []
+          show()
+        }
+      }
+    }
+  }
+}
+
 /**
  * The plugin's own alert window: frameless, above every window (full-screen apps
  * included), on every workspace, on the display under the cursor, shown without taking
