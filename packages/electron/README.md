@@ -72,7 +72,7 @@ Environment:
   `NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 dr up`, and pass the same
   `NUXT_DEV_URL` and `CDP_PORT` to every later command.
 - `SCREENSHOT_DIR` (default `$TMPDIR/<app>-shots/`) and `NUXTBUILDER_RUN_DIR` (logs and pid
-  state; default `$TMPDIR/<app>-run/`, the older name `QUICKSTART_RUN_DIR` still works).
+  state; default `$TMPDIR/<app>-run/`).
   `<app>` is the app directory's name. Every command prints absolute paths.
 
 An app with `desktop.backgroundMode` starts with no window. `up` then waits for the host's

@@ -34,7 +34,7 @@ const later: Meeting = {
 }
 
 /**
- * A fake main-module context; the alerts and the browser are mocks, and `storage` (spied on)
+ * A fake main context; the alerts and the browser are mocks, and `storage` (spied on)
  * is backed by `storedValues`, so a second plugin instance can share it.
  */
 function fakeContext(storedValues = new Map<string, unknown>(), clock?: FakeClock) {
@@ -413,6 +413,20 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     const second = await started([standup], { storedValues, clock: fakeClock(NOW + MINUTE) })
     expect(second.ctx.alerts.open).not.toHaveBeenCalled()
     expect(await second.call(CHANNELS.alert)).toEqual({ meetings: [] })
+  })
+
+  it('keeps meetings handled that an earlier version stored', async () => {
+    // The layout the plugin has written since handled meetings were first persisted: the
+    // storage key `handled`, holding `{ [meeting id]: { end } }`. Users' records are stored so.
+    const storedValues = new Map<string, unknown>([
+      ['handled', { standup: { end: NOW + 15 * MINUTE } }]
+    ])
+
+    const { ctx, call } = await started([standup, review], { storedValues })
+
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review))
+    expect(await call(CHANNELS.alert)).toEqual(listed(review))
+    expect(storedValues.get('handled')).toEqual({ standup: { end: NOW + 15 * MINUTE } })
   })
 
   it('still alerts the meetings that were not handled after a restart', async () => {

@@ -136,12 +136,17 @@ export type ScriptSpawn = (
   }
 ) => ScriptChild
 
+/** Where text output goes, such as `process.stdout`. */
+export interface TextOutput {
+  write(text: string): unknown
+}
+
 export interface RunScriptOptions {
   spawn?: ScriptSpawn
   platform?: NodeJS.Platform
   env?: NodeJS.ProcessEnv
   /** Where the help and the prefixed output of `dev` go. */
-  out?: { write(text: string): unknown }
+  out?: TextOutput
   log?: { error(message: string): void }
   /** Emits `SIGINT` and `SIGTERM`, which are passed on to the running tools (default: process). */
   signals?: NodeJS.EventEmitter
@@ -198,17 +203,23 @@ export async function runScript(
   signals.on('SIGINT', onSignal)
   signals.on('SIGTERM', onSignal)
   const start = (step: Step, prefix?: string): Running => {
-    const step$ = startStep(step, { spawn, platform, env, log, prefix, out })
-    running.add(step$)
-    void step$.exited.then(() => running.delete(step$))
-    return step$
+    const tool = startStep(step, { spawn, platform, env, log, prefix, out })
+    running.add(tool)
+    void tool.exited.then(() => running.delete(tool))
+    return tool
   }
-  try {
-    for (const step of script.before ?? []) {
+  /** Runs `steps` one after another: the first failing step's code, 1 once stopped, else 0. */
+  const runInOrder = async (steps: readonly Step[]): Promise<number> => {
+    for (const step of steps) {
       const code = await start(step).exited
       if (code !== 0) return code
       if (stopped) return 1
     }
+    return 0
+  }
+  try {
+    const before = await runInOrder(script.before ?? [])
+    if (before !== 0) return before
     if (script.parallel) {
       return await runParallel(
         script.steps.map((step) => withArgs(step, extra)),
@@ -217,12 +228,9 @@ export async function runScript(
       )
     }
     const last = script.steps.length - 1
-    for (const [index, step] of script.steps.entries()) {
-      const code = await start(index === last ? withArgs(step, extra) : step).exited
-      if (code !== 0) return code
-      if (stopped) return 1
-    }
-    return 0
+    return await runInOrder(
+      script.steps.map((step, index) => (index === last ? withArgs(step, extra) : step))
+    )
   } finally {
     signals.off('SIGINT', onSignal)
     signals.off('SIGTERM', onSignal)
@@ -250,7 +258,7 @@ function startStep(
     out
   }: Required<Omit<RunScriptOptions, 'out' | 'signals'>> & {
     prefix?: string
-    out: { write(text: string): unknown }
+    out: TextOutput
   }
 ): Running {
   const line = [step.command, ...step.args].join(' ')
@@ -293,7 +301,7 @@ function startStep(
 function prefixLines(
   stream: NodeJS.ReadableStream,
   prefix: string,
-  out: { write(text: string): unknown }
+  out: TextOutput
 ): void {
   let pending = ''
   stream.setEncoding('utf8')

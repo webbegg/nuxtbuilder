@@ -17,15 +17,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const UNIT_DIR = path.resolve(process.env.APP_DIR ?? process.cwd())
-const APP_NAME = path.basename(UNIT_DIR)
+const APP_DIR = path.resolve(process.env.APP_DIR ?? process.cwd())
+const APP_NAME = path.basename(APP_DIR)
 const NUXT_URL = process.env.NUXT_DEV_URL ?? 'http://localhost:3000'
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9333)
-// QUICKSTART_RUN_DIR is the name this setting had while the driver lived in the quickstart.
-const RUN_DIR =
-  process.env.NUXTBUILDER_RUN_DIR ??
-  process.env.QUICKSTART_RUN_DIR ??
-  path.join(os.tmpdir(), `${APP_NAME}-run`)
+const RUN_DIR = process.env.NUXTBUILDER_RUN_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-run`)
 const SHOT_DIR = process.env.SCREENSHOT_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-shots`)
 // Renderer commands drive the first window whose path starts with PAGE (e.g. an alert window).
 const PAGE = process.env.PAGE
@@ -74,7 +70,7 @@ function isAlive(pid) {
 function startDetached(name, args) {
   const log = path.join(RUN_DIR, `${name}.log`)
   const fd = fs.openSync(log, 'w')
-  const child = spawn('pnpm', args, { cwd: UNIT_DIR, detached: true, stdio: ['ignore', fd, fd] })
+  const child = spawn('pnpm', args, { cwd: APP_DIR, detached: true, stdio: ['ignore', fd, fd] })
   child.unref()
   fs.closeSync(fd)
   console.log(`${name}: pid ${child.pid}, log ${log}`)
@@ -93,7 +89,7 @@ function tail(file, lines = 15) {
 // (no path.txt): electron-vite then fails with "Error: Electron uninstall".
 // Re-run the installer; if it still writes nothing, unpack the cached zip ourselves.
 function ensureElectron() {
-  const require = createRequire(path.join(UNIT_DIR, 'package.json'))
+  const require = createRequire(path.join(APP_DIR, 'package.json'))
   const dir = path.dirname(require.resolve('electron/package.json'))
   const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
   const binaryPath = () => {
@@ -219,7 +215,7 @@ async function openWindow() {
   const state = readState()
   if (!groupAlive(state.electronPid)) throw new Error('not running (run `up` first)')
   const res = spawnSync('pnpm', ['exec', 'electron', '.'], {
-    cwd: UNIT_DIR,
+    cwd: APP_DIR,
     encoding: 'utf8',
     timeout: 30_000
   })

@@ -62,7 +62,7 @@ const refreshed: Respond = () => ({
   body: { access_token: 'access-2', expires_in: 3600 }
 })
 
-/** A fake main-module context; `secrets` (spied on) is backed by `stored`. */
+/** A fake main context; `secrets` (spied on) is backed by `stored`. */
 function fakeContext(stored: Map<string, string>) {
   return fakeDesktopMainContext(
     {

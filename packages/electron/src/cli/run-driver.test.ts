@@ -34,7 +34,6 @@ function run(
     'APP_DIR',
     'PAGE',
     'NUXTBUILDER_RUN_DIR',
-    'QUICKSTART_RUN_DIR',
     'SCREENSHOT_DIR'
   ]) {
     delete base[name]
@@ -101,13 +100,10 @@ describe('nuxtbuilder-run', { timeout: 30_000 }, () => {
     expect(stdout).toContain('from APP_DIR')
   })
 
-  it('keeps run state where NUXTBUILDER_RUN_DIR or the older QUICKSTART_RUN_DIR says', () => {
+  it('keeps run state where NUXTBUILDER_RUN_DIR says', () => {
     const custom = path.join(scratch, 'custom-run')
     writeLog(custom, 'custom run dir\n')
     expect(run(['logs'], { env: { NUXTBUILDER_RUN_DIR: custom } }).stdout).toContain(
-      'custom run dir'
-    )
-    expect(run(['logs'], { env: { QUICKSTART_RUN_DIR: custom } }).stdout).toContain(
       'custom run dir'
     )
   })

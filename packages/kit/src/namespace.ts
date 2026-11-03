@@ -1,6 +1,8 @@
 // Pure naming rules for plugin namespaces. No Nuxt imports: everything here is
 // derived from the plugin id and is unit tested directly.
 
+import { pluginPagePrefix } from './shared'
+
 const PLUGIN_ID_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const CHANNEL_NAME_PATTERN = /^[a-z][a-zA-Z0-9-]*$/
 
@@ -57,7 +59,7 @@ export function createNamespace(id: string): PluginNamespace {
   return {
     id,
     apiPrefix: `/api/_${id}/`,
-    pagePrefix: `/${id}/`,
+    pagePrefix: pluginPagePrefix(id),
     componentPrefix: toPascalCase(id),
     configKey: toCamelCase(id),
     channel(name) {

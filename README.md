@@ -22,7 +22,8 @@ is published yet.
 apps/quickstart/   reference app: extends core, uses the hello plugin, owns the Electron config
 packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
-packages/electron/ main process, preload, electron-vite factory
+packages/electron/ main process, preload, electron-vite factory and the shared packaging base
+                   (src/builder/base-config.ts) each app's electron-builder.yml extends
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
 plugins/google-calendar/  meeting alerts for Indaface: Google sign-in, Calendar sync, an alert window and its page
 docs/              guides
@@ -33,14 +34,17 @@ docs/              guides
 Build time:
 
 1. A plugin module (built with `defineDesktopPlugin`) registers its pages, components and server
-   routes with Nuxt and, if it has a main-process half, pushes `{ id, entry, channels }` through the
-   `desktop:main-contributions` hook.
+   routes with Nuxt and, if it has a main-process half, pushes `{ id, entry, channels, options }`
+   through the `desktop:main-contributions` hook (`options` are the plugin's resolved options, which
+   reach its main module as `ctx.options`).
 2. The `@nuxtbuilder/core` module collects and validates the contributions (unique ids and channels)
    and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
    It also writes `app-config.mjs`: the app's own `desktop` section of `nuxt.config` (background
    mode, tray icon and tooltip, open at login), which the host reads at startup.
    Settings → General sections that plugins add (`ctx.addGeneralSettingsSection`) go to
-   `.nuxt/desktop/general-settings-sections.mjs`.
+   `.nuxt/desktop/general-settings-sections.mjs`. `packaged-files.json` lists the files the host
+   loads from the app's own folder at runtime (the tray icon and its `@Nx` variants), which the
+   shared packaging base adds to the app's electron-builder `files`.
 3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
    main process and the preload.
 

@@ -2,29 +2,24 @@
 // Registered with `ctx.addGeneralSettingsSection` in module.ts: the signed-in Google account
 // with Sign out, or a Sign in button. It talks only to the plugin's account channels; the main
 // module owns the session (src/session.ts).
-import { ACCOUNT_CHANNELS, type GoogleAccount } from '../../account'
+import { ACCOUNT_CHANNELS, requestAccount, type GoogleAccount } from '../../account'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const account = ref<GoogleAccount>()
 /**
- * `busy` is a sign-out under way. A sign-in under way shows as the account's `signing-in`
- * status instead: it does not go through `run`, which would ignore a second press.
+ * `busy` is a sign-out under way, and `error` why the last sign-in or sign-out failed. A sign-in
+ * under way shows as the account's `signing-in` status instead: it does not go through `run`,
+ * which would ignore a second press.
  */
 const { run, busy, error } = useAsyncAction()
 
 const invoke = async (channel: string) =>
   (await useDesktop()?.invoke(channel)) as GoogleAccount | undefined
 
-async function request(channel: string): Promise<void> {
-  try {
-    const next = await invoke(channel)
-    if (next) account.value = next
-  } catch (cause) {
-    error.value = errorMessage(cause)
-    // A failed sign-in or sign-out may still have changed the session (for example, cleared).
-    await load()
-  }
-}
+const request = (channel: string): Promise<void> =>
+  requestAccount(invoke, channel, (next) => {
+    account.value = next
+  })
 
 async function load(): Promise<void> {
   try {
@@ -40,10 +35,14 @@ const accountError = computed(() =>
 )
 
 // Pressed again while signing in, it cancels that sign-in and opens a fresh one.
-const signIn = () => {
+const signIn = async () => {
   account.value = { status: 'signing-in' }
   error.value = undefined
-  return request(ACCOUNT_CHANNELS.signIn)
+  try {
+    await request(ACCOUNT_CHANNELS.signIn)
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  }
 }
 const signOut = () => run(() => request(ACCOUNT_CHANNELS.signOut))
 

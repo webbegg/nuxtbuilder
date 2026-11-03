@@ -6,6 +6,13 @@
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
+/** The prefix every page of plugin `id` lives under: `/<id>/`. */
+export const pluginPagePrefix = (id: string): string => `/${id}/`
+
+/** Whether `path` is a page path of plugin `id`: `/<id>` itself or below `pluginPagePrefix(id)`. */
+export const isPluginPagePath = (id: string, path: string): boolean =>
+  path === `/${id}` || path.startsWith(pluginPagePrefix(id))
+
 /**
  * The account of an OAuth session (`createOAuthSession` in `@nuxtbuilder/kit/main`), as a
  * Settings section shows it. `Identity` is the provider's account identity, such as
