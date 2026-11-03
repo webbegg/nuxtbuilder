@@ -50,6 +50,10 @@ Screenshots go to `$TMPDIR/quickstart-shots/` (override: `SCREENSHOT_DIR`). Logs
 state go to `$TMPDIR/quickstart-run/` (`nuxt.log`, `electron.log`). Every command prints
 absolute paths.
 
+Renderer commands drive the first window on the Nuxt origin. With several windows open (such
+as a plugin's alert window next to the main window), pick one by path: `PAGE=/google-calendar/alert`
+drives the first window whose path starts with that value.
+
 | command | what it does |
 |---|---|
 | `up` | repair the Electron binary if missing, start `nuxt dev`, wait for HTTP 200, start `electron-vite dev --remoteDebuggingPort 9333`, wait until `#__nuxt` is mounted (or, for a background app, until the host logs `[tray] registered`) |

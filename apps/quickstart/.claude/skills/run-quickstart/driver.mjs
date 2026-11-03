@@ -23,6 +23,8 @@ const NUXT_URL = process.env.NUXT_DEV_URL ?? 'http://localhost:3000'
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9333)
 const RUN_DIR = process.env.QUICKSTART_RUN_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-run`)
 const SHOT_DIR = process.env.SCREENSHOT_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-shots`)
+// Renderer commands drive the first window whose path starts with PAGE (e.g. an alert window).
+const PAGE = process.env.PAGE
 // Logged by the host once it registered the tray (background mode).
 const TRAY_READY = '[tray] registered'
 const STATE_FILE = path.join(RUN_DIR, 'state.json')
@@ -247,8 +249,9 @@ async function listPages() {
 }
 
 async function findPage() {
-  const [page] = await listPages()
-  if (!page) throw new Error(`no renderer page on ${NUXT_URL} (is the app up?)`)
+  const pages = await listPages()
+  const page = PAGE ? pages.find(p => new URL(p.url).pathname.startsWith(PAGE)) : pages[0]
+  if (!page) throw new Error(`no renderer page on ${NUXT_URL}${PAGE ?? ''} (is the app up?)`)
   return page
 }
 
