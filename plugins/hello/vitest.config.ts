@@ -1,3 +1,3 @@
-import plugin from '@nuxtbuilder/kit/vitest'
+import pluginTestConfig from '@nuxtbuilder/kit/vitest'
 
-export default plugin
+export default pluginTestConfig

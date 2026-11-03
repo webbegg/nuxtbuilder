@@ -1,4 +1,4 @@
 // @ts-check
-import plugin from '@nuxtbuilder/kit/eslint'
+import pluginLintConfig from '@nuxtbuilder/kit/eslint'
 
-export default plugin
+export default pluginLintConfig

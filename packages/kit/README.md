@@ -281,16 +281,16 @@ instead of copying them. Add `eslint`, `@eslint/js`, `typescript-eslint`, `types
 
 ```js
 // eslint.config.mjs: ESLint's and typescript-eslint's recommended rules
-import plugin from '@nuxtbuilder/kit/eslint'
+import pluginLintConfig from '@nuxtbuilder/kit/eslint'
 
-export default plugin
+export default pluginLintConfig
 ```
 
 ```ts
 // vitest.config.ts: node tests in `src/**/*.test.ts`
-import plugin from '@nuxtbuilder/kit/vitest'
+import pluginTestConfig from '@nuxtbuilder/kit/vitest'
 
-export default plugin
+export default pluginTestConfig
 ```
 
 ```jsonc
