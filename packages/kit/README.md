@@ -76,3 +76,19 @@ dependency. It works in memory and records the registered `handlers` and `hooks`
 `trayItems`, the open `alert`, `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
 unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
+
+`fakeDesktopMainContext(overrides, options)` also takes `FakeDesktopMainContextOptions`:
+
+| Option | What it does |
+| --- | --- |
+| `secretValues` | The `Map<string, string>` that `secrets` reads and writes (and `ctx.secretValues` is). Give two contexts the same map to share the data, as two instances of a plugin would across a restart |
+| `storedValues` | The same for `storage`, a `Map<string, unknown>`. `storage` still stores and returns JSON copies |
+| `spy` | A `FakeSpy`, such as `vi.fn` or `jest.fn`, that wraps each `secrets` and `storage` method. The methods keep working on the maps, and a test can count, inspect and replace their calls through the spy. The kit imports no test runner: the test passes its own |
+
+```ts
+const storedValues = new Map<string, unknown>([['handled', ['standup']]])
+const ctx = fakeDesktopMainContext({}, { storedValues, spy: vi.fn })
+vi.mocked(ctx.storage.set).mockRejectedValueOnce(new Error('read-only disk'))
+await register(ctx)
+expect(ctx.storage.set).toHaveBeenCalledOnce()
+```

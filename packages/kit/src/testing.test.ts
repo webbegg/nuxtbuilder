@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineDesktopMain, type DesktopMainContext } from './main'
 import { fakeDesktopMainContext } from './testing'
 
@@ -56,6 +56,58 @@ describe('fakeDesktopMainContext', () => {
     await ctx.secrets.delete('token')
     expect(ctx.secretValues.has('token')).toBe(false)
     expect(ctx.storedValues.get('handled')).toEqual({ ids: ['a'] })
+  })
+
+  it('shares the backing maps it is given, so a second context sees what the first stored', async () => {
+    const secretValues = new Map([['token', 'old']])
+    const storedValues = new Map<string, unknown>()
+    const first = fakeDesktopMainContext({}, { secretValues, storedValues })
+    await first.secrets.set('token', 'new')
+    await first.storage.set('handled', { ids: ['a'] })
+
+    const second = fakeDesktopMainContext({}, { secretValues, storedValues })
+    await expect(second.secrets.get('token')).resolves.toBe('new')
+    const read = await second.storage.get('handled')
+    expect(read).toEqual({ ids: ['a'] })
+    expect(read).not.toBe(storedValues.get('handled'))
+    expect(second.secretValues).toBe(secretValues)
+    expect(second.storedValues).toBe(storedValues)
+  })
+
+  it("wraps the storage and secrets calls in the given spy, so a test can count, inspect and replace them", async () => {
+    const ctx = fakeDesktopMainContext({}, { spy: vi.fn })
+    await ctx.storage.set('handled', ['a'])
+    await ctx.secrets.set('token', 'secret')
+
+    expect(ctx.storage.set).toHaveBeenCalledExactlyOnceWith('handled', ['a'])
+    expect(ctx.secrets.set).toHaveBeenCalledExactlyOnceWith('token', 'secret')
+    expect(ctx.storage.get).not.toHaveBeenCalled()
+    await expect(ctx.storage.get('handled')).resolves.toEqual(['a'])
+
+    vi.mocked(ctx.secrets.get).mockRejectedValueOnce(new Error('locked'))
+    await expect(ctx.secrets.get('token')).rejects.toThrow('locked')
+    await expect(ctx.secrets.get('token')).resolves.toBe('secret')
+
+    const write = vi.mocked(ctx.storage.set).getMockImplementation()!
+    vi.mocked(ctx.storage.set).mockImplementation(async (key, value) =>
+      key === 'broken' ? Promise.reject(new Error('read-only disk')) : write(key, value)
+    )
+    await expect(ctx.storage.set('broken', 1)).rejects.toThrow('read-only disk')
+    await ctx.storage.set('kept', 2)
+    expect(ctx.storedValues).toEqual(new Map<string, unknown>([['handled', ['a']], ['kept', 2]]))
+    expect(ctx.storage.delete).not.toHaveBeenCalled()
+    expect(ctx.secrets.delete).not.toHaveBeenCalled()
+  })
+
+  it('accepts any spy that returns a function to call instead, with no test runner', async () => {
+    const calls: unknown[][] = []
+    const spy = <F extends (...args: never[]) => unknown>(implementation: F) =>
+      ((...args: never[]) => (calls.push(args), implementation(...args))) as F
+    const ctx = fakeDesktopMainContext({}, { spy })
+    await ctx.secrets.set('token', 'secret')
+    await ctx.storage.delete('handled')
+
+    expect(calls).toEqual([['token', 'secret'], ['handled']])
   })
 
   it('rejects signIn unless the test provides one', async () => {
