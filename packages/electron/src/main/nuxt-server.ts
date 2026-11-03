@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { errorMessage } from './error-message'
+import { TimeoutError, withTimeout } from './timeout'
 
 /** Nitro must only ever be reachable from this machine. */
 export const NUXT_HOST = '127.0.0.1'
@@ -45,19 +47,6 @@ export interface StartOptions {
   timeoutMs?: number
 }
 
-/** Raised only by `withTimeout`, so callers can tell a timeout from any other failure. */
-class TimeoutError extends Error {
-  override name = 'TimeoutError'
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeoutError(message)), ms)
-  })
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
-}
-
 /**
  * Starts the Nitro server in-process through the `start()` exported by the
  * `electron` preset entry (packages/core/presets/electron). Port 0 lets the OS pick
@@ -80,7 +69,7 @@ export async function startNuxtServer({
     return await withTimeout(
       starting,
       timeoutMs,
-      `Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`
+      () => new TimeoutError(`Timed out after ${timeoutMs}ms waiting for the Nuxt server to listen`)
     )
   } catch (error) {
     // If start() still succeeds after we gave up, nobody owns that server: close it.
@@ -183,18 +172,17 @@ export async function closeWithTimeout(
       }
     })
   )
-  let timer: NodeJS.Timeout | undefined
-  const timedOut = new Promise<'timeout'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), ms)
-  })
-  const outcome = await Promise.race([all.then(() => 'done' as const), timedOut])
-  clearTimeout(timer)
-  if (outcome === 'timeout') {
-    const names = [...closing].join(' and ')
-    log.error(
-      '[shutdown] did not close cleanly',
-      new TimeoutError(`Timed out after ${ms}ms waiting for ${names} to close`)
+  try {
+    await withTimeout(
+      all,
+      ms,
+      () =>
+        new TimeoutError(
+          `Timed out after ${ms}ms waiting for ${[...closing].join(' and ')} to close`
+        )
     )
+  } catch (error) {
+    log.error('[shutdown] did not close cleanly', error)
     return 'timeout'
   }
   return failed ? 'error' : 'closed'
@@ -239,7 +227,7 @@ export interface StartupErrorMessage {
 
 /** Builds the text shown in the error dialog when the Nuxt server cannot start. */
 export function describeStartupError(error: unknown): StartupErrorMessage {
-  const detail = error instanceof Error ? error.message : String(error)
+  const detail = errorMessage(error)
   return {
     title: 'Unable to start the application',
     content: `The Nuxt server failed to start.\n\n${detail}`

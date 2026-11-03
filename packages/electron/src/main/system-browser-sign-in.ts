@@ -7,6 +7,7 @@ import type {
   DesktopSignInProvider,
   DesktopSignInTokens
 } from '@nuxtbuilder/kit/main'
+import { errorMessage } from './error-message'
 
 /** How long the user has to finish signing in before the flow gives up and frees its port. */
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000
@@ -179,7 +180,7 @@ export function createSystemBrowserSignIn({
             signal: exchangeAbort.signal
           })
         } catch (error) {
-          throw exchangeError(messageOf(error), error)
+          throw exchangeError(errorMessage(error), error)
         }
         const raw = await readJson(response)
         if (!response.ok) {
@@ -216,9 +217,13 @@ export function createSystemBrowserSignIn({
           .then(() => openBrowser(auth.toString()))
           .catch((error: unknown) =>
             fail(
-              new SignInError('browser', `The browser could not be opened: ${messageOf(error)}.`, {
-                cause: error
-              })
+              new SignInError(
+                'browser',
+                `The browser could not be opened: ${errorMessage(error)}.`,
+                {
+                  cause: error
+                }
+              )
             )
           )
       })
@@ -236,9 +241,6 @@ export function createSystemBrowserSignIn({
       )
     })
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 const exchangeError = (reason: string, cause?: unknown): SignInError =>
   new SignInError('token-exchange', `The token exchange failed: ${reason}.`, { cause })

@@ -1,5 +1,6 @@
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import type { Appearance, AppearanceStore } from './appearance-store'
+import { errorMessage } from './error-message'
 import type { LoginItem, LoginItemDefaultMarker } from './login-item'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
 import {
@@ -99,7 +100,7 @@ async function applyOpenAtLoginDefault(deps: StartupDeps): Promise<void> {
 
 /** Builds the text shown in the error dialog when a main-process handler cannot register. */
 export function describeIpcRegistrationError(error: unknown): { title: string; content: string } {
-  const detail = error instanceof Error ? error.message : String(error)
+  const detail = errorMessage(error)
   return {
     title: 'Unable to start the application',
     content: `The main-process handlers failed to register.\n\n${detail}`
@@ -108,7 +109,7 @@ export function describeIpcRegistrationError(error: unknown): { title: string; c
 
 /** Builds the text shown in the error dialog when a plugin's start hook fails. */
 export function describePluginStartError(error: unknown): { title: string; content: string } {
-  const detail = error instanceof Error ? error.message : String(error)
+  const detail = errorMessage(error)
   return {
     title: 'Unable to start the application',
     content: `A plugin failed to start.\n\n${detail}`
@@ -169,7 +170,12 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   // Electron owns the server and the plugins: shut them down before quitting.
   app.on(
     'before-quit',
-    createQuitHandler({ close: shutdown, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS, log })
+    createQuitHandler({
+      close: shutdown,
+      quit: () => app.quit(),
+      timeoutMs: SHUTDOWN_TIMEOUT_MS,
+      log
+    })
   )
 
   const origin = new URL(nuxtUrl).origin

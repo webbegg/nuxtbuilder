@@ -922,7 +922,9 @@ describe('startup: plugin stop hooks', () => {
     expect(ctx.nuxt.close).toHaveBeenCalledOnce()
     expect(ctx.deps.log.error).toHaveBeenCalledWith(
       '[shutdown] did not close cleanly',
-      expect.objectContaining({ message: 'Timed out after 5000ms waiting for the plugin stop hooks to close' })
+      expect.objectContaining({
+        message: 'Timed out after 5000ms waiting for the plugin stop hooks to close'
+      })
     )
   })
 
@@ -937,7 +939,9 @@ describe('startup: plugin stop hooks', () => {
     expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
     expect(ctx.deps.log.error).toHaveBeenCalledWith(
       '[shutdown] did not close cleanly',
-      expect.objectContaining({ message: 'Timed out after 5000ms waiting for the Nuxt server to close' })
+      expect.objectContaining({
+        message: 'Timed out after 5000ms waiting for the Nuxt server to close'
+      })
     )
   })
 })

@@ -851,7 +851,10 @@ describe('registerPluginContributions: sign-in and secrets', () => {
 
   /** Registers plugins `a` and `b`, keeping each one's context to use after registration. */
   async function registerTwo(options: {
-    signIn?: (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<{ accessToken: string }>
+    signIn?: (
+      provider: DesktopSignInProvider,
+      options?: DesktopSignInOptions
+    ) => Promise<{ accessToken: string }>
     secrets?: (pluginId: string) => DesktopSecrets
     storage?: (pluginId: string) => DesktopStorage
   }): Promise<Map<string, DesktopMainContext>> {

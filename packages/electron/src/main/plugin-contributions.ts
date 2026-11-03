@@ -9,6 +9,8 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
+import { errorMessage } from './error-message'
+import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
 
 /** One entry of the generated `main-contributions.mjs` manifest. */
@@ -87,18 +89,6 @@ interface PluginState {
 /** A plugin broke the registration contract; the message already names the plugin. */
 class PluginContributionError extends Error {
   override name = 'PluginContributionError'
-}
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
-
-/** Rejects when `run` does not settle within `ms`; the timer never outlives `run`. */
-function withTimeout<T>(message: string, ms: number, run: () => Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new PluginContributionError(message)), ms)
-  })
-  return Promise.race([run(), timeout]).finally(() => clearTimeout(timer))
 }
 
 /**
@@ -187,7 +177,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       tray: {
         set: (items) => {
           state.tray = items.map((item) =>
-            toTrayItem(item, (error) => log.error(`[plugins] "${id}" failed to handle a tray click`, error))
+            toTrayItem(item, (error) =>
+              log.error(`[plugins] "${id}" failed to handle a tray click`, error)
+            )
           )
           trayChanged()
         },
@@ -211,9 +203,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     }
     try {
       await withTimeout(
-        `Plugin "${id}" did not finish registering within ${timeoutMs}ms`,
-        timeoutMs,
-        async () => {
+        (async () => {
           const { default: register } = await load()
           if (typeof register !== 'function') {
             throw new PluginContributionError(
@@ -221,7 +211,12 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
             )
           }
           await register(ctx)
-        }
+        })(),
+        timeoutMs,
+        () =>
+          new PluginContributionError(
+            `Plugin "${id}" did not finish registering within ${timeoutMs}ms`
+          )
       )
       open = false
       plugins.push(state)
@@ -234,7 +229,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     } catch (error) {
       if (error instanceof PluginContributionError) throw error
       throw new PluginContributionError(
-        `Plugin "${id}" failed to register its main-process handlers: ${messageOf(error)}`,
+        `Plugin "${id}" failed to register its main-process handlers: ${errorMessage(error)}`,
         { cause: error }
       )
     } finally {
@@ -268,16 +263,19 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         started.push(plugin)
         try {
           await withTimeout(
-            `Plugin "${plugin.id}" did not finish starting within ${timeoutMs}ms`,
-            timeoutMs,
-            async () => {
+            (async () => {
               for (const fn of plugin.start) await fn()
-            }
+            })(),
+            timeoutMs,
+            () =>
+              new PluginContributionError(
+                `Plugin "${plugin.id}" did not finish starting within ${timeoutMs}ms`
+              )
           )
         } catch (error) {
           if (error instanceof PluginContributionError) throw error
           throw new PluginContributionError(
-            `Plugin "${plugin.id}" failed to start: ${messageOf(error)}`,
+            `Plugin "${plugin.id}" failed to start: ${errorMessage(error)}`,
             { cause: error }
           )
         }

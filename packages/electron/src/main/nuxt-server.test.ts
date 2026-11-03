@@ -8,7 +8,8 @@ import {
   resolveNuxtUrl,
   startNuxtServer,
   waitForDevServer,
-  type NuxtServer
+  type NuxtServer,
+  type ShutdownPart
 } from './nuxt-server'
 
 describe('resolveNuxtEntry', () => {
@@ -205,11 +206,13 @@ describe('closeWithTimeout', () => {
   const log = (): { error: Mock<(...args: unknown[]) => void> } => ({
     error: vi.fn<(...args: unknown[]) => void>()
   })
-  const part = (name: string, close: () => Promise<void>) => ({ name, close })
+  const part = (name: string, close: () => Promise<void>): ShutdownPart => ({ name, close })
   const hang = (): Promise<void> => new Promise(() => {})
 
   it('resolves "closed" when every part closes in time', async () => {
-    expect(await closeWithTimeout([part('the Nuxt server', async () => {})], 1000, log())).toBe('closed')
+    expect(await closeWithTimeout([part('the Nuxt server', async () => {})], 1000, log())).toBe(
+      'closed'
+    )
   })
 
   it('resolves "timeout" and logs, naming only the parts that did not close in time', async () => {
@@ -219,7 +222,9 @@ describe('closeWithTimeout', () => {
     expect(l.error).toHaveBeenCalledOnce()
     expect(l.error).toHaveBeenCalledWith(
       '[shutdown] did not close cleanly',
-      expect.objectContaining({ message: 'Timed out after 30ms waiting for the plugin stop hooks to close' })
+      expect.objectContaining({
+        message: 'Timed out after 30ms waiting for the plugin stop hooks to close'
+      })
     )
   })
 
@@ -235,7 +240,11 @@ describe('closeWithTimeout', () => {
   it('resolves "error" and logs, naming the part, when one rejects', async () => {
     const l = log()
     const failure = new Error('x')
-    const result = await closeWithTimeout([part('the Nuxt server', () => Promise.reject(failure))], 1000, l)
+    const result = await closeWithTimeout(
+      [part('the Nuxt server', () => Promise.reject(failure))],
+      1000,
+      l
+    )
     expect(result).toBe('error')
     expect(l.error).toHaveBeenCalledWith('[shutdown] the Nuxt server failed to close', failure)
   })
@@ -267,7 +276,12 @@ describe('createQuitHandler', () => {
     const order: string[] = []
     const close = vi.fn(async () => void order.push('close'))
     const quit = vi.fn(() => void order.push('quit'))
-    const handler = createQuitHandler({ close: [{ name: 'the app', close }], quit, timeoutMs: 1000, log: silent })
+    const handler = createQuitHandler({
+      close: [{ name: 'the app', close }],
+      quit,
+      timeoutMs: 1000,
+      log: silent
+    })
 
     const first = event()
     handler(first)
@@ -297,7 +311,12 @@ describe('createQuitHandler', () => {
     let release!: () => void
     const close = vi.fn(() => new Promise<void>((r) => (release = r)))
     const quit = vi.fn()
-    const handler = createQuitHandler({ close: [{ name: 'the app', close }], quit, timeoutMs: 1000, log: silent })
+    const handler = createQuitHandler({
+      close: [{ name: 'the app', close }],
+      quit,
+      timeoutMs: 1000,
+      log: silent
+    })
 
     handler(event())
     const second = event()
