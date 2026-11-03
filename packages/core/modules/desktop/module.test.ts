@@ -27,6 +27,12 @@ const sourcesPlugin = (...dirs: string[]) => (_options: unknown, hostNuxt: Nuxt)
   })
 }
 
+const sectionsPlugin = (id: string, ...components: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:general-settings-sections', (sections) => {
+    sections.push(...components.map(component => ({ id, component })))
+  })
+}
+
 async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
   return generateWith({}, ...plugins)
 }
@@ -66,6 +72,22 @@ describe('desktop collector module', () => {
     expect(await read('channels.mjs')).toContain('Object.freeze([])')
     expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
     expect(await read('sources.css')).not.toContain('@source')
+    expect(await read('general-settings-sections.mjs')).toContain('export default []')
+  }, 60_000)
+
+  it('lists the Settings → General sections plugins contribute, in plugin order', async () => {
+    const read = await generate(
+      sectionsPlugin('calendar', '/plugins/calendar/Account.vue'),
+      sectionsPlugin('notes', '/plugins/notes/Sync.vue')
+    )
+    const sections = await read('general-settings-sections.mjs')
+    expect(sections.indexOf('import("/plugins/calendar/Account.vue")')).toBeGreaterThan(0)
+    expect(sections.indexOf('import("/plugins/notes/Sync.vue")')).toBeGreaterThan(
+      sections.indexOf('import("/plugins/calendar/Account.vue")')
+    )
+    expect(await read('general-settings-sections.d.ts')).toContain(
+      'declare const sections: readonly GeneralSettingsSection[]'
+    )
   }, 60_000)
 
   it('writes one @source per plugin directory to sources.css, deduped and sorted', async () => {

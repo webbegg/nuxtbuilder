@@ -1,4 +1,4 @@
-import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -41,6 +41,43 @@ export function renderMainContributions(list: readonly DesktopMainContribution[]
  */
 export function renderAppConfig(config: DesktopAppConfig): string {
   return `${HEADER}\nexport default Object.freeze(${JSON.stringify(config)})\n`
+}
+
+/**
+ * `general-settings-sections.mjs`: the sections plugins add to Settings → General, in
+ * contribution order, each with a lazy `load()` of its component (rendered as an async
+ * component). `key` is unique: the plugin id plus the section's position within it.
+ */
+export function renderGeneralSettingsSections(list: readonly DesktopSettingsSection[]): string {
+  const seen = new Map<string, number>()
+  const items = list.map((section) => {
+    const index = seen.get(section.id) ?? 0
+    seen.set(section.id, index + 1)
+    const key = `${section.id}:${index}`
+    return `  { id: ${quote(section.id)}, key: ${quote(key)}, load: () => import(${quote(toSpecifier(section.component))}) }`
+  })
+  const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
+  return [HEADER, body, ''].join('\n')
+}
+
+/** `general-settings-sections.d.ts`: the typing of `general-settings-sections.mjs`. */
+export function renderGeneralSettingsSectionTypes(): string {
+  return [
+    HEADER,
+    'import type { Component } from \'vue\'',
+    '',
+    'export interface GeneralSettingsSection {',
+    '  /** Id of the contributing plugin. */',
+    '  id: string',
+    '  /** Unique across sections: the plugin id plus its position within the plugin. */',
+    '  key: string',
+    '  load: () => Promise<{ default: Component }>',
+    '}',
+    '',
+    'declare const sections: readonly GeneralSettingsSection[]',
+    'export default sections',
+    ''
+  ].join('\n')
 }
 
 const allChannels = (list: readonly DesktopMainContribution[]) => list.flatMap(item => item.channels)
