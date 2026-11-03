@@ -49,6 +49,16 @@ interface DesktopApi {
    * anything.
    */
   onAlertData(listener: (data: unknown) => void): () => void
+
+  /**
+   * Calls `listener` with each event a plugin's main module pushes on `channel`
+   * (`ctx.push`). Only channels declared by the plugin whose page is shown are accepted.
+   * Returns the unsubscribe function.
+   */
+  onPush(
+    channel: import('#build/desktop/channels').DesktopChannel,
+    listener: (data: unknown) => void,
+  ): () => void
 }
 
 interface Window {

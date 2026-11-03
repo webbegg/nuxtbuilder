@@ -245,6 +245,19 @@ export interface DesktopMainContext {
    * A failure is logged.
    */
   onClockChange(hook: DesktopLifecycleHook): void
+  /**
+   * Pushes `data` on `channel` to the plugin's pages: the host sends it to every window
+   * that shows one of the plugin's own pages (`/<id>` and below) on the app's origin, and
+   * the page receives it through `window.desktop.onPush`. Other windows, and pages of other
+   * plugins, never receive it. Use it to stream data to a page without polling.
+   *
+   * `channel` must be one the plugin declared in `main.channels`; any other channel
+   * throws. `data` must survive structured cloning (plain objects, arrays, strings,
+   * numbers...). A push reaches only the pages open at that moment: nothing is kept for a
+   * page that subscribes later, so send what a page needs on load through a `handle`
+   * channel. Usable at any time.
+   */
+  push(channel: string, data: unknown): void
   /** The plugin's own items in the tray menu; usable at any time. */
   tray: DesktopTray
   /** The plugin's own alert window; usable at any time. */
@@ -299,8 +312,8 @@ export interface DesktopMainContext {
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
- * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`, `dataDirectory`,
- * `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
+ * while it runs; `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`,
+ * `dataDirectory`, `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

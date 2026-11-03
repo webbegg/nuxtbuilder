@@ -146,6 +146,7 @@ the rest is optional.
 | Member | Behavior |
 | --- | --- |
 | `handle(channel, handler)` | Answers a declared channel, behind the trusted-sender check (see above) |
+| `push(channel, data)` | Sends `data` on a declared channel to the plugin's own open pages (see [Pushing to the plugin's pages](#pushing-to-the-plugins-pages)). Throws for an undeclared channel |
 | `onStart(hook)` | Runs once every plugin has registered, with or without a window open. Start timers and other work there. Hooks run in manifest order and are awaited, each plugin within 10000 ms. A hook that throws, rejects or times out fails the startup like a failing registration |
 | `onStop(hook)` | Runs when the app quits, inside the host's shutdown (bounded by its 5 s timeout, side by side with closing the Nitro server). Cancel timers and finish in-flight work. A failure is logged and does not stop the quit; a timeout is logged naming what was still closing (the plugin stop hooks or the Nuxt server). Only plugins whose start ran are stopped |
 | `onResume(hook)` | Runs each time the system wakes from sleep. Re-sync and re-plan timers there: a timer does not account for the time the machine slept. A failure is logged |
@@ -164,9 +165,9 @@ the rest is optional.
 | `options` | The plugin options from the app's build (see [Plugin options](#plugin-options)) |
 
 `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
-runs; afterwards they throw. `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`,
-`dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a handler or
-a timer.
+runs; afterwards they throw. `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`,
+`storage`, `dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a
+handler or a timer.
 
 ```ts
 export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
@@ -283,6 +284,54 @@ plain JSON file per plugin, `<userData>/plugin-storage/<plugin id>.json`, readab
 deleting the last key removes the file. Nothing is encrypted: keep tokens in `secrets`. A file that
 is not valid JSON makes `get` and `set` reject, naming the plugin; validate what `get` returns,
 since an older version of the plugin may have stored another shape.
+
+### Pushing to the plugin's pages
+
+`push(channel, data)` is the push channel: the main module sends events to the plugin's pages
+instead of waiting for them to ask, for example to stream a reply as it arrives. A page listens
+with `window.desktop.onPush(channel, listener)`, which returns the unsubscribe function; call it
+when the page unmounts.
+
+- `channel` is one of the plugin's declared channels (`main.channels`), the same list `handle` uses.
+  `push` throws for any other channel. A channel may be pushed on without being handled.
+- The host sends the push to every window, alert windows included, whose page is one of the
+  plugin's own pages (`/<id>` and below) on the app's origin. Other windows, and pages of other
+  plugins, never receive it. With no such window open, the push does nothing.
+- `onPush` throws for a channel no plugin declared, and for a channel of a plugin other than the
+  one whose page is shown, so a page can only listen to its own plugin. A push that arrives after
+  the window moved to another plugin's page is dropped.
+- `data` must survive structured cloning (plain objects, arrays, strings, numbers). The listener
+  gets `data` only, never the IPC event. Validate it like any data from another process.
+- Nothing is kept: a page gets only the pushes sent while it listens. Subscribe before asking for
+  work that pushes, and serve what a page needs on load through a `handle` channel.
+
+```ts
+// main.ts: declare both channels in `main.channels`
+export default defineDesktopMain(({ handle, push }) => {
+  handle('plugin:my-plugin:start', (_event, id) => {
+    if (typeof id !== 'string') throw new Error('Invalid id')
+    for (const chunk of work(id)) push('plugin:my-plugin:progress', { id, chunk })
+  })
+})
+```
+
+```ts
+// runtime/pages/progress.vue (<script setup>)
+const desktop = useDesktop()
+const chunks = ref<string[]>([])
+let stop: (() => void) | undefined
+onMounted(() => {
+  stop = desktop?.onPush('plugin:my-plugin:progress', (data) => {
+    const chunk = (data as { chunk?: unknown } | null)?.chunk
+    if (typeof chunk === 'string') chunks.value.push(chunk)
+  })
+  void desktop?.invoke('plugin:my-plugin:start', 'job-1')
+})
+onUnmounted(() => stop?.())
+```
+
+The hello plugin pushes the number of greetings on `plugin:hello:greeted` after each greeting, and
+its page shows it.
 
 ### Keeping files and asking for a folder
 
@@ -427,7 +476,9 @@ const desktop = useDesktop()
 const text = desktop ? String(await desktop.invoke('plugin:hello:greet', 'Ada')) : undefined
 ```
 
-Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
+Degrade gracefully when `desktop` is `undefined`, as `useHello` does. To receive what the main
+module pushes, `desktop.onPush(channel, listener)` returns the unsubscribe function (see
+[Pushing to the plugin's pages](#pushing-to-the-plugins-pages)).
 
 ## Adding a plugin to an app
 
@@ -470,7 +521,8 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   ```
 
   The fake works in memory with no test runner or Electron, and records what the plugin did:
-  `handlers` by channel, `hooks` (`start`, `stop`, `resume`, `clockChange`), the last `trayItems`,
+  `handlers` by channel, `hooks` (`start`, `stop`, `resume`, `clockChange`), the `pushed` events in
+  order (`{ channel, data }`, `data` a structured clone like the host sends), the last `trayItems`,
   the open `alert` (`route`, latest `data` and `size` when one was given, `undefined` once closed),
   `openedUrls`, and what `secrets` and `storage` hold (`secretValues`, `storedValues`; storage keeps
   JSON copies like the host). `signIn` rejects unless given, `devSeed` is `false` and `options` is

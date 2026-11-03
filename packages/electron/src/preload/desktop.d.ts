@@ -54,6 +54,13 @@ interface DesktopApi {
    * anything.
    */
   onAlertData(listener: (data: unknown) => void): () => void
+  /**
+   * Calls `listener` with the data of each push on `channel` (a plugin's `ctx.push`) and
+   * returns the unsubscribe function. `channel` must be declared by the plugin whose page
+   * this is (`/<id>` and below); any other channel throws. Pushes sent before subscribing,
+   * or while the window shows a page of another plugin, are not delivered.
+   */
+  onPush(channel: string, listener: (data: unknown) => void): () => void
 }
 
 interface Window {

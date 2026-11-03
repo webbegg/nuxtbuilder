@@ -21,6 +21,11 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
     resume: DesktopLifecycleHook[]
     clockChange: DesktopLifecycleHook[]
   }
+  /**
+   * The pushes the plugin sent, in order. Each `data` is a structured clone taken when it was
+   * pushed, as the host sends it; a push whose data cannot be cloned throws, as on the host.
+   */
+  pushed: { channel: string; data: unknown }[]
   /** The tray items as last set (none once cleared). */
   trayItems: readonly DesktopTrayItem[]
   /**
@@ -101,6 +106,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
   const ctx: FakeDesktopMainContext = {
     handlers: new Map(),
     hooks: { start: [], stop: [], resume: [], clockChange: [] },
+    pushed: [],
     trayItems: [],
     alert: undefined,
     openedUrls: [],
@@ -108,6 +114,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     storedValues: options.storedValues ?? new Map(),
     folderPicks: [],
     handle: (channel, handler) => void ctx.handlers.set(channel, handler),
+    push: (channel, data) => void ctx.pushed.push({ channel, data: structuredClone(data) }),
     onStart: (hook) => void ctx.hooks.start.push(hook),
     onStop: (hook) => void ctx.hooks.stop.push(hook),
     onResume: (hook) => void ctx.hooks.resume.push(hook),

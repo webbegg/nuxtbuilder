@@ -73,7 +73,7 @@ describe('hello plugin module', () => {
     expect(isNotEmptyDir(kit.addImportsDir.mock.calls[0]![0])).toBe(true)
   })
 
-  it('contributes a main module that exists, with its declared channel', async () => {
+  it('contributes a main module that exists, with its declared channels', async () => {
     await hello({}, nuxt)
 
     expect(hook).toHaveBeenCalledWith('desktop:main-contributions', expect.any(Function))
@@ -83,7 +83,7 @@ describe('hello plugin module', () => {
       {
         id: 'hello',
         entry: fileURLToPath(new URL('./main.ts', import.meta.url)),
-        channels: ['plugin:hello:greet']
+        channels: ['plugin:hello:greet', 'plugin:hello:greeted']
       }
     ])
   })
@@ -117,6 +117,7 @@ describe('hello plugin module', () => {
     const tray = { set: vi.fn(), clear: vi.fn() }
     await register({
       handle,
+      push: vi.fn(),
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
@@ -127,7 +128,9 @@ describe('hello plugin module', () => {
       signIn: vi.fn(),
       secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
       storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      devSeed: false
+      devSeed: false,
+      dataDirectory: '/nonexistent',
+      pickFolder: vi.fn()
     })
 
     const handled = handle.mock.calls.map(([channel]) => channel)

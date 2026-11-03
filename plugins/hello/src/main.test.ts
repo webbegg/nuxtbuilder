@@ -12,13 +12,26 @@ async function registerHandlers() {
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/hello' } }
 
 describe('hello main module', () => {
-  it('only answers IPC: no lifecycle hooks, tray items, alerts or browser', async () => {
+  it('only answers IPC: no lifecycle hooks, pushes, tray items, alerts or browser', async () => {
     const ctx = fakeDesktopMainContext()
     await register(ctx)
     expect(ctx.hooks).toEqual({ start: [], stop: [], resume: [], clockChange: [] })
+    expect(ctx.pushed).toEqual([])
     expect(ctx.trayItems).toEqual([])
     expect(ctx.alert).toBeUndefined()
     expect(ctx.openedUrls).toEqual([])
+  })
+
+  it('pushes the number of greetings so far on plugin:hello:greeted after each greeting', async () => {
+    const ctx = fakeDesktopMainContext()
+    await register(ctx)
+    const greet = ctx.handlers.get('plugin:hello:greet')!
+    await greet(EVENT, 'Ada')
+    await greet(EVENT, 42)
+    expect(ctx.pushed).toEqual([
+      { channel: 'plugin:hello:greeted', data: { count: 1 } },
+      { channel: 'plugin:hello:greeted', data: { count: 2 } }
+    ])
   })
 
   it('handles plugin:hello:greet and nothing else', async () => {

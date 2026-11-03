@@ -10,7 +10,8 @@ import {
   registerPluginContributions,
   type PluginContribution,
   type PluginServices,
-  type RegisteredPlugins
+  type RegisteredPlugins,
+  type RegisterPluginsOptions
 } from './plugin-contributions'
 
 interface TestEvent {
@@ -277,6 +278,7 @@ describe('registerPluginContributions', () => {
     })
     expect(Object.keys(received ?? {})).toEqual([
       'handle',
+      'push',
       'onStart',
       'onStop',
       'onResume',
@@ -850,6 +852,58 @@ describe('registerPluginContributions: alerts', () => {
     await registered([plugin('a', [], (ctx) => void (alerts = ctx.alerts))])
     expect(() => alerts?.open('/a/alert', {})).toThrow(
       'Plugin "a": alert windows are not available in this host.'
+    )
+  })
+})
+
+describe('registerPluginContributions: push', () => {
+  async function contextsWith(
+    servicesFor: RegisterPluginsOptions<TestEvent>['servicesFor']
+  ): Promise<Map<string, DesktopMainContext>> {
+    const { ipcMain, guard } = setup()
+    const contexts = new Map<string, DesktopMainContext>()
+    await registerPluginContributions({
+      contributions: [
+        plugin('a', ['plugin:a:event'], (ctx) => void contexts.set('a', ctx)),
+        plugin('b', ['plugin:b:event'], (ctx) => void contexts.set('b', ctx))
+      ],
+      ipcMain,
+      guard,
+      servicesFor
+    })
+    return contexts
+  }
+
+  it("hands a push on a declared channel to the host's push of the plugin's own id, after registration", async () => {
+    const byId = new Map([
+      ['a', vi.fn()],
+      ['b', vi.fn()]
+    ])
+    const contexts = await contextsWith((id) => ({ push: byId.get(id)! }))
+
+    contexts.get('b')!.push('plugin:b:event', { n: 1 })
+    expect(byId.get('b')).toHaveBeenCalledExactlyOnceWith('plugin:b:event', { n: 1 })
+    expect(byId.get('a')).not.toHaveBeenCalled()
+  })
+
+  it.each(['plugin:b:event', 'plugin:a:other', 'desktop:alert-data', 'plugin:a:event '])(
+    'refuses a push on %j, which the plugin did not declare, naming the plugin',
+    async (channel) => {
+      const push = vi.fn()
+      const contexts = await contextsWith(() => ({ push }))
+
+      expect(() => contexts.get('a')!.push(channel, {})).toThrow(
+        `Plugin "a" tried to push on undeclared channel "${channel}". ` +
+          'Declare it in the plugin `main.channels` option.'
+      )
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses a push in a host without a push channel, naming the plugin', async () => {
+    const contexts = await contextsWith(() => ({}))
+    expect(() => contexts.get('a')!.push('plugin:a:event', {})).toThrow(
+      'Plugin "a": the push channel is not available in this host.'
     )
   })
 })
