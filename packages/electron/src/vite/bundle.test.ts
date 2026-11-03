@@ -39,6 +39,7 @@ function fixtureApp(): string {
     join(generated, 'main-contributions.mjs'),
     // The same shape `@nuxtbuilder/core` renders: a lazy loader per plugin.
     `export default [{ id: 'fixture', channels: ['plugin:fixture:ping'], ` +
+      `options: { clientSecret: 'FIXTURE_OPTION_SECRET' }, ` +
       `load: () => import(${JSON.stringify(pluginEntry)}) }]\n`
   )
   writeFileSync(
@@ -140,6 +141,11 @@ describe('electron-vite build with a plugin contribution', () => {
   it('inlines the channel allowlist into the preload', () => {
     expect(built.preload).toContain('plugin:fixture:ping')
     expect(built.preload).not.toContain('FIXTURE_PLUGIN_PONG')
+  })
+
+  it('writes the plugin options into out/main only, never into the preload', () => {
+    expect(built.main).toContain('FIXTURE_OPTION_SECRET')
+    expect(built.preload).not.toContain('FIXTURE_OPTION_SECRET')
   })
 
   it('keeps the sandboxed preload free of any require but electron', () => {

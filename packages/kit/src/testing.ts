@@ -72,10 +72,11 @@ export type FakeSpy = (implementation: (...args: never[]) => unknown) => (...arg
  * ```
  *
  * Every member works in memory and records into the fields above; `signIn` rejects unless
- * given, and `devSeed` is `false` unless given. A member in `overrides` (such as a test
- * runner's mock) replaces the fake's own, which then records nothing. `options` gives
- * `secrets` and `storage` shared backing maps and a spy for their calls, and a fake clock
- * that runs the clock-change hooks:
+ * given, `devSeed` is `false` unless given, and the plugin options (`ctx.options`) are `{}`
+ * unless given (`fakeDesktopMainContext({ options: { ... } })`). A member in `overrides` (such
+ * as a test runner's mock) replaces the fake's own, which then records nothing. `options` (the
+ * second argument) gives `secrets` and `storage` shared backing maps and a spy for their calls,
+ * and a fake clock that runs the clock-change hooks:
  *
  * ```ts
  * const clock = fakeClock(Date.UTC(2026, 0, 1))
@@ -128,7 +129,8 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       set: spy(async (key: string, value: unknown) => void ctx.storedValues.set(key, copy(value))),
       delete: spy(async (key: string) => void ctx.storedValues.delete(key))
     },
-    devSeed: false
+    devSeed: false,
+    options: {}
   }
   return Object.assign(ctx, overrides)
 }

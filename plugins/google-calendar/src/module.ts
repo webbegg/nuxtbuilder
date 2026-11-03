@@ -1,10 +1,12 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { ACCOUNT_CHANNELS } from './account'
 import { CHANNELS } from './alert'
+import type { GoogleCalendarOptions } from './options'
 
 // Alerts you one minute before a meeting starts, in an always-on-top window. The meetings
-// are synced from the signed-in Google account's primary calendar (see `sync.ts`).
-export default defineDesktopPlugin({
+// are synced from the signed-in Google account's primary calendar (see `sync.ts`). The app
+// sets the OAuth client in its `nuxt.config` under `googleCalendar` (see `options.ts`).
+export default defineDesktopPlugin<GoogleCalendarOptions>({
   meta: {
     id: 'google-calendar',
     url: import.meta.url

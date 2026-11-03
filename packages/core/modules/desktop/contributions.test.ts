@@ -55,3 +55,60 @@ describe('assertValidContributions', () => {
     )
   })
 })
+
+describe('assertValidContributions: plugin options', () => {
+  const withOptions = (options: unknown): DesktopMainContribution =>
+    ({ ...notes, options } as DesktopMainContribution)
+
+  it('accepts JSON values, and undefined properties (which JSON drops)', () => {
+    const options = {
+      clientId: 'id',
+      clientSecret: undefined,
+      retries: 3,
+      enabled: false,
+      none: null,
+      nested: { list: ['a', 1, { deep: true }] }
+    }
+    expect(() => assertValidContributions([withOptions(options)])).not.toThrow()
+  })
+
+  it.each([
+    ['a function', { onReady: () => {} }, 'onReady', /a function/],
+    ['a nested function', { auth: { refresh: () => {} } }, 'auth.refresh', /a function/],
+    ['a value inside an array', { hosts: ['a', Symbol('b')] }, 'hosts[1]', /a symbol/],
+    ['undefined inside an array', { hosts: ['a', undefined] }, 'hosts[1]', /undefined/],
+    ['a bigint', { size: 10n }, 'size', /a bigint/],
+    ['a non-finite number', { ratio: Number.NaN }, 'ratio', /NaN/],
+    ['a Date', { since: new Date(0) }, 'since', /a Date/],
+    ['a Map', { byId: new Map() }, 'byId', /a Map/]
+  ])('rejects %s, naming the plugin and the option', (_label, options, path, what) => {
+    let error: unknown
+    try {
+      assertValidContributions([withOptions(options)])
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(Error)
+    const { message } = error as Error
+    expect(message).toContain(`Plugin "notes": option "${path}" cannot be serialized to JSON`)
+    expect(message).toMatch(what)
+  })
+
+  it('rejects a circular value, naming the option', () => {
+    const loop: Record<string, unknown> = {}
+    loop.self = loop
+    expect(() => assertValidContributions([withOptions({ loop })])).toThrow(
+      /Plugin "notes": option "loop\.self" cannot be serialized to JSON \(a circular reference\)/
+    )
+  })
+
+  it.each([
+    ['an array', []],
+    ['a string', 'options'],
+    ['null', null]
+  ])('rejects options that are %s instead of an object', (_label, options) => {
+    expect(() => assertValidContributions([withOptions(options)])).toThrow(
+      /Plugin "notes": options must be a plain object/
+    )
+  })
+})

@@ -77,7 +77,7 @@ const GOOGLE: OAuthProvider<{ email: string }> = {
   },
   storedIdentity: ({ email }) => (typeof email === 'string' ? { email } : undefined),
   clientRefused: (code) =>
-    `Google refused this build's OAuth client (${code}). Check MAIN_VITE_GOOGLE_CLIENT_ID and MAIN_VITE_GOOGLE_CLIENT_SECRET.`
+    `Google refused this build's OAuth client (${code}). Check the plugin's clientId and clientSecret options.`
 }
 
 /**
@@ -152,7 +152,7 @@ export function registerGoogleSession(
     client
       ? session.signIn()
       : Promise.reject(
-          new Error('Google sign-in is not configured: build the app with MAIN_VITE_GOOGLE_CLIENT_ID set.')
+          new Error('Google sign-in is not configured: set the plugin\'s clientId option.')
         )
 
   const accessToken = async (options?: { refresh?: boolean }): Promise<string | undefined> => {

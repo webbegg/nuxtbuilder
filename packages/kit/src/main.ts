@@ -2,7 +2,9 @@
 // main-process code. It is bundled into the Electron main process, so it must
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
-export type { DesktopAppConfig, DesktopMainContribution } from './types'
+import type { DesktopPluginOptionValues } from './types'
+
+export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
 export { errorMessage, type OAuthAccount } from './shared'
 export {
   createOAuthSession,
@@ -264,12 +266,20 @@ export interface DesktopMainContext {
    * the environment, so sample data never reaches users.
    */
   devSeed: boolean
+  /**
+   * The options the app set for this plugin in its `nuxt.config` (under the plugin's
+   * config key), merged over the plugin's defaults when the app was built; `{}` when there
+   * are none. A JSON copy: check each value's type before using it. They are part of the
+   * main bundle only, so a value such as an OAuth client secret never reaches page code.
+   * The host always sets it; it is optional only so contexts built by hand still type-check.
+   */
+  options?: DesktopPluginOptionValues
 }
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
- * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets` and `storage` work at
- * any time. `devSeed` is fixed for the whole run.
+ * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage` and `options`
+ * work at any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

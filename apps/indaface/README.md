@@ -29,7 +29,7 @@ Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `mod
 
 ```bash
 pnpm install                  # from the workspace root
-pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
+pnpm --filter indaface dev    # nuxt prepare, then nuxt dev + electron-vite dev; Ctrl-C stops both
 NUXTBUILDER_DEV_SEED=google-calendar pnpm --filter indaface dev   # also seeds two due meetings: an alert opens
 ```
 
@@ -37,9 +37,12 @@ NUXTBUILDER_DEV_SEED=google-calendar pnpm --filter indaface dev   # also seeds t
 
 Sign-in needs a Google Cloud OAuth client of type "Desktop app" with the Google Calendar API
 enabled. No client is committed: copy `.env.example` to `.env.local` (git-ignored) and set
-`MAIN_VITE_GOOGLE_CLIENT_ID` and `MAIN_VITE_GOOGLE_CLIENT_SECRET`. electron-vite replaces them in
-the main bundle when the app is built, in `dev` and in packaged builds alike, so a packaged app
-carries the client it was built with; environment variables of the same name work too (for CI).
+`MAIN_VITE_GOOGLE_CLIENT_ID` and `MAIN_VITE_GOOGLE_CLIENT_SECRET`. `nuxt.config.ts` reads them
+when the app is built (with Vite's `loadEnv`, the same files electron-vite reads), in `dev` and in
+packaged builds alike, and passes them as the plugin's `googleCalendar` options (`dev` runs
+`nuxt prepare` first, so the main process starts with the values from the current `.env.local`). Plugin options
+are written into the main bundle only, never into the page code, so a packaged app carries the
+client it was built with; environment variables of the same name work too (for CI).
 Google documents a Desktop-app client secret as not confidential, so shipping it is expected.
 Without a client id the app runs, and Settings and the tray say sign-in is not configured.
 

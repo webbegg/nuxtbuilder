@@ -37,8 +37,20 @@ export default defineDesktopPlugin({
   same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
-  `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
-  core framework module calls to collect contributions.
+  `{ id, entry, channels }` (plus `options` when there are any) through the
+  `desktop:main-contributions` hook, which the core framework module calls to collect
+  contributions.
+- **Plugin options** (with `main`): the resolved options (`defaults` merged under the app's
+  `nuxt.config[configKey]`) go with the contribution and reach the main module as `ctx.options`.
+  They must be JSON-serializable (strings, numbers, booleans, `null`, arrays, plain objects;
+  `undefined` properties are dropped): anything else, such as a function or a `Date`, fails the
+  build with a message naming the plugin and the option. They are written into the main bundle
+  only, never into the renderer, so an app can pass a secret such as an OAuth client secret:
+
+  ```ts
+  // the app's nuxt.config.ts
+  myNotes: { apiKey: process.env.MY_NOTES_API_KEY }
+  ```
 - With `meta.url`, the plugin's directory is also pushed through the `desktop:tailwind-sources`
   hook, so core scans it for Tailwind utility classes (`@source`). Without `meta.url`, nothing is scanned.
 - `ctx.addGeneralSettingsSection(component)` pushes `{ id, component }` (the component path, absolute
@@ -74,9 +86,10 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
 | `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
+| `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none). Check each value's type before using it |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
-`openExternal`, `signIn`, `secrets` and `storage` work at any time.
+`openExternal`, `signIn`, `secrets`, `storage` and `options` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
 ### Development seed
@@ -208,7 +221,8 @@ try {
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the last
 `trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
-unless given, and `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`).
+unless given, `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`), and
+`options` is `{}` unless given (`fakeDesktopMainContext({ options: { ... } })`).
 `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
 

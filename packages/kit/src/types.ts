@@ -12,7 +12,20 @@ export interface DesktopMainContribution {
   entry: string
   /** IPC channels the renderer may invoke; validated against the plugin id. */
   channels: string[]
+  /**
+   * The plugin's resolved options (its defaults merged under the app's
+   * `nuxt.config[configKey]`), handed to its main process as `ctx.options`. They must be
+   * JSON-serializable, which the collector checks at build time, and they are written
+   * into the main bundle only, never into the renderer. Absent means none.
+   */
+  options?: DesktopPluginOptionValues
 }
+
+/**
+ * A plugin's options as its main process receives them: a JSON object. `undefined`
+ * properties are dropped, as `JSON.stringify` does.
+ */
+export type DesktopPluginOptionValues = Readonly<Record<string, unknown>>
 
 /** The `main` option of `defineDesktopPlugin`. */
 export interface DesktopPluginMain {

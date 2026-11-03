@@ -15,6 +15,7 @@ import {
   type Meeting,
   type MeetingSet
 } from './meetings'
+import { googleClientFrom } from './options'
 import { registerGoogleSession, type GoogleClient } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
 
@@ -245,11 +246,8 @@ export function createGoogleCalendarMain({
   })
 }
 
-// The OAuth client comes from the app's build environment (see apps/indaface/.env.example):
-// Vite replaces these with the values set when the app was built, never read at runtime.
-const clientId = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID
-const clientSecret = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET
-
-export default createGoogleCalendarMain({
-  google: clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined
-})
+// The OAuth client comes from the plugin options the app sets in its `nuxt.config`
+// (`googleCalendar.clientId` and `clientSecret`), written into the main bundle only.
+export default defineDesktopMain((ctx) =>
+  createGoogleCalendarMain({ google: googleClientFrom(ctx.options) })(ctx)
+)
