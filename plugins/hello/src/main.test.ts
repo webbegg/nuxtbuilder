@@ -15,7 +15,7 @@ describe('hello main module', () => {
   it('only answers IPC: no lifecycle hooks, tray items, alerts or browser', async () => {
     const ctx = fakeDesktopMainContext()
     await register(ctx)
-    expect(ctx.hooks).toEqual({ start: [], stop: [], resume: [] })
+    expect(ctx.hooks).toEqual({ start: [], stop: [], resume: [], clockChange: [] })
     expect(ctx.trayItems).toEqual([])
     expect(ctx.alert).toBeUndefined()
     expect(ctx.openedUrls).toEqual([])

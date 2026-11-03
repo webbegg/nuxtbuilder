@@ -120,6 +120,7 @@ describe('hello plugin module', () => {
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
+      onClockChange: vi.fn(),
       tray,
       alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
       openExternal: vi.fn(),
