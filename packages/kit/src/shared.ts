@@ -5,3 +5,21 @@
 /** The message of a thrown value, which may not be an `Error`. */
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
+
+/**
+ * The account of an OAuth session (`createOAuthSession` in `@nuxtbuilder/kit/main`), as a
+ * Settings section shows it. `Identity` is the provider's account identity, such as
+ * `{ email: string }`, which a signed-in account carries.
+ */
+export type OAuthAccount<Identity extends object = object> =
+  /** No OAuth client was given, so sign-in is not possible. */
+  | { status: 'unconfigured' }
+  /** Signed out. `error` says why the last sign-in failed. */
+  | { status: 'signed-out'; error?: string }
+  /** A browser sign-in is under way. */
+  | { status: 'signing-in' }
+  /**
+   * Signed in. `error` says why the provider refuses to refresh the access token for a reason
+   * signing in again would not fix, such as a misconfigured OAuth client.
+   */
+  | ({ status: 'signed-in'; error?: string } & Identity)

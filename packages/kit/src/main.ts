@@ -3,7 +3,16 @@
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
 export type { DesktopAppConfig, DesktopMainContribution } from './types'
-export { errorMessage } from './shared'
+export { errorMessage, type OAuthAccount } from './shared'
+export {
+  createOAuthSession,
+  OAuthTransientError,
+  type OAuthClient,
+  type OAuthProvider,
+  type OAuthSession,
+  type OAuthSessionContext,
+  type OAuthSessionOptions
+} from './oauth-session'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.
