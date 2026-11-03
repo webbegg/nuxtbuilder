@@ -15,6 +15,7 @@ import {
   resolveMainContribution
 } from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
+import { isPluginPagePath } from './shared'
 import type { DesktopPluginMain, DesktopPluginMeta } from './types'
 
 type ModuleDef<TOptions extends ModuleOptions> = ModuleDefinition<TOptions, Partial<TOptions>, false>
@@ -98,7 +99,7 @@ function createContext(
     const segments = full?.split('/').slice(2) ?? []
     if (
       full === undefined ||
-      (full !== root && !full.startsWith(pagePrefix)) ||
+      !isPluginPagePath(id, full) ||
       segments.some((segment) => segment === '.' || segment === '..')
     ) {
       throw new Error(

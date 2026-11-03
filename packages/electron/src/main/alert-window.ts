@@ -1,7 +1,10 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
-import type { DesktopAlertSize } from '@nuxtbuilder/kit/main'
+import { isPluginPagePath, pluginPagePrefix, type DesktopAlertSize } from '@nuxtbuilder/kit/main'
 import type { ThemeId } from './appearance-store'
 import { resolveWindowColors } from './window-chrome'
+
+/** An alert window's size in pixels, with both dimensions resolved. */
+export type AlertWindowSize = Required<DesktopAlertSize>
 
 /** The alert's default size; the page scrolls when its content does not fit. */
 export const ALERT_WINDOW_SIZE = { width: 420, height: 360 } as const
@@ -20,7 +23,7 @@ export const ALERT_WINDOW_BOUNDS = {
 export function resolveAlertSize(
   pluginId: string,
   size: DesktopAlertSize = {}
-): { width: number; height: number } {
+): AlertWindowSize {
   const dimension = (name: 'width' | 'height'): number => {
     const value: unknown = size[name]
     if (value === undefined) return ALERT_WINDOW_SIZE[name]
@@ -43,13 +46,13 @@ export interface AlertWindowOptionsInput {
   workArea: Rectangle
   preloadPath: string
   /** The window's size; `ALERT_WINDOW_SIZE` when omitted. */
-  size?: { width: number; height: number }
+  size?: AlertWindowSize
 }
 
 /** Centers `size` on `area`, never starting left of or above it. */
 function centerOn(
   area: Rectangle,
-  size: { width: number; height: number }
+  size: AlertWindowSize
 ): { x: number; y: number } {
   return {
     x: area.x + Math.max(0, Math.round((area.width - size.width) / 2)),
@@ -158,10 +161,9 @@ function appUrl(origin: string, route: unknown, pluginId: string): string {
       `Plugin "${pluginId}": the alert route must be an app path such as "/${pluginId}/alert", got ${JSON.stringify(route)}.`
     )
   }
-  const prefix = `/${pluginId}/`
-  if (url.pathname !== `/${pluginId}` && !url.pathname.startsWith(prefix)) {
+  if (!isPluginPagePath(pluginId, url.pathname)) {
     throw new Error(
-      `Plugin "${pluginId}": the alert route must live under "${prefix}", got ${JSON.stringify(route)}.`
+      `Plugin "${pluginId}": the alert route must live under "${pluginPagePrefix(pluginId)}", got ${JSON.stringify(route)}.`
     )
   }
   return url.href
@@ -201,7 +203,7 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
     id: string,
     url: string,
     data: unknown,
-    size: { width: number; height: number }
+    size: AlertWindowSize
   ): void => {
     const window = options.createWindow(
       buildAlertWindowOptions({
