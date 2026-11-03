@@ -229,7 +229,7 @@ export function registerGoogleSession(
       const code = typeof error === 'string' ? error : `HTTP ${response.status}`
       return {
         kind: 'misconfigured',
-        error: `Google refused this build's OAuth client (${code}). Check MAIN_VITE_GOOGLE_CLIENT_ID and MAIN_VITE_GOOGLE_CLIENT_SECRET.`
+        error: `Google refused this build's OAuth client (${code}). Check the plugin's clientId and clientSecret options.`
       }
     }
     if (!response.ok) return { kind: 'unavailable' }
@@ -322,7 +322,7 @@ export function registerGoogleSession(
     if (!client) {
       return Promise.reject(
         new Error(
-          'Google sign-in is not configured: build the app with MAIN_VITE_GOOGLE_CLIENT_ID set.'
+          'Google sign-in is not configured: set the plugin\'s clientId option.'
         )
       )
     }

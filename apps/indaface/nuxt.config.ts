@@ -1,3 +1,15 @@
+import { fileURLToPath } from 'node:url'
+import { loadEnv } from 'vite'
+
+// The Google OAuth client, read the way electron-vite reads main-process variables:
+// `MAIN_VITE_*` from the environment and from `.env`, `.env.local`, `.env.[mode]` and
+// `.env.[mode].local` (see .env.example). Read when the app is built, never at runtime.
+const env = loadEnv(
+  process.env.NODE_ENV === 'production' ? 'production' : 'development',
+  fileURLToPath(new URL('.', import.meta.url)),
+  'MAIN_VITE_'
+)
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   // The app shell, appearance, window chrome, SPA mode and the Electron Nitro
@@ -49,5 +61,12 @@ export default defineNuxtConfig({
         braceStyle: '1tbs'
       }
     }
+  },
+
+  // The plugin's options reach its main process only, never the page code, so the client
+  // secret stays out of the renderer. Without a client id, sign-in shows as not configured.
+  googleCalendar: {
+    clientId: env.MAIN_VITE_GOOGLE_CLIENT_ID,
+    clientSecret: env.MAIN_VITE_GOOGLE_CLIENT_SECRET
   }
 })

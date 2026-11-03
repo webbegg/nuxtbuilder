@@ -345,7 +345,7 @@ describe('google-calendar session: across restarts', () => {
   ])('keeps the session and reports a configuration error when Google refuses the OAuth client (%s)', async (_name, answer, code) => {
     const { stored, call, trayItems, ctx } = await started({ stored: storedSession(), respond: () => answer })
 
-    const error = `Google refused this build's OAuth client (${code}). Check MAIN_VITE_GOOGLE_CLIENT_ID and MAIN_VITE_GOOGLE_CLIENT_SECRET.`
+    const error = `Google refused this build's OAuth client (${code}). Check the plugin's clientId and clientSecret options.`
     await vi.waitFor(() =>
       expect(trayItems()).toEqual([{ label: 'Google sign-in is misconfigured', enabled: false }])
     )
@@ -525,7 +525,7 @@ describe('google-calendar session: without an OAuth client', () => {
     expect(trayItems()).toEqual([{ label: 'Google sign-in is not configured', enabled: false }])
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
     await expect(call(ACCOUNT_CHANNELS.signIn)).rejects.toThrow(
-      'Google sign-in is not configured: build the app with MAIN_VITE_GOOGLE_CLIENT_ID set.'
+      'Google sign-in is not configured: set the plugin\'s clientId option.'
     )
     expect(ctx.signIn).not.toHaveBeenCalled()
   })

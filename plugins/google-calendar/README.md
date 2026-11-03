@@ -157,11 +157,25 @@ saved they are kept in memory for this run; both are logged.
   `unconfigured`.
 - While signed in, the session has no tray item; the tray shows only the next meeting.
 
-The OAuth client comes from the app's build: `MAIN_VITE_GOOGLE_CLIENT_ID` and
-`MAIN_VITE_GOOGLE_CLIENT_SECRET`, which electron-vite replaces at build time (see
-[Indaface's README](../../apps/indaface/README.md#google-sign-in)). `createGoogleCalendarMain`
-also takes the client as its `google` option. Without a client id the account is `unconfigured`:
-Settings says so and the tray shows a disabled "Google sign-in is not configured".
+The OAuth client comes from the plugin options, which the app sets in its `nuxt.config` under
+`googleCalendar`, for example from its own environment variables:
+
+```ts
+googleCalendar: {
+  clientId: process.env.MY_APP_GOOGLE_CLIENT_ID, // a Google Cloud "Desktop app" client
+  clientSecret: process.env.MY_APP_GOOGLE_CLIENT_SECRET
+}
+```
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `clientId` | `string` | The OAuth client id. Without it, sign-in is not configured |
+| `clientSecret` | `string` | The client's secret, which Google requires for a Desktop-app client (and documents as not confidential) |
+
+Plugin options are read when the app is built and written into the main bundle only, never into
+the page code. `createGoogleCalendarMain` also takes the client as its `google` option. Without a
+client id the account is `unconfigured`: Settings says so and the tray shows a disabled "Google
+sign-in is not configured".
 
 ## Seeing an alert in development
 
