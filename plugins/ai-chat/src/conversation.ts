@@ -3,9 +3,10 @@
 // Pure: no Vue, Nuxt or Electron imports. Pass a reactive array as `turns` to let the page
 // react to its changes.
 import type { ChatStatus, UIMessage } from 'ai'
-import type { ChatEvent, StreamedItem, TurnStatus } from './events'
+import type { ChatEvent, StreamedItem, ToolItem, TurnStatus } from './events'
 import type { ApprovalRequestEvent, QuestionRequestEvent } from './approval'
 import type { FilesChangedEvent } from './changes'
+import { buildTimeline, type TimelineRow } from './timeline'
 
 /** One turn: the user's message and what the reply holds so far. */
 export interface Turn {
@@ -16,6 +17,27 @@ export interface Turn {
   /** `running` until the turn ends, then how it ended. */
   status: 'running' | TurnStatus
   items: TurnItem[]
+  /** When the turn started and ended (`turn-start`, `turn-end`); unknown for a reopened chat. */
+  startedAt?: number
+  endedAt?: number
+}
+
+/** How a tool call went: still running, done, failed, denied by the user, or stopped. */
+export type ToolStatus = 'running' | 'done' | 'error' | 'denied' | 'stopped'
+
+/** A tool call of a linked chat's turn, with its output once it has ended. */
+export type ToolCall = Omit<ToolItem, 'status'> & { status: ToolStatus; output: string }
+
+/** The `data-tools` part: a run of consecutive tool calls and their summary. */
+export interface ToolsData {
+  summary: string
+  tools: ToolCall[]
+}
+
+/** The `data-fold` part: the work before the final answer, under its "Worked for …" label. */
+export interface FoldData {
+  label: string
+  parts: UIMessage['parts']
 }
 
 /** A pending approval of a linked chat's turn: the action Claude asks to take. */
@@ -28,11 +50,12 @@ export type QuestionData = Omit<QuestionRequestEvent, 'type'>
 export type ChangesData = Omit<FilesChangedEvent, 'type'>
 
 /**
- * A part of the reply: streamed text or thinking, an error, an approval or question waiting
- * for the user (shown until it is settled), or the files the turn changed.
+ * A part of the reply: streamed text or thinking, a tool call, an error, an approval or
+ * question waiting for the user (shown until it is settled), or the files the turn changed.
  */
 export type TurnItem =
   | (StreamedItem & { streaming: boolean })
+  | ToolCall
   | { kind: 'error'; id: string; text: string }
   | { kind: 'approval'; id: string; data: ApprovalData }
   | { kind: 'question'; id: string; data: QuestionData }
@@ -63,6 +86,8 @@ export interface Conversation {
 
 export function createConversation(turns: Turn[] = []): Conversation {
   const latest = (): Turn | undefined => turns.at(-1)
+  const toolCall = (turn: Turn, id: string) =>
+    turn.items.find((item): item is ToolCall => item.id === id && item.kind === 'tool')
   const streamed = (turn: Turn, id: string) =>
     turn.items.find((item): item is Extract<TurnItem, { streaming: boolean }> =>
       item.id === id && 'streaming' in item
@@ -72,6 +97,9 @@ export function createConversation(turns: Turn[] = []): Conversation {
     const turn = latest()
     if (!turn || turn.status !== 'running') return
     switch (event.type) {
+      case 'turn-start':
+        turn.startedAt = event.at
+        break
       case 'item-start':
         turn.items.push({ ...event.item, streaming: true })
         break
@@ -83,6 +111,18 @@ export function createConversation(turns: Turn[] = []): Conversation {
       case 'item-end': {
         const item = streamed(turn, event.id)
         if (item) item.streaming = false
+        break
+      }
+      case 'tool-start':
+        if (!turn.items.some((item) => item.id === event.item.id)) {
+          turn.items.push({ ...event.item, output: '' })
+        }
+        break
+      case 'tool-end': {
+        const tool = toolCall(turn, event.id)
+        if (!tool) break
+        tool.output = event.output
+        if (tool.status !== 'denied') tool.status = event.status
         break
       }
       case 'error':
@@ -104,19 +144,30 @@ export function createConversation(turns: Turn[] = []): Conversation {
         turn.items.push({ kind: 'changes', id: `${type}-${turn.items.length}`, data })
         break
       }
-      case 'approval-resolved':
-        removeItems(turn, (item) => isPending(item) && item.data.requestId === event.requestId)
+      case 'approval-resolved': {
+        const settled = turn.items.find(
+          (item) => isPending(item) && item.data.requestId === event.requestId
+        )
+        removeItems(turn, (item) => item === settled)
+        // The tool the user denied (or whose question they dismissed) shows as denied.
+        const tool = settled && isPending(settled) ? toolCall(turn, settled.data.toolUseId) : undefined
+        if (tool && !event.allow) tool.status = 'denied'
         break
+      }
       case 'turn-end':
         turn.status = event.status
+        turn.endedAt = event.at
         // Nothing is waiting once the turn has ended.
         removeItems(turn, isPending)
-        for (const item of turn.items) if ('streaming' in item) item.streaming = false
+        for (const item of turn.items) {
+          if ('streaming' in item) item.streaming = false
+          if (item.kind === 'tool' && item.status === 'running') item.status = 'stopped'
+        }
         break
     }
   }
 
-  const toPart = (item: TurnItem): UIMessage['parts'][number] => {
+  const toPart = (item: Exclude<TurnItem, ToolCall>): UIMessage['parts'][number] => {
     if (item.kind === 'error') return { type: 'data-error', data: item.text }
     if (item.kind === 'approval') return { type: 'data-approval', data: item.data }
     if (item.kind === 'question') return { type: 'data-question', data: item.data }
@@ -126,6 +177,25 @@ export function createConversation(turns: Turn[] = []): Conversation {
       text: item.text,
       state: item.streaming ? 'streaming' : 'done'
     }
+  }
+
+  const rowParts = (rows: TimelineRow[]): UIMessage['parts'] =>
+    rows.map((row) =>
+      row.type === 'tools'
+        ? { type: 'data-tools', data: { summary: row.summary, tools: row.tools } satisfies ToolsData }
+        : toPart(row.item)
+    )
+
+  /** The reply's parts: the folded work, the final answer, then what came after it. */
+  function replyParts(turn: Turn): UIMessage['parts'] {
+    const { fold, final, rows } = buildTimeline(turn)
+    return [
+      ...(fold
+        ? [{ type: 'data-fold' as const, data: { label: fold.label, parts: rowParts(fold.rows) } satisfies FoldData }]
+        : []),
+      ...(final ? [toPart(final)] : []),
+      ...rowParts(rows)
+    ]
   }
 
   /** The user's message: the images as files, then the text, unless blank. */
@@ -148,7 +218,7 @@ export function createConversation(turns: Turn[] = []): Conversation {
               {
                 id: `${turn.id}-assistant`,
                 role: 'assistant' as const,
-                parts: turn.items.map(toPart)
+                parts: replyParts(turn)
               }
             ])
       ]),
