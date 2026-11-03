@@ -79,7 +79,7 @@ function fakeContext(stored: Map<string, string>) {
 interface Started {
   ctx: ReturnType<typeof fakeContext>
   stored: Map<string, string>
-  requests: Array<{ url: string; form: URLSearchParams }>
+  requests: Array<{ url: string; form: URLSearchParams; signal?: AbortSignal | null }>
   call: (channel: string, ...args: unknown[]) => Promise<unknown>
   resume: () => Promise<void>
   /** The labels and enabled flags of the plugin's tray items, as last set (none once cleared). */
@@ -495,6 +495,8 @@ describe('google-calendar session: signing out', () => {
     await vi.waitFor(() => expect(requests).toHaveLength(2))
     expect(requests[1]!.url).toBe('https://oauth2.googleapis.com/revoke')
     expect(Object.fromEntries(requests[1]!.form)).toEqual({ token: 'refresh-0' })
+    // A revoke request that does not answer is given up.
+    expect(requests[1]!.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('signs out even when Google cannot be reached to revoke', async () => {

@@ -5,7 +5,7 @@
 import type { DesktopPluginOptionValues } from './types'
 
 export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
-export { errorMessage, isPluginPagePath, pluginPagePrefix, type OAuthAccount } from './shared'
+export { errorMessage, isPluginPagePath, pluginPagePrefix, type OAuthAccount, type OAuthIdentity } from './shared'
 export {
   createOAuthSession,
   OAuthTransientError,
