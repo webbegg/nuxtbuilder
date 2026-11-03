@@ -4,10 +4,12 @@ import {
   applyAppearance,
   isAppearance,
   parseAppearance,
+  THEME_STYLE_ID,
+  themeStyleElement,
   updateAppearance
 } from './appearance'
 import type { Appearance } from './appearance'
-import { THEME_IDS, themePreset, themeUiConfig } from './theme'
+import { THEME_IDS, themeCSS, themePreset, themeUiConfig } from './theme'
 
 const valid = { colorMode: 'dark', theme: 'parchment' } as const
 
@@ -105,35 +107,89 @@ describe('isAppearance (strict)', () => {
 })
 
 describe('applyAppearance', () => {
-  function targets() {
+  function targets(ui: Record<string, unknown> = {}) {
     return {
-      colorMode: { preference: 'system' },
-      appConfig: { ui: { colors: { primary: 'green', neutral: 'slate' } as Record<string, string> } }
+      colorMode: { preference: 'system' } as { preference: string, unknown?: boolean },
+      appConfig: {
+        ui: {
+          colors: { primary: 'green', neutral: 'slate' },
+          icons: { close: 'i-lucide-x', custom: 'i-lucide-star' },
+          ...ui
+        } as Record<string, unknown>
+      },
+      stylesheet: { textContent: null as string | null }
     }
   }
 
-  const colorsOf = (theme: Appearance['theme']) => themeUiConfig(themePreset(theme).doc).colors
+  const uiOf = (theme: Appearance['theme']) => themeUiConfig(themePreset(theme).doc)
+  const colorsIn = (t: ReturnType<typeof targets>) => t.appConfig.ui.colors as Record<string, string>
+  const iconsIn = (t: ReturnType<typeof targets>) => t.appConfig.ui.icons as Record<string, string>
 
   it('sets the color mode preference and the theme\'s ui colors', () => {
     const t = targets()
     applyAppearance(valid, t)
     expect(t.colorMode.preference).toBe('dark')
-    expect(t.appConfig.ui.colors).toEqual(colorsOf('parchment'))
-    expect(t.appConfig.ui.colors.primary).toBe('clay')
+    expect(t.appConfig.ui.colors).toEqual(uiOf('parchment').colors)
+    expect(colorsIn(t).primary).toBe('clay')
+  })
+
+  it('writes the theme\'s runtime stylesheet, and empties it for the Default theme', () => {
+    const t = targets()
+    applyAppearance(valid, t)
+    expect(t.stylesheet.textContent).toBe(themeCSS(themePreset('parchment').doc))
+    expect(t.stylesheet.textContent).toContain('--font-serif')
+    applyAppearance({ colorMode: 'dark', theme: 'default' }, t)
+    expect(t.stylesheet.textContent).toBe('')
+  })
+
+  it('sets the theme\'s complete icon map', () => {
+    const t = targets()
+    applyAppearance({ colorMode: 'light', theme: 'cobalt' }, t)
+    expect(t.appConfig.ui.icons).toMatchObject(uiOf('cobalt').icons)
+    expect(iconsIn(t).close).toBe(uiOf('cobalt').icons.close)
+    expect(iconsIn(t).close).not.toBe('i-lucide-x')
+  })
+
+  it('adds the theme\'s component overrides and removes them when the next theme has none', () => {
+    const t = targets()
+    applyAppearance({ colorMode: 'light', theme: 'mint' }, t)
+    const mint = uiOf('mint')
+    const mintComponents = Object.keys(mint).filter(key => key !== 'colors' && key !== 'icons')
+    expect(mintComponents.length).toBeGreaterThan(0)
+    for (const key of mintComponents) expect(t.appConfig.ui[key]).toEqual(mint[key])
+
+    applyAppearance({ colorMode: 'light', theme: 'default' }, t)
+    for (const key of mintComponents) expect(t.appConfig.ui).not.toHaveProperty(key)
+  })
+
+  it('keeps the app\'s own component overrides under every theme, merged before the theme\'s', () => {
+    const t = targets({ button: { slots: { base: 'app-button' } } })
+    applyAppearance({ colorMode: 'light', theme: 'mint' }, t)
+    expect((t.appConfig.ui.button as { slots: { base: string } }).slots.base).toMatch(/^app-button /)
+    applyAppearance({ colorMode: 'light', theme: 'default' }, t)
+    expect(t.appConfig.ui.button).toEqual({ slots: { base: 'app-button' } })
+  })
+
+  it('restores the starting icons when going back to the Default theme', () => {
+    const t = targets()
+    applyAppearance({ colorMode: 'light', theme: 'cobalt' }, t)
+    applyAppearance({ colorMode: 'light', theme: 'default' }, t)
+    expect(t.appConfig.ui.icons).toMatchObject({ ...uiOf('default').icons, custom: 'i-lucide-star' })
   })
 
   it('clears colorMode.unknown so the module mount hook cannot restore its own preference', () => {
-    const t = { ...targets(), colorMode: { preference: 'system', unknown: true } }
+    const t = targets()
+    t.colorMode.unknown = true
     applyAppearance(valid, t)
     expect(t.colorMode.unknown).toBe(false)
   })
 
   it('is idempotent', () => {
     const t = targets()
-    applyAppearance(valid, t)
-    applyAppearance(valid, t)
-    expect(t.colorMode.preference).toBe('dark')
-    expect(t.appConfig.ui.colors).toEqual(colorsOf('parchment'))
+    applyAppearance({ colorMode: 'dark', theme: 'mint' }, t)
+    const once = structuredClone(t.appConfig.ui)
+    applyAppearance({ colorMode: 'dark', theme: 'mint' }, t)
+    expect(t.appConfig.ui).toEqual(once)
   })
 
   it('overwrites a previous theme with every color alias of the next one', () => {
@@ -141,8 +197,38 @@ describe('applyAppearance', () => {
     applyAppearance(valid, t)
     applyAppearance({ colorMode: 'light', theme: 'default' }, t)
     expect(t.colorMode.preference).toBe('light')
-    expect(t.appConfig.ui.colors).toEqual(colorsOf('default'))
+    expect(t.appConfig.ui.colors).toEqual(uiOf('default').colors)
     expect(t.appConfig.ui.colors).toMatchObject({ primary: 'green', neutral: 'slate' })
+  })
+})
+
+describe('themeStyleElement', () => {
+  function fakeDocument() {
+    const elements = new Map<string, { id: string, textContent: string | null }>()
+    const appended: unknown[] = []
+    return {
+      appended,
+      doc: {
+        getElementById: (id: string) => elements.get(id) ?? null,
+        createElement: () => ({ id: '', textContent: null as string | null }),
+        head: {
+          appendChild: (el: { id: string, textContent: string | null }) => {
+            elements.set(el.id, el)
+            appended.push(el)
+            return el
+          }
+        }
+      }
+    }
+  }
+
+  it('appends one style element to the head and reuses it afterwards', () => {
+    const { doc, appended } = fakeDocument()
+    const first = themeStyleElement(doc as never)
+    const second = themeStyleElement(doc as never)
+    expect(first).toBe(second)
+    expect(appended).toEqual([first])
+    expect((first as unknown as { id: string }).id).toBe(THEME_STYLE_ID)
   })
 })
 
