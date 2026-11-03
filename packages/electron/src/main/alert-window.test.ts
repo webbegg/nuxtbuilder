@@ -5,7 +5,8 @@ import {
   ALERT_WINDOW_SIZE,
   buildAlertWindowOptions,
   createAlertWindows,
-  type AlertWindowLike
+  type AlertWindowLike,
+  type AlertWindows
 } from './alert-window'
 
 const BASE = {
@@ -88,7 +89,12 @@ interface FakeWindow {
 const ORIGIN = 'http://127.0.0.1:4000'
 const CURSOR_AREA = { x: 1440, y: 25, width: 1920, height: 1055 }
 
-function setup() {
+function setup(): {
+  alerts: AlertWindows
+  windows: FakeWindow[]
+  createWindow: Mock<(options: BrowserWindowConstructorOptions) => AlertWindowLike>
+  log: { error: Mock }
+} {
   const windows: FakeWindow[] = []
   const log = { error: vi.fn() }
   const createWindow = vi.fn((options: BrowserWindowConstructorOptions): AlertWindowLike => {
@@ -111,7 +117,8 @@ function setup() {
     windows.push(window)
     return {
       ...window,
-      on: (event, listener) => void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+      on: (event, listener) =>
+        void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
       once: (event, listener) =>
         void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
       webContents: { send: window.send }
@@ -225,16 +232,20 @@ describe('createAlertWindows', () => {
     expect(windows).toHaveLength(2)
   })
 
-  it.each(['calendar/alert', '//evil.example/alert', '/\\evil.example/alert', 'https://evil.example/', '', 42])(
-    'refuses the route %j, which is not an app path, and opens nothing',
-    (route) => {
-      const { alerts, windows } = setup()
-      expect(() => alerts.forPlugin('calendar').open(route as string, {})).toThrow(
-        /must be an app path/
-      )
-      expect(windows).toHaveLength(0)
-    }
-  )
+  it.each([
+    'calendar/alert',
+    '//evil.example/alert',
+    '/\\evil.example/alert',
+    'https://evil.example/',
+    '',
+    42
+  ])('refuses the route %j, which is not an app path, and opens nothing', (route) => {
+    const { alerts, windows } = setup()
+    expect(() => alerts.forPlugin('calendar').open(route as string, {})).toThrow(
+      /must be an app path/
+    )
+    expect(windows).toHaveLength(0)
+  })
 
   it('logs a page that fails to load, naming the plugin', async () => {
     const { alerts, windows, log } = setup()

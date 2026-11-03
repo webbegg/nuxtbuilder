@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { ALERT_DATA_CHANNEL } from '../main/alert-window'
 import { createOnAlertData, type IpcRendererLike } from './alert-data'
 
-function fakeIpcRenderer() {
+function fakeIpcRenderer(): {
+  ipcRenderer: IpcRendererLike
+  emit: (channel: string, ...args: unknown[]) => void
+  count: (channel: string) => number
+} {
   const listeners = new Map<string, Set<(event: unknown, ...args: unknown[]) => void>>()
   const ipcRenderer: IpcRendererLike = {
     on: (channel, listener) => {

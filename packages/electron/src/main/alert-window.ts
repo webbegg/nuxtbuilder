@@ -15,7 +15,10 @@ export interface AlertWindowOptionsInput {
 }
 
 /** Centers `size` on `area`, never starting left of or above it. */
-function centerOn(area: Rectangle, size: { width: number; height: number }): { x: number; y: number } {
+function centerOn(
+  area: Rectangle,
+  size: { width: number; height: number }
+): { x: number; y: number } {
   return {
     x: area.x + Math.max(0, Math.round((area.width - size.width) / 2)),
     y: area.y + Math.max(0, Math.round((area.height - size.height) / 2))
