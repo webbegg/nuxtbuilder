@@ -58,7 +58,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `onStart(hook)` | Runs once the host is ready (every plugin registered), with or without a window. A failure fails the startup |
 | `onStop(hook)` | Runs when the app quits, within the host's shutdown timeout. A failure is logged |
 | `onResume(hook)` | Runs when the system wakes from sleep. A failure is logged |
-| `tray.set(items)` / `tray.clear()` | Sets (or updates) and clears the plugin's own group of tray items, `DesktopTrayItem` `{ label, enabled?, click }`. The group is keyed by the plugin id. Shown in background mode only |
+| `tray.set(items)` / `tray.clear()` | Sets (or updates) and clears the plugin's own group of tray items, `DesktopTrayItem` `{ label, enabled?, click }` (a `click` that throws is caught and logged). The group is keyed by the plugin id. Shown in background mode only |
 | `signIn(provider, options?)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider` and optionally `{ signal }` to cancel it, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |

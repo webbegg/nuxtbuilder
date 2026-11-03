@@ -708,6 +708,24 @@ describe('registerPluginContributions: tray items', () => {
     expect(click).toHaveBeenCalledOnce()
   })
 
+  it('logs a click callback that throws, naming the plugin, instead of letting it escape', async () => {
+    const failure = new Error('boom')
+    const { plugins, log } = await registered([
+      plugin('a', [], ({ tray }) =>
+        tray.set([
+          {
+            label: 'Go',
+            click: () => {
+              throw failure
+            }
+          }
+        ])
+      )
+    ])
+    expect(() => plugins.trayGroups()[0]?.items[0]?.click()).not.toThrow()
+    expect(log.error).toHaveBeenCalledWith('[plugins] "a" failed to handle a tray click', failure)
+  })
+
   it('shows the items as they were set, even if the plugin mutates its array later', async () => {
     const items = [{ label: 'A', click: () => {} }]
     const { plugins } = await registered([plugin('a', [], ({ tray }) => tray.set(items))])

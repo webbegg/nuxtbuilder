@@ -40,7 +40,7 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   guard: (event: E) => void
   /** Time allowed per plugin to load its module and finish `register`, and to run its start hooks. */
   timeoutMs?: number
-  /** Where failing stop and resume hooks are reported. */
+  /** Where failing stop and resume hooks, and tray clicks that throw, are reported. */
   log?: Pick<Console, 'error'>
   /** The alert window of a plugin, by plugin id (see `createAlertWindows`). */
   alertsFor?: (pluginId: string) => DesktopAlerts
@@ -186,7 +186,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       onResume: hook('onResume', state.resume),
       tray: {
         set: (items) => {
-          state.tray = items.map(toTrayItem)
+          state.tray = items.map((item) =>
+            toTrayItem(item, (error) => log.error(`[plugins] "${id}" failed to handle a tray click`, error))
+          )
           trayChanged()
         },
         clear: () => {
@@ -333,9 +335,22 @@ const storageUnavailable = (): DesktopStorage => {
   return { get: unavailable, set: unavailable, delete: unavailable }
 }
 
-/** Copies a plugin's item into the host's menu shape, so later mutations do not leak in. */
-function toTrayItem({ label, enabled, click }: DesktopTrayItem): TrayMenuGroup['items'][number] {
+/**
+ * Copies a plugin's item into the host's menu shape, so later mutations do not leak in. A click
+ * callback that throws goes to `onError` instead of escaping into Electron's menu handling.
+ */
+function toTrayItem(
+  { label, enabled, click }: DesktopTrayItem,
+  onError: (error: unknown) => void
+): TrayMenuGroup['items'][number] {
+  const safeClick = (): void => {
+    try {
+      click()
+    } catch (error) {
+      onError(error)
+    }
+  }
   return enabled === undefined
-    ? { type: 'normal', label, click }
-    : { type: 'normal', label, enabled, click }
+    ? { type: 'normal', label, click: safeClick }
+    : { type: 'normal', label, enabled, click: safeClick }
 }
