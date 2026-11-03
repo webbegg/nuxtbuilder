@@ -85,6 +85,10 @@ interface Network {
   offline: boolean
   refused?: boolean
   hold?: Promise<void>
+  /** The access token the token endpoint gives (`access-1` by default). */
+  accessToken?: string
+  /** How many times the token endpoint was asked to refresh. */
+  refreshes: number
 }
 
 /**
@@ -98,9 +102,10 @@ function fakeFetch(calendar: FakeGoogleCalendar, network: Network): typeof fetch
     const json = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
     if (url.href === TOKEN_URL) {
+      network.refreshes++
       return network.refused
         ? json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' })
-        : json(200, { access_token: 'access-1', expires_in: 3600 })
+        : json(200, { access_token: network.accessToken ?? 'access-1', expires_in: 3600 })
     }
     if (url.href.startsWith(EVENTS_URL)) await network.hold
     const answer = calendar.respond(url, new Headers(init?.headers))
@@ -127,7 +132,7 @@ async function started(options: Options = {}) {
   const calendar = options.calendar ?? fakeGoogleCalendar()
   const clock = options.clock ?? fakeClock(NOW)
   const storage = options.storage ?? fakeStorage()
-  const network: Network = { offline: options.offline ?? false }
+  const network: Network = { offline: options.offline ?? false, refreshes: 0 }
   const log = { error: vi.fn() }
   const ctx = fakeContext(storage, options.signedOut ?? false)
   const before = calendar.requests.length
@@ -378,6 +383,55 @@ describe('google-calendar sync: network failures', () => {
     expect(alerted()).toEqual(['standup'])
     network.offline = false
     await clock.advance(SYNC_MS)
+    expect(queries()).toHaveLength(2)
+  })
+})
+
+describe('google-calendar sync: an access token Google no longer accepts', () => {
+  it('refreshes the access token on a 401 and syncs again with the new one, in the same sync', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * MINUTE))
+    const { clock, network, alerted, queries, log } = await started({ calendar })
+    const refreshes = network.refreshes
+    calendar.put(event('review', NOW + 2 * MINUTE))
+    calendar.acceptOnly('access-2')
+    network.accessToken = 'access-2'
+
+    await clock.advance(SYNC_MS)
+
+    expect(network.refreshes).toBe(refreshes + 1)
+    expect(queries()).toHaveLength(3)
+    expect(alerted()).toEqual(['standup', 'review'])
+    expect(log.error).not.toHaveBeenCalled()
+  })
+
+  it('retries only once: a second 401 fails the sync and keeps the meetings', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 2 * MINUTE))
+    const { clock, network, alerted, queries, log } = await started({ calendar })
+    const refreshes = network.refreshes
+    calendar.acceptOnly('access-2')
+
+    await clock.advance(SYNC_MS)
+
+    expect(network.refreshes).toBe(refreshes + 1)
+    expect(queries()).toHaveLength(3)
+    expect(alerted()).toEqual(['standup'])
+    expect(log.error).toHaveBeenCalled()
+  })
+
+  it('asks to sign in again when the refresh after a 401 finds the session revoked', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { summary: 'Planning' }))
+    const { clock, network, storage, queries, trayLabels } = await started({ calendar })
+    calendar.acceptOnly('access-2')
+    network.refused = true
+
+    await clock.advance(SYNC_MS)
+
+    expect(trayLabels()).toEqual(['Sign in to Google…'])
+    expect(storage.values.has('sync')).toBe(false)
+    await clock.advance(5 * SYNC_MS)
     expect(queries()).toHaveLength(2)
   })
 })

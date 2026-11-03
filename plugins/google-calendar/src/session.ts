@@ -25,8 +25,11 @@ export interface GoogleSessionOptions {
 }
 
 export interface GoogleSession {
-  /** A current access token, refreshed when needed; `undefined` when signed out or offline. */
-  accessToken(): Promise<string | undefined>
+  /**
+   * A current access token, refreshed when needed; `undefined` when signed out or offline.
+   * `refresh` gets a new one even before the current one expires (Google refused it).
+   */
+  accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
 }
 
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
@@ -247,9 +250,9 @@ export function registerGoogleSession(
     }
   }
 
-  const accessToken = async (): Promise<string | undefined> => {
+  const accessToken = async ({ refresh: force = false } = {}): Promise<string | undefined> => {
     if (state.status !== 'signed-in') return undefined
-    if (access && access.expiresAt - EXPIRY_MARGIN_MS > now()) return access.token
+    if (!force && access && access.expiresAt - EXPIRY_MARGIN_MS > now()) return access.token
     const session = state.session
     if (refreshing?.session !== session) {
       const current = { session, result: refresh(session) }

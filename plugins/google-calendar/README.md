@@ -73,6 +73,9 @@ occurrence of a recurring event is its own event), with the session's access tok
   sign-in; then every 90 seconds (counted after each sync ends), and at once on wake from sleep.
   A sync under way is shared, never run twice.
 - **410 GONE** (the sync token is no longer valid) runs a full sync at once.
+- **401** (Google no longer accepts the access token, even one not yet expired) refreshes the
+  access token and runs the sync once more with the new one. A second 401 fails the sync; a
+  refresh that finds the session revoked signs out, so the tray asks to sign in again.
 - **Failures.** A network error, an HTTP error, a request taking over 30 seconds, a failing later
   page or no access token (Google unreachable) changes nothing: the last known meetings stay and
   the next tick tries again. A sync applies only once every page arrived.

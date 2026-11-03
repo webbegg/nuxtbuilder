@@ -36,8 +36,11 @@ export interface SyncTimers {
 export interface CalendarSyncOptions {
   /** Where the synced meetings go; the main module alerts from it. */
   meetings: MutableMeetingSet
-  /** A current access token, or `undefined` when signed out or Google cannot be reached. */
-  accessToken(): Promise<string | undefined>
+  /**
+   * A current access token, or `undefined` when signed out or Google cannot be reached.
+   * `refresh` asks for a new one even if the current one has not expired.
+   */
+  accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
   /** Keeps the sync token and the last known meetings across restarts. */
   storage: DesktopStorage
   fetch: typeof fetch
@@ -65,6 +68,9 @@ export interface CalendarSync {
 /** Google answers 410 GONE when a sync token is no longer valid: a full sync is needed. */
 class SyncTokenExpired extends Error {}
 
+/** Google answers 401 when it no longer accepts the access token, even one not yet expired. */
+class AccessTokenRefused extends Error {}
+
 interface EventsPage {
   items?: CalendarEvent[]
   nextPageToken?: unknown
@@ -91,7 +97,7 @@ interface StoredState {
  * event is its own event) and keeps the `nextSyncToken` of the last page; later syncs send it
  * and apply only what changed: a qualifying event is set, anything else (cancelled, declined,
  * no longer qualifying) is removed. A 410 GONE answer runs a full sync instead, and so does a
- * day passing since the last one. A failed sync (network, HTTP error, no access token) changes
+ * day passing since the last one. A 401 refreshes the access token and runs the sync once more. A failed sync (network, HTTP error, no access token) changes
  * nothing and is tried again on the next tick. The state is stored after each sync, so the
  * last known meetings alert after a restart even offline.
  */
@@ -136,6 +142,7 @@ export function createCalendarSync({
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })
       if (response.status === 410) throw new SyncTokenExpired('The sync token is no longer valid')
+      if (response.status === 401) throw new AccessTokenRefused('Google Calendar answered HTTP 401')
       if (!response.ok) throw new Error(`Google Calendar answered HTTP ${response.status}`)
       const page = (await response.json()) as EventsPage
       events.push(...(Array.isArray(page.items) ? page.items : []))
@@ -214,7 +221,16 @@ export function createCalendarSync({
     try {
       const token = await accessToken()
       if (token === undefined) return
-      const next = await fetchChanges(token)
+      let next: SyncState
+      try {
+        next = await fetchChanges(token)
+      } catch (error) {
+        if (!(error instanceof AccessTokenRefused)) throw error
+        // Once: a fresh token, then the same sync again. A revoked session signs out instead.
+        const fresh = await accessToken({ refresh: true })
+        if (fresh === undefined || started !== generation) return
+        next = await fetchChanges(fresh)
+      }
       if (started !== generation || !active) return
       state = next
       publish()

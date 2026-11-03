@@ -132,7 +132,7 @@ export function createGoogleCalendarMain({
       meetingSet = synced
       sync = createCalendarSync({
         meetings: synced,
-        accessToken: () => session.accessToken(),
+        accessToken: (options) => session.accessToken(options),
         storage,
         fetch,
         now,

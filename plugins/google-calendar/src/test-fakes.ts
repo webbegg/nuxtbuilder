@@ -128,6 +128,7 @@ export function fakeGoogleCalendar({ pageSize = 2, accessToken = 'access-1' } = 
   const pages = new Map<string, { items: GoogleEvent[]; syncToken: string }>()
   const failures: CalendarFailure[] = []
   const requests: URL[] = []
+  let accepted = accessToken
 
   const timeOf = (time: GoogleEvent['start']): number =>
     Date.parse(time?.dateTime ?? `${time?.date}T00:00:00Z`)
@@ -184,6 +185,10 @@ export function fakeGoogleCalendar({ pageSize = 2, accessToken = 'access-1' } = 
     invalidateSyncTokens() {
       epoch++
     },
+    /** From now on accepts only `token`, as when Google revokes an access token before it expires. */
+    acceptOnly(token: string) {
+      accepted = token
+    },
     /** Answers the next calendar requests with `failures`, one each, in order. */
     fail(...next: CalendarFailure[]) {
       failures.push(...next)
@@ -195,7 +200,7 @@ export function fakeGoogleCalendar({ pageSize = 2, accessToken = 'access-1' } = 
       const failure = failures.shift()
       if (failure === 'network') return 'network'
       if (failure !== undefined && failure !== 'pass') return { body: {}, ...failure }
-      if (headers.get('authorization') !== `Bearer ${accessToken}`) {
+      if (headers.get('authorization') !== `Bearer ${accepted}`) {
         return { status: 401, body: { error: { code: 401, message: 'Invalid Credentials' } } }
       }
       return list(url)
