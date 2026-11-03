@@ -61,6 +61,12 @@ interface DesktopApi {
    * or while the window shows a page of another plugin, are not delivered.
    */
   onPush(channel: string, listener: (data: unknown) => void): () => void
+  /**
+   * The absolute path of a `File` the user dropped onto the page or picked with a file input,
+   * or `''` for a `File` built in the page. Electron removed `File.path`; this is its
+   * replacement (`webUtils.getPathForFile`), resolved in the preload without IPC.
+   */
+  pathForFile(file: File): string
 }
 
 interface Window {
