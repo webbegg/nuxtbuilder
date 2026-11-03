@@ -1,4 +1,4 @@
-import { defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
+import { createTrayParts, defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { watchClockChanges } from './clock'
 import type { RuntimeDeps, Timers } from './deps'
@@ -13,7 +13,6 @@ import {
 } from './meetings'
 import { registerGoogleSession, type GoogleClient } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
-import { createTrayParts } from './tray'
 
 /** The runtime deps default to the real clock, timers, console and fetch. */
 export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
