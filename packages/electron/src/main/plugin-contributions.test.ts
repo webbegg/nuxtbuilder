@@ -285,7 +285,8 @@ describe('registerPluginContributions', () => {
       'openExternal',
       'signIn',
       'secrets',
-      'storage'
+      'storage',
+      'devSeed'
     ])
   })
 })
@@ -902,6 +903,13 @@ describe('registerPluginContributions: sign-in and secrets', () => {
     expect(storage.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
     await expect(contexts.get('a')!.storage.get('handled')).resolves.toEqual({ standup: 1 })
     await expect(contexts.get('b')!.storage.get('handled')).resolves.toBeUndefined()
+  })
+
+  it('tells each plugin whether it is seeded, not seeded by default', async () => {
+    const contexts = await registerTwo((id) => (id === 'a' ? { devSeed: true } : {}))
+
+    expect(contexts.get('a')!.devSeed).toBe(true)
+    expect(contexts.get('b')!.devSeed).toBe(false)
   })
 
   it("hands signIn to the host's sign-in capability, usable after registration", async () => {

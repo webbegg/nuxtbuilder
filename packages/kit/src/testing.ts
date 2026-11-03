@@ -37,8 +37,8 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
  * ```
  *
  * Every member works in memory and records into the fields above; `signIn` rejects unless
- * given. A member in `overrides` (such as a test runner's mock) replaces the fake's own, which
- * then records nothing.
+ * given, and `devSeed` is `false` unless given. A member in `overrides` (such as a test
+ * runner's mock) replaces the fake's own, which then records nothing.
  */
 export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = object>(
   overrides: O = {} as O
@@ -75,7 +75,8 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       get: async (key) => copy(ctx.storedValues.get(key)),
       set: async (key, value) => void ctx.storedValues.set(key, copy(value)),
       delete: async (key) => void ctx.storedValues.delete(key)
-    }
+    },
+    devSeed: false
   }
   return Object.assign(ctx, overrides)
 }
