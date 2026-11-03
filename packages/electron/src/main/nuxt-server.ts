@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 import { TimeoutError, withTimeout } from './timeout'
 
 /** Nitro must only ever be reachable from this machine. */

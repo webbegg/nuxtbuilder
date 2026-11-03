@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type {
-  DesktopSignInErrorCode,
-  DesktopSignInOptions,
-  DesktopSignInProvider,
-  DesktopSignInTokens
+import {
+  errorMessage,
+  type DesktopSignInErrorCode,
+  type DesktopSignInOptions,
+  type DesktopSignInProvider,
+  type DesktopSignInTokens
 } from '@nuxtbuilder/kit/main'
-import { errorMessage } from './error-message'
 
 /** How long the user has to finish signing in before the flow gives up and frees its port. */
 export const SIGN_IN_TIMEOUT_MS = 5 * 60_000

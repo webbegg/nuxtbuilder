@@ -3,6 +3,7 @@
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
 export type { DesktopAppConfig, DesktopMainContribution } from './types'
+export { errorMessage } from './shared'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.
