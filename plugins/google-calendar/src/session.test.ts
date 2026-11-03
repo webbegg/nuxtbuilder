@@ -108,7 +108,6 @@ async function started(
     meetings: [],
     log,
     now: () => clock.now,
-    watchClock: () => () => {},
     google,
     fetch
   })(ctx)
@@ -374,7 +373,6 @@ describe('google-calendar session: across restarts', () => {
     vi.mocked(ctx.secrets.get).mockRejectedValueOnce(new Error('Cannot read the secrets of plugin "google-calendar"'))
     await createGoogleCalendarMain({
       meetings: [],
-      watchClock: () => () => {},
       google: CLIENT,
       fetch: fakeFetch(refreshed).fetch
     })(ctx)

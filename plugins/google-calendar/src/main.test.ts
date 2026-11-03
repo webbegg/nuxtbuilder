@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { fakeClock as fakeClockAt, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
 import { createMeetingSet, type Meeting, type MeetingSet } from './meetings'
-import { fakeClock as fakeClockAt, type FakeClock } from './test-fakes'
 
 const NOW = Date.UTC(2026, 10, 3, 9, 59, 30)
 const MINUTE = 60_000
@@ -38,17 +37,17 @@ const later: Meeting = {
  * A fake main-module context; the alerts and the browser are mocks, and `storage` (spied on)
  * is backed by `storedValues`, so a second plugin instance can share it.
  */
-function fakeContext(storedValues = new Map<string, unknown>()) {
+function fakeContext(storedValues = new Map<string, unknown>(), clock?: FakeClock) {
   return fakeDesktopMainContext(
     {
       alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
       openExternal: vi.fn<(url: string) => Promise<void>>(async () => {})
     },
-    { storedValues, spy: vi.fn }
+    { storedValues, spy: vi.fn, clock }
   )
 }
 
-/** A fake clock starting at `NOW` (see `test-fakes.ts`). */
+/** A fake clock starting at `NOW` (the kit's `fakeClock`). */
 const fakeClock = (start = NOW) => fakeClockAt(start)
 
 /** Registers the plugin with `meetings`, runs its start hook and returns the context. */
@@ -63,12 +62,11 @@ async function started(
   } = {}
 ) {
   const clock = options.clock ?? fakeClock()
-  const ctx = options.ctx ?? fakeContext(options.storedValues)
+  const ctx = options.ctx ?? fakeContext(options.storedValues, clock)
   await createGoogleCalendarMain({
     meetings,
     now: clock.now,
     timers: clock.timers,
-    watchClock: clock.watchClock,
     log: options.log ?? { error: vi.fn() }
   })(ctx)
   for (const hook of ctx.hooks.start) await hook()
@@ -295,13 +293,14 @@ describe('google-calendar main module: sleep and clock changes', () => {
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later))
   })
 
-  it('stops watching the clock and planning when the app quits', async () => {
+  it('stops planning when the app quits, even on a later clock change', async () => {
     const { ctx, stop, clock } = await started([later])
-    expect(clock.watching()).toBe(1)
     await stop()
-    expect(clock.watching()).toBe(0)
     expect(clock.pendingTimers()).toBe(0)
-    await clock.advanceTo(later.start)
+    clock.setWall(later.start)
+    await clock.clockChanged()
+    expect(clock.pendingTimers()).toBe(0)
+    await clock.advanceTo(later.start + MINUTE)
     expect(ctx.alerts.open).not.toHaveBeenCalled()
   })
 })
