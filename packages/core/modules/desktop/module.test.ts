@@ -143,6 +143,19 @@ describe('desktop collector module', () => {
     )
   }, 60_000)
 
+  it('lists the app\'s tray icon and its @Nx variants in packaged-files.json', async () => {
+    const read = await generateWith({ desktop: { tray: { icon: './build/trayTemplate.png' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([
+      'build/trayTemplate.png',
+      'build/trayTemplate@*x.png'
+    ])
+  }, 60_000)
+
+  it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
+    const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
+  }, 60_000)
+
   it('fails Nuxt startup (not just the template) when two plugins declare the same channel', async () => {
     const a = { id: 'a', entry: join(rootDir, 'main-notes.mjs'), channels: ['plugin:a:x'] }
     const b = { id: 'b', entry: join(rootDir, 'main-clock.mjs'), channels: ['plugin:a:x'] }
