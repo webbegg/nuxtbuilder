@@ -69,6 +69,25 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 `openExternal`, `signIn`, `secrets` and `storage` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
+### `createTrayParts(tray)` (`@nuxtbuilder/kit/main`)
+
+Splits the plugin's one tray group into parts, so several parts of a plugin can each keep
+their own items without overwriting each other. Each `part()` is a `DesktopTray` whose `set`
+and `clear` change only that part's items. The group shows every part's items in the order
+the parts were created (an update does not reshuffle the menu), and is cleared when no part
+has items.
+
+```ts
+export default defineDesktopMain(({ tray }) => {
+  const parts = createTrayParts(tray)
+  const session = parts.part() // always shown first
+  const status = parts.part()
+  status.set([{ label: 'Up to date', enabled: false, click: () => {} }])
+  session.set([{ label: 'Sign in…', click: () => { /* ... */ } }])
+  session.clear() // the status item stays
+})
+```
+
 ## `fakeDesktopMainContext` (`@nuxtbuilder/kit/testing`)
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
