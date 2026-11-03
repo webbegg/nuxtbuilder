@@ -1,0 +1,42 @@
+{
+  "name": "indaface",
+  "private": true,
+  "type": "module",
+  "productName": "Indaface",
+  "version": "1.0.0",
+  "description": "Indaface desktop app built on NuxtBuilder",
+  "author": "example.com",
+  "main": "./out/main/index.cjs",
+  "scripts": {
+    "dev": "pnpm run --parallel \"/^dev:/\"",
+    "dev:nuxt": "nuxt dev",
+    "dev:electron": "electron-vite dev",
+    "start": "electron-vite preview",
+    "build": "nuxt build",
+    "build:nuxt": "nuxtbuilder-build-nuxt",
+    "build:electron": "electron-vite build",
+    "build:unpack": "pnpm build:nuxt && pnpm build:electron && electron-builder --dir",
+    "build:win": "pnpm build:nuxt && pnpm build:electron && electron-builder --win",
+    "build:mac": "pnpm build:nuxt && pnpm build:electron && electron-builder --mac",
+    "build:linux": "pnpm build:nuxt && pnpm build:electron && electron-builder --linux",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare && electron-builder install-app-deps",
+    "lint": "eslint .",
+    "typecheck": "nuxt typecheck"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
+    "@nuxtbuilder/core": "workspace:*",
+    "@nuxtbuilder/electron": "workspace:*",
+    "electron": "^39.2.6",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^5.0.0",
+    "eslint": "^10.12.0",
+    "eslint-plugin-better-tailwindcss": "^4.7.0",
+    "nuxt": "^4.6.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vite": "^7.2.6",
+    "vue-tsc": "^3.3.12"
+  }
+}
