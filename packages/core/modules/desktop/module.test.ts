@@ -163,6 +163,19 @@ describe('desktop collector module', () => {
     )
   }, 60_000)
 
+  it('lists the app\'s tray icon and its @Nx variants in packaged-files.json', async () => {
+    const read = await generateWith({ desktop: { tray: { icon: './build/trayTemplate.png' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([
+      'build/trayTemplate.png',
+      'build/trayTemplate@*x.png'
+    ])
+  }, 60_000)
+
+  it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
+    const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
+  }, 60_000)
+
   it('writes the options the app sets for a plugin into its main contribution', async () => {
     const read = await generateWith(
       { calendar: { clientId: 'app-client-id', clientSecret: 'app-client-secret' } },

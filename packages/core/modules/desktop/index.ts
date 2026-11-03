@@ -11,6 +11,7 @@ import {
   renderGeneralSettingsSections,
   renderGeneralSettingsSectionTypes,
   renderMainContributions,
+  renderPackagedFiles,
   renderTailwindSources
 } from './render'
 
@@ -110,6 +111,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/app-config.mjs',
       write: true,
       getContents: () => renderAppConfig(options)
+    })
+
+    // The files the app ships for the host to load at runtime (the tray icon), for the base
+    // packaging config of `@nuxtbuilder/electron`.
+    addTemplate({
+      filename: 'desktop/packaged-files.json',
+      write: true,
+      getContents: () => renderPackagedFiles(options)
     })
 
     // Imported by the Settings → General page (`#build/desktop/general-settings-sections`).

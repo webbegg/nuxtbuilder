@@ -7,13 +7,31 @@ the `@nuxtbuilder/plugin-hello` plugin and owns its Electron config. Copy it to 
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello']` |
 | `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
-| `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
-| `electron-builder.yml`, `build/` | Packaging config and icons |
+| `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
+| `electron-builder.yml`, `build/` | The app's identity over the framework's base packaging config, and its icons |
+| `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |
 | `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
 
 The app shell, appearance settings, window chrome, SPA mode (`ssr: false`) and the Electron Nitro
 preset come from the core layer, and their tests run in `packages/core`. Adding a plugin takes a
 dependency and a `modules` entry; see [Writing a plugin](../../docs/writing-a-plugin.md).
+
+## Presets for a new app
+
+A new app copies this folder and changes only what is its own. Each config file is thin because it
+extends a framework preset:
+
+| File | Preset | What the app keeps |
+| --- | --- | --- |
+| `nuxt.config.ts` | The `@nuxtbuilder/core` layer, which also sets the default ESLint stylistic options (`eslint.config.stylistic`) | Its plugins (`modules`), its `desktop` section, its title |
+| `eslint.config.mjs` | `appLintConfig` from `@nuxtbuilder/core/eslint`: Tailwind class checks against core's stylesheet; `out` and `dist` ignored | Its own rules, as more arguments to `withNuxt` |
+| `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite`: main and preload from the framework, the app root read from the working directory | Options only to override (`appRoot`, `bundle`, `main`, `preload`) |
+| `electron-builder.yml` | `extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts`: the output folders, `out/` in the asar, the Nuxt output as `resources/nuxt`, the tray icon from `desktop.tray.icon` | `appId`, `productName`, `win.executableName`, `linux.executableName`; its icons go in `build/` |
+| `tsconfig.json` | The standard Nuxt file: it references the configs Nuxt generates in `.nuxt/` | Nothing (TypeScript does not inherit `references` through `extends`, so there is no shared base) |
+
+The tray icon is packaged with its `@2x` variant: the core layer lists it in
+`.nuxt/desktop/packaged-files.json` and the base packaging config adds it to `files`. Keep the icon
+inside the app folder.
 
 ## Development
 
@@ -45,8 +63,8 @@ process owns the server lifecycle.
 | `pnpm start` | `electron-vite preview`: see below |
 | `pnpm build` / `pnpm preview` | Plain `nuxt build` / `nuxt preview`. No `start()` entry, so not for the desktop app |
 
-`electron-builder.yml` packs only `out/` (the electron-vite output) into the asar and ships `.output`
-as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
+The base packaging config packs only `out/` (the electron-vite output, plus the tray icon) into the
+asar and ships `.output` as `resources/nuxt`. Keep the Electron-only tooling (`electron`, `electron-builder`, `electron-vite`,
 `@nuxtbuilder/*`, `nuxt`) and plugins in `devDependencies`: electron-builder copies `dependencies`
 into the asar, and main is bundled by electron-vite. Main and preload are emitted as
 `out/main/index.cjs` and `out/preload/index.cjs` (CommonJS, as the sandboxed preload requires), so

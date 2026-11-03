@@ -1,7 +1,11 @@
-import { createTrayParts, defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
+import {
+  createTrayParts,
+  defineDesktopMain,
+  nodeTimers,
+  type DesktopMainRegister
+} from '@nuxtbuilder/kit/main'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
-import { watchClockChanges } from './clock'
-import type { RuntimeDeps, Timers } from './deps'
+import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
 import { createHandledMeetings } from './handled'
 import {
@@ -24,11 +28,6 @@ export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
    * framework seeds the plugin (`ctx.devSeed`).
    */
   meetings?: readonly Meeting[] | MeetingSet
-  /**
-   * Calls `onChange` whenever the wall clock or the time zone changes, until the returned
-   * function is called. Defaults to `watchClockChanges` (see `clock.ts`).
-   */
-  watchClock?: (onChange: () => void) => () => void
   /** The Google OAuth client; without one, sign-in is not possible. */
   google?: GoogleClient
   /**
@@ -36,14 +35,6 @@ export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
    * the system's locale and time zone, with the weekday when it is not today.
    */
   formatTime?: (at: number, now: number) => string
-}
-
-/** The longest delay `setTimeout` accepts; a later alert time is planned again on the way. */
-const MAX_TIMER_MS = 2 ** 31 - 1
-
-const nodeTimers: Timers = {
-  setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>)
 }
 
 const isMeetingSet = (meetings: readonly Meeting[] | MeetingSet): meetings is MeetingSet =>
@@ -100,13 +91,12 @@ export function createGoogleCalendarMain({
   meetings,
   now = Date.now,
   timers = nodeTimers,
-  watchClock = watchClockChanges,
   log = console,
   google,
   fetch = globalThis.fetch,
   formatTime = formatLocalTime
 }: GoogleCalendarMainOptions): DesktopMainRegister {
-  return defineDesktopMain(({ handle, onStart, onStop, onResume, alerts, openExternal, storage, tray, ...ctx }) => {
+  return defineDesktopMain(({ handle, onStart, onStop, onResume, onClockChange, alerts, openExternal, storage, tray, ...ctx }) => {
     // One tray group, two parts: the session's sign-in item, then the next meeting.
     const trayParts = createTrayParts(tray)
     const sessionTray = trayParts.part()
@@ -139,7 +129,7 @@ export function createGoogleCalendarMain({
     let shown: string | undefined
     let timer: unknown
     let running = false
-    /** Stops watching the clock and the meeting set. */
+    /** Stops watching the meeting set. */
     let unwatch: (() => void)[] = []
 
     /** Lists `next` in the alert: opens it, sends it changed data, or closes it when empty. */
@@ -178,7 +168,7 @@ export function createGoogleCalendarMain({
         handled.nextEnd(at),
         upcoming?.start
       )
-      if (next !== undefined) timer = timers.setTimeout(plan, Math.min(next - at, MAX_TIMER_MS))
+      if (next !== undefined) timer = timers.setTimeout(plan, next - at)
     }
 
     /** Shows `meeting` as the next one in the tray, or nothing. */
@@ -205,10 +195,11 @@ export function createGoogleCalendarMain({
       // Before the session's start hook, which starts syncing once it finds a stored session.
       await Promise.all([handled.load(), sync?.load()])
       running = true
-      unwatch = [watchClock(plan), meetingSet.onChange(plan)]
+      unwatch = [meetingSet.onChange(plan)]
       plan()
     })
     onResume(plan)
+    onClockChange(plan)
     onStop(async () => {
       running = false
       cancelTimer()

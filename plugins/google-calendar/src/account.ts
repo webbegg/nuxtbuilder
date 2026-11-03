@@ -2,6 +2,8 @@
 // it. Shared by the main module and the settings section, so it stays free of Nuxt and
 // Electron imports.
 
+import type { OAuthAccount } from '@nuxtbuilder/kit/shared'
+
 export const ACCOUNT_CHANNELS = {
   /** Answers the current `GoogleAccount`. */
   account: 'plugin:google-calendar:account',
@@ -11,15 +13,11 @@ export const ACCOUNT_CHANNELS = {
   signOut: 'plugin:google-calendar:sign-out'
 } as const
 
-export type GoogleAccount =
-  /** No OAuth client was configured at build time, so sign-in is not possible. */
-  | { status: 'unconfigured' }
-  /** Signed out. `error` says why the last sign-in failed, also one started from the tray. */
-  | { status: 'signed-out'; error?: string }
-  /** A browser sign-in is under way. */
-  | { status: 'signing-in' }
-  /**
-   * Signed in. `error` says why Google refuses to refresh the session's access token for a
-   * reason signing in again would not fix, such as a misconfigured OAuth client.
-   */
-  | { status: 'signed-in'; email: string; error?: string }
+/**
+ * The Google account, in the kit's four OAuth account states. Signed in, it carries the email
+ * read from Google's identity token. `unconfigured`: no OAuth client was configured at build
+ * time. `signed-out`: `error` says why the last sign-in failed, also one started from the tray.
+ * `signed-in`: `error` says why Google refuses to refresh the session's access token for a
+ * reason signing in again would not fix, such as a misconfigured OAuth client.
+ */
+export type GoogleAccount = OAuthAccount<{ email: string }>

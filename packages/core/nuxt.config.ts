@@ -1,6 +1,7 @@
 import { defineNuxtConfig } from 'nuxt/config'
 import { fileURLToPath } from 'node:url'
 import { desktopNitroConfig } from './config/nitro'
+import { stylistic } from './config/stylistic.mjs'
 
 const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
@@ -56,6 +57,14 @@ const offlineAssets = {
   }
 }
 
+// The default ESLint stylistic options for an app that installs @nuxt/eslint. Spread in for the same
+// reason as `offlineAssets`: the layer does not install @nuxt/eslint, so its schema has no `eslint` key.
+const lintDefaults = {
+  eslint: {
+    config: { stylistic: { ...stylistic } }
+  }
+}
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: [
@@ -72,5 +81,7 @@ export default defineNuxtConfig({
 
   nitro: desktopNitroConfig(process.env),
 
-  ...offlineAssets
+  ...offlineAssets,
+
+  ...lintDefaults
 })

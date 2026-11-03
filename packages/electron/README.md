@@ -121,8 +121,22 @@ Packaging notes for an app package:
 - Keep Electron-only tooling and every package that ends up bundled (`nuxt`, `@nuxtbuilder/*`,
   `electron`, `electron-builder`, `electron-vite`) in `devDependencies`: electron-builder copies
   `dependencies` into the asar. Main is bundled by electron-vite, including `@electron-toolkit/utils`.
-- `electron-builder.yml` should whitelist `files: [out/**]`; the app directory also holds the Nuxt
-  sources and `.output`.
+- `electron-builder.yml` extends the base packaging config and keeps only the app's identity
+  (`appId`, `productName`, executable names) and anything app-specific:
+
+  ```yaml
+  extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts
+  appId: com.acme.notes
+  productName: Notes
+  ```
+
+  The base (`src/builder/base-config.ts`) sets the output folders (`dist/`, icons in `build/`),
+  packs only `files: [out/**]` plus the files listed in `<app>/.nuxt/desktop/packaged-files.json`
+  (the tray icon, written by `@nuxtbuilder/core`), and ships `.output` as `resources/nuxt`, where
+  the host starts the bundled server. electron-builder merges the app's file over it: objects
+  deeply, `files` by concatenation; any other list the app sets replaces the base's. Run
+  `nuxt prepare` (or `nuxt build`) before packaging; without the generated list the base fails
+  with a message saying so.
 - `package.json` needs `main` (`./out/main/index.cjs`), `productName` (it names the executable and
   Electron's `userData` directory), and `version`.
 
@@ -136,8 +150,11 @@ the Nuxt app (`<app>/.nuxt/desktop/`, written by `nuxt prepare`, `nuxt dev` and 
 // electron.vite.config.ts
 import { defineDesktopConfig } from '@nuxtbuilder/electron/vite'
 
-export default defineDesktopConfig({ appRoot: '/path/to/the/nuxt/app' })
+export default defineDesktopConfig()
 ```
+
+`appRoot` (the Nuxt app whose `.nuxt/desktop/` it reads) defaults to `projectRoot`, which defaults
+to the current directory: pass it only when the Nuxt app lives elsewhere.
 
 Run electron-vite from the app package: its `package.json` `dependencies` drive externalization
 (override with `projectRoot`).
@@ -172,8 +189,13 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - `registerPluginContributions` resolves with the registered plugins, which `startMain` drives:
   right after registration it runs every start hook (manifest order, 10 s per plugin; a failure
   shows the same startup error, stops the plugins that started, closes the server and exits with
-  code 1), it runs the resume hooks on `powerMonitor` `resume`, and it runs the stop hooks in the
-  before-quit shutdown.
+  code 1), it runs the resume hooks on `powerMonitor` `resume`, the clock-change hooks when the
+  wall clock or the time zone changes, and the stop hooks in the before-quit shutdown.
+- Electron has no event for a clock change, so once the plugins started the host compares the
+  wall clock with a monotonic clock every 10 s (`watchClockChanges` in `src/main/clock-watch.ts`):
+  a jump of more than 2 s either way, or a different time zone name or offset, runs every plugin's
+  `onClockChange` hooks; normal time passing does not. A wake from sleep can count as a jump too,
+  which only means one more re-plan. The watching stops before the stop hooks run.
 - The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
   preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
   The renderer types `channel` as the app's generated `DesktopChannel`.
@@ -206,8 +228,8 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
   and the running copy gets `second-instance` and shows (or creates) its main window.
 - On macOS it hides the Dock icon (`app.dock.hide()`).
 - After IPC registration succeeds, it registers the single tray: the icon from `desktop.tray.icon`
-  (resolved against the app path, which is the app package in dev and the asar once packaged, so
-  list the file in electron-builder `files`), the tooltip from `desktop.tray.tooltip` (default: the
+  (resolved against the app path, which is the app package in dev and the asar once packaged; the
+  base packaging config packs it and its `@*x` variants), the tooltip from `desktop.tray.tooltip` (default: the
   app name), and a menu with Open (show or create the main window) and Quit (`app.quit()`, so the
   usual before-quit shutdown runs). On macOS a declared icon is a template image: name it
   `<name>Template.png` and add a `@2x` variant. Without a declared icon it uses the framework icon.

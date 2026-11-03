@@ -28,6 +28,7 @@ import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { startMain, type IpcRegistration } from './startup'
+import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
 import { registerPluginContributions, type RegisteredPlugins } from './plugin-contributions'
@@ -298,6 +299,7 @@ app.whenReady().then(async () => {
     dock: { hide: () => app.dock?.hide() },
     tray: { create: createTray },
     powerMonitor,
+    clock: systemClockSources,
     log: console
   })
 })

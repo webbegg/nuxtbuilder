@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineDesktopMain, type DesktopMainContext } from './main'
-import { fakeDesktopMainContext } from './testing'
+import { fakeClock, fakeDesktopMainContext } from './testing'
 
 const PROVIDER = {
   authorizationEndpoint: 'https://accounts.example.com/auth',
@@ -25,16 +25,23 @@ describe('fakeDesktopMainContext', () => {
     const start = (): void => {}
     const stop = (): void => {}
     const resume = (): void => {}
-    await defineDesktopMain(({ handle, onStart, onStop, onResume }) => {
+    const clockChange = (): void => {}
+    await defineDesktopMain(({ handle, onStart, onStop, onResume, onClockChange }) => {
       handle('plugin:hello:ping', () => 'pong')
       onStart(start)
       onStop(stop)
       onResume(resume)
+      onClockChange(clockChange)
     })(ctx)
 
     expect([...ctx.handlers.keys()]).toEqual(['plugin:hello:ping'])
     expect(ctx.handlers.get('plugin:hello:ping')?.({ senderFrame: null })).toBe('pong')
-    expect(ctx.hooks).toEqual({ start: [start], stop: [stop], resume: [resume] })
+    expect(ctx.hooks).toEqual({
+      start: [start],
+      stop: [stop],
+      resume: [resume],
+      clockChange: [clockChange]
+    })
   })
 
   it('keeps the tray items, the open alert and the opened URLs', async () => {
@@ -145,5 +152,116 @@ describe('fakeDesktopMainContext', () => {
 
     expect(ctx.handle).toBe(handle)
     await expect(ctx.signIn(PROVIDER)).resolves.toEqual({ accessToken: 'access' })
+  })
+})
+
+describe('fakeClock', () => {
+  const START = Date.UTC(2026, 10, 3, 9, 0, 0)
+
+  it('starts the wall clock at the given time and moves both clocks as time advances', async () => {
+    const clock = fakeClock(START)
+    expect(clock.now()).toBe(START)
+    expect(clock.monotonicNow()).toBe(0)
+    await clock.advance(1000)
+    expect(clock.now()).toBe(START + 1000)
+    expect(clock.monotonicNow()).toBe(1000)
+  })
+
+  it('fires due timers in order as time advances, each at its own time', async () => {
+    const clock = fakeClock(START)
+    const fired: Array<[string, number]> = []
+    clock.timers.setTimeout(() => fired.push(['late', clock.now()]), 300)
+    clock.timers.setTimeout(() => fired.push(['early', clock.now()]), 100)
+    clock.timers.setTimeout(() => fired.push(['beyond', clock.now()]), 1000)
+
+    await clock.advance(500)
+    expect(fired).toEqual([
+      ['early', START + 100],
+      ['late', START + 300]
+    ])
+    expect(clock.pendingTimers()).toBe(1)
+  })
+
+  it('fires a timer set by another timer when it falls due within the same advance', async () => {
+    const clock = fakeClock(START)
+    const fired: number[] = []
+    clock.timers.setTimeout(() => {
+      fired.push(clock.now())
+      clock.timers.setTimeout(() => fired.push(clock.now()), 100)
+    }, 100)
+    await clock.advance(250)
+    expect(fired).toEqual([START + 100, START + 200])
+  })
+
+  it('does not fire a cleared timer', async () => {
+    const clock = fakeClock(START)
+    const fired = vi.fn()
+    clock.timers.clearTimeout(clock.timers.setTimeout(fired, 100))
+    await clock.advance(200)
+    expect(fired).not.toHaveBeenCalled()
+    expect(clock.pendingTimers()).toBe(0)
+  })
+
+  it('accepts delays above the 32-bit limit, like the kit timers', async () => {
+    const clock = fakeClock(START)
+    const fired = vi.fn()
+    const delay = 40 * 24 * 60 * 60 * 1000
+    clock.timers.setTimeout(fired, delay)
+    await clock.advance(delay - 1)
+    expect(fired).not.toHaveBeenCalled()
+    await clock.advance(1)
+    expect(fired).toHaveBeenCalledOnce()
+  })
+
+  it('advances until the wall clock reads a given time', async () => {
+    const clock = fakeClock(START)
+    await clock.advanceTo(START + 5000)
+    expect(clock.now()).toBe(START + 5000)
+  })
+
+  it('does not run timers during sleep: only the wall clock moves', async () => {
+    const clock = fakeClock(START)
+    const fired = vi.fn()
+    clock.timers.setTimeout(fired, 100)
+    clock.sleep(60_000)
+    expect(fired).not.toHaveBeenCalled()
+    expect(clock.now()).toBe(START + 60_000)
+    expect(clock.monotonicNow()).toBe(0)
+    await clock.advance(100)
+    expect(fired).toHaveBeenCalledOnce()
+  })
+
+  it('sets the wall clock without moving timers or the monotonic clock', async () => {
+    const clock = fakeClock(START)
+    const fired = vi.fn()
+    clock.timers.setTimeout(fired, 100)
+    clock.setWall(START - 3_600_000)
+    expect(clock.now()).toBe(START - 3_600_000)
+    expect(clock.monotonicNow()).toBe(0)
+    await clock.advance(100)
+    expect(fired).toHaveBeenCalledOnce()
+  })
+
+  it("runs the clock-change hooks of the fake contexts given the clock, and awaits them", async () => {
+    const clock = fakeClock(START)
+    const first = fakeDesktopMainContext({}, { clock })
+    const second = fakeDesktopMainContext({}, { clock })
+    const calls: string[] = []
+    first.onClockChange(async () => {
+      await Promise.resolve()
+      calls.push('first')
+    })
+    second.onClockChange(() => void calls.push('second'))
+
+    await clock.clockChanged()
+    expect(calls).toEqual(['first', 'second'])
+    expect(first.hooks.clockChange).toHaveLength(1)
+  })
+
+  it('lets a fake context without a clock record clock-change hooks', () => {
+    const ctx = fakeDesktopMainContext()
+    const hook = (): void => {}
+    ctx.onClockChange(hook)
+    expect(ctx.hooks.clockChange).toEqual([hook])
   })
 })

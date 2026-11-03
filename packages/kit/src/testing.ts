@@ -6,6 +6,7 @@ import type {
   DesktopLifecycleHook,
   DesktopMainContext,
   DesktopMainHandler,
+  DesktopTimers,
   DesktopTrayItem
 } from './main'
 
@@ -13,8 +14,13 @@ import type {
 export interface FakeDesktopMainContext extends DesktopMainContext {
   /** The handlers `handle` registered, by channel. */
   handlers: Map<string, DesktopMainHandler>
-  /** The hooks `onStart`, `onStop` and `onResume` registered, in order. */
-  hooks: { start: DesktopLifecycleHook[]; stop: DesktopLifecycleHook[]; resume: DesktopLifecycleHook[] }
+  /** The hooks `onStart`, `onStop`, `onResume` and `onClockChange` registered, in order. */
+  hooks: {
+    start: DesktopLifecycleHook[]
+    stop: DesktopLifecycleHook[]
+    resume: DesktopLifecycleHook[]
+    clockChange: DesktopLifecycleHook[]
+  }
   /** The tray items as last set (none once cleared). */
   trayItems: readonly DesktopTrayItem[]
   /**
@@ -45,6 +51,11 @@ export interface FakeDesktopMainContextOptions {
    * Called with the fake's own method; the context calls what it returns instead.
    */
   spy?: FakeSpy
+  /**
+   * A fake clock whose `clockChanged` runs this context's `onClockChange` hooks, as the host
+   * does when the wall clock or the time zone changes.
+   */
+  clock?: FakeClock
 }
 
 /** A function wrapper such as `vi.fn` or `jest.fn`: returns a function to call instead. */
@@ -64,11 +75,13 @@ export type FakeSpy = (implementation: (...args: never[]) => unknown) => (...arg
  * given, `devSeed` is `false` unless given, and the plugin options (`ctx.options`) are `{}`
  * unless given (`fakeDesktopMainContext({ options: { ... } })`). A member in `overrides` (such
  * as a test runner's mock) replaces the fake's own, which then records nothing. `options` (the
- * second argument) gives `secrets` and `storage` shared backing maps and a spy for their calls:
+ * second argument) gives `secrets` and `storage` shared backing maps and a spy for their calls,
+ * and a fake clock that runs the clock-change hooks:
  *
  * ```ts
+ * const clock = fakeClock(Date.UTC(2026, 0, 1))
  * const storedValues = new Map<string, unknown>()
- * const ctx = fakeDesktopMainContext({}, { storedValues, spy: vi.fn })
+ * const ctx = fakeDesktopMainContext({}, { storedValues, spy: vi.fn, clock })
  * vi.mocked(ctx.storage.set).mockRejectedValueOnce(new Error('read-only disk'))
  * ```
  */
@@ -80,7 +93,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     options.spy ? (options.spy(method) as F) : method
   const ctx: FakeDesktopMainContext = {
     handlers: new Map(),
-    hooks: { start: [], stop: [], resume: [] },
+    hooks: { start: [], stop: [], resume: [], clockChange: [] },
     trayItems: [],
     alert: undefined,
     openedUrls: [],
@@ -90,6 +103,10 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     onStart: (hook) => void ctx.hooks.start.push(hook),
     onStop: (hook) => void ctx.hooks.stop.push(hook),
     onResume: (hook) => void ctx.hooks.resume.push(hook),
+    onClockChange: (hook) => {
+      ctx.hooks.clockChange.push(hook)
+      options.clock?.onClockChange(hook)
+    },
     tray: {
       set: (items) => void (ctx.trayItems = [...items]),
       clear: () => void (ctx.trayItems = [])
@@ -120,3 +137,91 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
 
 const copy = (value: unknown): unknown =>
   value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+
+/**
+ * A fake clock for the timer seam. `now` is the wall clock; timers run on a separate
+ * monotonic clock, like Node's: `advance` lets time pass while awake (both clocks move and
+ * due timers fire in order, each with the clocks at its own time), `sleep` moves only the
+ * wall clock (timers do not run during sleep), and `setWall` changes the wall clock as a
+ * user or network time would. `clockChanged` then reports the change, as the host does:
+ * it runs the `onClockChange` hooks of every fake context given this clock.
+ */
+export interface FakeClock {
+  /** The wall clock, in milliseconds since the epoch; use it as the plugin's `Date.now`. */
+  now(): number
+  /** The monotonic clock: the awake time passed since the clock was made. */
+  monotonicNow(): number
+  /** Timers on the monotonic clock; any delay is accepted, as with `nodeTimers`. */
+  timers: DesktopTimers
+  /** Lets `ms` of awake time pass, firing due timers in order and letting their promises settle. */
+  advance(ms: number): Promise<void>
+  /** Lets awake time pass until the wall clock reads `at`. */
+  advanceTo(at: number): Promise<void>
+  /** Sleeps for `ms`: the wall clock moves, the monotonic clock and the timers do not. */
+  sleep(ms: number): void
+  /** Sets the wall clock to `at` without reporting it; call `clockChanged` to report it. */
+  setWall(at: number): void
+  /** Runs every clock-change hook registered through the fake contexts, awaiting each. */
+  clockChanged(): Promise<void>
+  /** Adds a hook for `clockChanged`; the fake context given this clock calls it. */
+  onClockChange(hook: DesktopLifecycleHook): void
+  /** How many timers are set and not yet fired or cleared. */
+  pendingTimers(): number
+}
+
+/** A `FakeClock` whose wall clock starts at `start` (milliseconds since the epoch). */
+export function fakeClock(start = 0): FakeClock {
+  let wall = start
+  let monotonic = 0
+  let nextId = 1
+  const timers = new Map<number, { at: number; fn: () => void }>()
+  const hooks: DesktopLifecycleHook[] = []
+  // Due timers in order of their time, then of when they were set.
+  const nextTimer = (until: number) =>
+    [...timers.entries()]
+      .filter(([, timer]) => timer.at <= until)
+      .sort(([idA, a], [idB, b]) => a.at - b.at || idA - idB)[0]
+  const clock: FakeClock = {
+    now: () => wall,
+    monotonicNow: () => monotonic,
+    timers: {
+      setTimeout: (fn, ms) => {
+        const id = nextId++
+        timers.set(id, { at: monotonic + Math.max(0, ms), fn })
+        return id
+      },
+      clearTimeout: (id) => void timers.delete(id as number)
+    },
+    async advance(ms) {
+      const until = monotonic + ms
+      for (let entry = nextTimer(until); entry; entry = nextTimer(until)) {
+        const [id, timer] = entry
+        wall += timer.at - monotonic
+        monotonic = timer.at
+        timers.delete(id)
+        timer.fn()
+        await flush()
+      }
+      wall += until - monotonic
+      monotonic = until
+      await flush()
+    },
+    advanceTo: (at) => clock.advance(at - wall),
+    sleep(ms) {
+      wall += ms
+    },
+    setWall(at) {
+      wall = at
+    },
+    async clockChanged() {
+      for (const hook of [...hooks]) await hook()
+      await flush()
+    },
+    onClockChange: (hook) => void hooks.push(hook),
+    pendingTimers: () => timers.size
+  }
+  return clock
+}
+
+/** Lets pending promise callbacks (such as storage writes) run. */
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve))

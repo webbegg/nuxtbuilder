@@ -1,5 +1,6 @@
-// Electron reports sleep and wake (`onResume`) but has no event for a wall-clock or time
-// zone change, so this module notices them itself by comparing clocks every few seconds.
+// Electron reports sleep and wake (`powerMonitor` `resume`) but has no event for a
+// wall-clock or time zone change, so the host notices them itself by comparing clocks every
+// few seconds, and runs the plugins' `onClockChange` hooks (see `startup.ts`).
 
 /** How often the clocks are compared. */
 export const CLOCK_CHECK_MS = 10_000
@@ -19,7 +20,8 @@ export interface ClockSources {
   clearInterval(interval: unknown): void
 }
 
-const systemSources: ClockSources = {
+/** The real clocks, interval and time zone. */
+export const systemClockSources: ClockSources = {
   wallNow: () => Date.now(),
   monotonicNow: () => performance.now(),
   timeZone: () =>
@@ -37,7 +39,7 @@ const systemSources: ClockSources = {
  */
 export function watchClockChanges(
   onChange: () => void,
-  sources: ClockSources = systemSources
+  sources: ClockSources = systemClockSources
 ): () => void {
   let wall = sources.wallNow()
   let monotonic = sources.monotonicNow()

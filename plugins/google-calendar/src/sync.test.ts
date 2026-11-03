@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { fakeClock, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS } from './account'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
 import {
-  fakeClock,
   fakeGoogleCalendar,
   flush,
-  type FakeClock,
   type FakeGoogleCalendar,
   type GoogleEvent
 } from './test-fakes'
@@ -53,7 +51,8 @@ function event(id: string, start: number, overrides: Partial<GoogleEvent> = {}):
 function fakeContext(
   storedValues = new Map<string, unknown>(),
   secretValues = new Map<string, string>(),
-  signedOut = false
+  signedOut = false,
+  clock?: FakeClock
 ) {
   const ctx = fakeDesktopMainContext({
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
@@ -64,7 +63,7 @@ function fakeContext(
       expiresIn: 3600,
       idToken: `e30.${Buffer.from(JSON.stringify({ email: 'me@example.com' })).toString('base64url')}.sig`
     }))
-  }, { storedValues, secretValues, spy: vi.fn })
+  }, { storedValues, secretValues, spy: vi.fn, clock })
   if (signedOut) secretValues.delete('session')
   else secretValues.set('session', SESSION)
   return ctx
@@ -129,13 +128,13 @@ async function started(options: Options = {}) {
   const clock = options.clock ?? fakeClock(NOW)
   const network: Network = { offline: options.offline ?? false, refreshes: 0 }
   const log = { error: vi.fn() }
-  const ctx = options.ctx ?? fakeContext(options.storedValues, options.secretValues, options.signedOut)
+  const ctx =
+    options.ctx ?? fakeContext(options.storedValues, options.secretValues, options.signedOut, clock)
   const { storedValues, secretValues } = ctx
   const before = calendar.requests.length
   await createGoogleCalendarMain({
     now: clock.now,
     timers: clock.timers,
-    watchClock: clock.watchClock,
     log,
     google: CLIENT,
     fetch: fakeFetch(calendar, network),
