@@ -32,7 +32,7 @@ function readingQuery() {
       }
       yield { type: 'system', subtype: 'init', session_id: 'session-1' } as AgentMessage
       yield RESULT as AgentMessage
-    })() as ReturnType<AgentQuery>
+    })() as unknown as ReturnType<AgentQuery>
   )
   return { query, seen, inputs }
 }
