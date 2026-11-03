@@ -209,6 +209,14 @@ export default defineDesktopMain(({ handle, onStart, onResume, signIn, secrets }
 })
 ```
 
+### Paths of dropped files (`window.desktop.pathForFile`)
+
+A page that needs the path of a file the user dropped onto it (or picked with a file input)
+calls `window.desktop.pathForFile(file)`: the preload resolves it with Electron's
+`webUtils.getPathForFile`, without IPC, and answers `''` for a `File` the page built itself.
+Pages never import `electron`. Hand the path to the plugin's main module on a declared channel,
+and check it there: it comes from the renderer.
+
 ## `errorMessage` (`@nuxtbuilder/kit/shared`, `@nuxtbuilder/kit/main`)
 
 Turns a thrown value into a message: the `message` of an `Error`, and `String(value)` for

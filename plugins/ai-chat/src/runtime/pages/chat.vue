@@ -5,8 +5,10 @@
 // whose events stream back on the push channel. Every chat is saved: the history controls
 // reopen or delete a saved chat, or start a new one. A chat can be linked to a folder of the
 // user's: it then works there with Claude Code's tools, asking before each action its access
-// mode doesn't allow, on approval and question cards. A linked git repository shows its
-// branch, which the user can switch or create, and the chat can work in a worktree of its own.
+// mode doesn't allow, on approval and question cards. In a linked chat, typing @ offers the
+// folder's files, and files dropped from the folder become @ references. A linked git
+// repository shows its branch, which the user can switch or create, and the chat can work in
+// a worktree of its own.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
@@ -42,6 +44,18 @@ import {
 } from '../../workspace'
 import BranchMenu from '../components/BranchMenu.vue'
 import BranchModePicker from '../components/BranchModePicker.vue'
+import { folderName } from '../../linking'
+import { createMentionMenu, type MentionMenuState } from '../../mention-menu'
+import {
+  insertReferences,
+  MENTION_CHANNELS,
+  type DescribeDroppedRequest,
+  type DroppedEntries,
+  type MentionEntry,
+  type PromptEdit,
+  type SearchEntriesRequest
+} from '../../mentions'
+import ChatMentionMenu from '../components/ChatMentionMenu.vue'
 import ChatToolGroup from '../components/ChatToolGroup.vue'
 import ChatWorkFold from '../components/ChatWorkFold.vue'
 import { CHANGES_CHANNELS, type DiffRequest } from '../../changes'
@@ -182,6 +196,7 @@ async function send(): Promise<void> {
   const prompt = input.value.trim()
   if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
+  mentions.close()
   const id = chatId.value
   const chat = openChats.open(id)
   const images = attachments.take()
@@ -218,7 +233,13 @@ function onPaste(event: ClipboardEvent): void {
 
 function onDrop(event: DragEvent): void {
   const files = [...(event.dataTransfer?.files ?? [])]
-  if (files.length > 0) void attachments.add(files)
+  // In a linked chat, dropped files other than images become @ references.
+  const references = link.value
+    ? files.filter(file => !(IMAGE_TYPES as readonly string[]).includes(file.type))
+    : []
+  const images = files.filter(file => !references.includes(file))
+  if (images.length > 0) void attachments.add(images)
+  if (references.length > 0) void addDroppedReferences(references)
 }
 
 function onFilesPicked(event: Event): void {
@@ -322,6 +343,84 @@ async function loadDiff(id: string, from: string, to: string, path?: string): Pr
 
 async function stop(): Promise<void> {
   await desktop?.invoke(CHAT_CHANNELS.stop, chatId.value)
+}
+
+// The @ menu of a linked chat (`mention-menu.ts`): the main module searches the chat's folder.
+const prompt = ref<{ textareaRef?: HTMLTextAreaElement | null }>()
+const textarea = () => prompt.value?.textareaRef ?? undefined
+const mentionMenu = reactive<MentionMenuState>({ mention: null, entries: [], active: 0 })
+const mentions = createMentionMenu(
+  async (query) => {
+    const request: SearchEntriesRequest = { chatId: chatId.value, query }
+    return (await desktop!.invoke(MENTION_CHANNELS.search, request)) as MentionEntry[]
+  },
+  mentionMenu,
+  { enabled: () => desktop !== undefined && link.value !== undefined }
+)
+watch(chatId, () => mentions.close())
+
+/** The keys that move the caret without typing. */
+const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
+
+/** Follows the @ word at the caret: after each input, click and caret move. */
+function followCaret(event: Event): void {
+  if (event instanceof KeyboardEvent && !CARET_KEYS.has(event.key)) return
+  const element = textarea()
+  if (element) mentions.update(element.value, element.selectionStart)
+}
+
+/** Puts `edit` in the prompt, with the caret where it says. */
+function editPrompt(edit: PromptEdit | undefined): void {
+  if (!edit) return
+  input.value = edit.text
+  const element = textarea()
+  void nextTick(() => {
+    element?.focus()
+    element?.setSelectionRange(edit.caret, edit.caret)
+  })
+}
+
+/** Gives the open menu its keys before the prompt sees them: Enter would send, Esc would blur. */
+function onPromptKeydown(event: KeyboardEvent): void {
+  const element = textarea()
+  if (!element || event.target !== element || event.isComposing) return
+  const { handled, edit } = mentions.keydown(event.key, element.value, element.selectionStart)
+  if (!handled) return
+  event.preventDefault()
+  event.stopPropagation()
+  editPrompt(edit)
+}
+
+function chooseMention(entry: MentionEntry): void {
+  const element = textarea()
+  if (element) editPrompt(mentions.choose(entry, element.value, element.selectionStart))
+}
+
+/** Adds dropped files of the linked folder as @ references at the caret; refuses the others. */
+async function addDroppedReferences(files: File[]): Promise<void> {
+  if (!desktop) return
+  const id = chatId.value
+  const paths = files.map(file => desktop.pathForFile(file)).filter(path => path !== '')
+  let dropped: DroppedEntries
+  try {
+    const request: DescribeDroppedRequest = { chatId: id, paths }
+    dropped = (await desktop.invoke(MENTION_CHANNELS.describeDropped, request)) as DroppedEntries
+  } catch (cause) {
+    failed('Cannot add the dropped files', cause)
+    return
+  }
+  if (dropped.refused.length > 0) {
+    toast.add({
+      title: 'Only files in the linked folder can be mentioned',
+      description: `Not added: ${dropped.refused.map(folderName).join(', ')}`,
+      color: 'warning',
+      icon: 'i-lucide-circle-alert'
+    })
+  }
+  if (id !== chatId.value || dropped.entries.length === 0) return
+  const element = textarea()
+  const caret = element && element === document.activeElement ? element.selectionEnd : input.value.length
+  editPrompt(insertReferences(input.value, caret, dropped.entries))
 }
 </script>
 
@@ -511,8 +610,10 @@ async function stop(): Promise<void> {
         @submit="sendImagesOnly"
         @dragover.prevent
         @drop.prevent="onDrop"
+        @keydown.capture="onPromptKeydown"
       >
         <UChatPrompt
+          ref="prompt"
           v-model="input"
           placeholder="Message Claude"
           autofocus
@@ -520,12 +621,23 @@ async function stop(): Promise<void> {
           @submit="send"
           @keydown.enter.exact="sendImagesOnly"
           @paste="onPaste"
+          @input="followCaret"
+          @click="followCaret"
+          @keyup="followCaret"
         >
           <template
-            v-if="attachments.images.length > 0 || attachments.errors.length > 0"
+            v-if="attachments.images.length > 0 || attachments.errors.length > 0 || mentionMenu.entries.length > 0"
             #header
           >
+            <ChatMentionMenu
+              v-if="mentionMenu.entries.length > 0"
+              :entries="mentionMenu.entries"
+              :active="mentionMenu.active"
+              @choose="chooseMention"
+              @hover="index => (mentionMenu.active = index)"
+            />
             <ChatAttachments
+              v-if="attachments.images.length > 0 || attachments.errors.length > 0"
               :images="attachments.images"
               :errors="attachments.errors"
               @remove="attachments.remove"

@@ -32,6 +32,7 @@ import { LINK_CHANNELS, type ChatLink } from './linking'
 import { createPendingApprovals } from './pending-approvals'
 import { registerWorkspaceChannels } from './workspace-main'
 import { workingFolderOf } from './workspace'
+import { handleMentionChannels } from './mention-channels'
 import { CHANGES_CHANNELS, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
 
@@ -199,6 +200,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       const { chatId, requestId, replies } = answer as QuestionAnswer
       approvals.answer(chatId, requestId, replies)
     })
+
+    // The @ menu and the files dropped into a linked chat's prompt, from its folder only.
+    handleMentionChannels({ handle, links: history })
 
     // The diff of a file a turn changed, read in the folder the chat works in (its worktree's, if any).
     handle(CHANGES_CHANNELS.diff, async (_event, request) => {

@@ -26,6 +26,11 @@ key, set in Settings → General.
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
 | The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
+| @ mentions: channels and prompt edits (ported from cclient) | `src/mentions.ts` |
+| A linked folder's files for the @ menu, ranked and cached (ported from cclient) | `src/entries.ts` |
+| Dropped files of a linked folder as @ references (ported from cclient) | `src/dropped.ts` |
+| The mention channels of the main module | `src/mention-channels.ts` |
+| The prompt's @ menu: following the caret and its keys | `src/mention-menu.ts`, `src/runtime/components/ChatMentionMenu.vue` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
@@ -100,6 +105,28 @@ images, the prompt may be blank. The main module checks them again (type, base64
 count) and rejects the request, starting nothing, when one fails. It sends them to the SDK before
 the text, as one streamed user message kept open until the turn ends. Sent images show in the user
 message's files area.
+
+## Mentions
+
+In a linked chat, typing @ at the start of a word opens a menu of the folder's files and folders,
+ranked by match: the name starts with the query, the name contains it, the path contains it, then
+the query's letters in order anywhere in the path. The arrow keys move the highlight, Enter or Tab
+inserts it as `@path ` (folders end in `/`, paths with spaces are quoted), and Esc closes the menu.
+Files dropped on the prompt from the folder are inserted the same way; images still attach.
+Unlinked chats offer neither.
+
+- `plugin:ai-chat:search-entries` (`{ chatId, query }`) answers at most 50 entries,
+  `{ path, kind }` with `path` relative to the folder. The main module lists the chat's saved
+  folder only, never a folder the page names: what git would track there (tracked and untracked,
+  minus ignored), or a walk that skips `.git`, `node_modules` and links outside git. A listing
+  holds at most 25,000 files and is reused for 5 seconds. The query only ranks that listing, so
+  `..`, links or absolute paths in it reach nothing outside the folder.
+- `plugin:ai-chat:describe-dropped` (`{ chatId, paths }`, at most 100 absolute paths; the page
+  reads them with `window.desktop.pathForFile`) answers `{ entries, refused }`. Links are resolved
+  first: a path outside the folder, or a link in it that points out of it, is refused, and the
+  page says which. Missing paths are skipped.
+
+Both reject an unlinked chat, an invalid chat id and arguments of the wrong shape.
 
 ## Replies
 
