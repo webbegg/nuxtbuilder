@@ -32,6 +32,7 @@ import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
 import { registerPluginContributions, type RegisteredPlugins } from './plugin-contributions'
 import { createSystemBrowserSignIn } from './system-browser-sign-in'
+import { createPluginStorage, type PluginStorage } from './plugin-storage'
 import { createSecretStore, type SecretStore } from './secret-store'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
@@ -118,7 +119,8 @@ function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHan
 async function registerIpcHandlers(
   { trustedOrigin, initial, onApplied, loginItem }: IpcRegistration,
   appearanceStore: ReturnType<typeof createAppearanceStore>,
-  secretStore: SecretStore
+  secretStore: SecretStore,
+  pluginStorage: PluginStorage
 ): Promise<RegisteredPlugins> {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
@@ -174,7 +176,7 @@ async function registerIpcHandlers(
 
   // Plugin handlers go through the same sender guard and may only use their declared channels.
   // They also get their own alert window, the system browser, the system-browser sign-in
-  // and their own namespace of the secret store.
+  // and their own namespace of the secret store and of the plain plugin storage.
   return registerPluginContributions({
     contributions,
     ipcMain,
@@ -186,7 +188,8 @@ async function registerIpcHandlers(
       fetch: (input, init) => fetch(input, init),
       appName: app.getName()
     }),
-    secrets: (pluginId) => secretStore.forPlugin(pluginId)
+    secrets: (pluginId) => secretStore.forPlugin(pluginId),
+    storage: (pluginId) => pluginStorage.forPlugin(pluginId)
   })
 }
 
@@ -226,6 +229,12 @@ app.whenReady().then(async () => {
     fs,
     safeStorage,
     platform: process.platform
+  })
+
+  // Plain plugin state that is not secret, one JSON file per plugin.
+  const pluginStorage = createPluginStorage({
+    directory: join(app.getPath('userData'), 'plugin-storage'),
+    fs
   })
 
   const appId = __NUXTBUILDER_APP_ID__
@@ -268,7 +277,8 @@ app.whenReady().then(async () => {
     getWindows: appWindows,
     windowCount: () => appWindows().length,
     showErrorBox: (title, content) => dialog.showErrorBox(title, content),
-    registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore, secretStore),
+    registerIpc: (registration) =>
+      registerIpcHandlers(registration, appearanceStore, secretStore, pluginStorage),
     applyCsp: applyContentSecurityPolicy,
     createWindow,
     loginItem,

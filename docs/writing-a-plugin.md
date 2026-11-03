@@ -134,12 +134,13 @@ the rest is optional.
 | `tray.clear()` | Removes the plugin's group from the tray menu |
 | `signIn(provider)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
 | `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
+| `storage.get(key)` / `storage.set(key, value)` / `storage.delete(key)` | The plugin's own plain JSON values, for state that is not secret (see below) |
 | `alerts.open(route, data)` | Shows the plugin's alert window on `route`, an app path such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path |
 | `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
 | `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
 
 `handle`, `onStart`, `onStop` and `onResume` may only be called while `register` runs; afterwards
-they throw. `tray`, `alerts`, `openExternal`, `signIn` and `secrets` work at any time, from
+they throw. `tray`, `alerts`, `openExternal`, `signIn`, `secrets` and `storage` work at any time, from
 `register`, a hook, a handler or a timer.
 
 ```ts
@@ -214,6 +215,17 @@ export default defineDesktopMain(({ signIn, secrets }) => {
   /* call connect() from a tray item or a handler */
 })
 ```
+
+### Keeping plain state
+
+`storage` keeps JSON values under keys, in the plugin's own namespace, for state that is not
+secret and must survive a restart (which meetings were dismissed, the last sync time...). It is one
+plain JSON file per plugin, `<userData>/plugin-storage/<plugin id>.json`, written through a
+temporary file and a rename; calls are serialized per plugin. `set` takes anything
+`JSON.stringify` keeps, `get` resolves with a fresh copy (or `undefined` for a missing key), and
+deleting the last key removes the file. Nothing is encrypted: keep tokens in `secrets`. A file that
+is not valid JSON makes `get` and `set` reject, naming the plugin; validate what `get` returns,
+since an older version of the plugin may have stored another shape.
 
 ### Alert windows
 
@@ -359,8 +371,8 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   captured `desktop:main-contributions` hook with an array to check the contribution (`id`,
   absolute `entry`, `channels`).
 - Main test: call the default export with a fake context (`handle`, `onStart`, `onStop`,
-  `onResume` and `signIn` as `vi.fn()`, `tray: { set: vi.fn(), clear: vi.fn() }` and `secrets`
-  with `get`, `set` and `delete`, for example over a `Map`), collect the registered
+  `onResume` and `signIn` as `vi.fn()`, `tray: { set: vi.fn(), clear: vi.fn() }`, and `secrets`
+  and `storage` with `get`, `set` and `delete`, for example over a `Map`), collect the registered
   channel/handler pairs, and call the handlers directly, including with untrusted arguments.
   Check that the channels it handles match the ones the module declares. Call the recorded hooks
   to drive start, stop and resume, and read `tray.set` calls for the items shown.

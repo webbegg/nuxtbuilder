@@ -13,7 +13,8 @@ function fakeContext() {
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
     openExternal: vi.fn<(url: string) => Promise<void>>(),
     signIn: vi.fn(),
-    secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
+    secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
+    storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
   }
 }
 

@@ -3,7 +3,8 @@ import type {
   DesktopMainContext,
   DesktopMainRegister,
   DesktopSecrets,
-  DesktopSignInProvider
+  DesktopSignInProvider,
+  DesktopStorage
 } from '@nuxtbuilder/kit/main'
 import {
   registerPluginContributions,
@@ -282,7 +283,8 @@ describe('registerPluginContributions', () => {
       'alerts',
       'openExternal',
       'signIn',
-      'secrets'
+      'secrets',
+      'storage'
     ])
   })
 })
@@ -832,6 +834,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
   async function registerTwo(options: {
     signIn?: (provider: DesktopSignInProvider) => Promise<{ accessToken: string }>
     secrets?: (pluginId: string) => DesktopSecrets
+    storage?: (pluginId: string) => DesktopStorage
   }): Promise<Map<string, DesktopMainContext>> {
     const { ipcMain, guard } = setup()
     const contexts = new Map<string, DesktopMainContext>()
@@ -864,6 +867,26 @@ describe('registerPluginContributions: sign-in and secrets', () => {
     await expect(contexts.get('b')!.secrets.get('session')).resolves.toBeUndefined()
   })
 
+  it("binds storage to each plugin's own namespace, usable after registration", async () => {
+    const stores = new Map<string, Map<string, unknown>>()
+    const storage = vi.fn((pluginId: string): DesktopStorage => {
+      const values = stores.get(pluginId) ?? new Map<string, unknown>()
+      stores.set(pluginId, values)
+      return {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    })
+    const contexts = await registerTwo({ storage })
+
+    await contexts.get('a')!.storage.set('handled', { standup: 1 })
+
+    expect(storage.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+    await expect(contexts.get('a')!.storage.get('handled')).resolves.toEqual({ standup: 1 })
+    await expect(contexts.get('b')!.storage.get('handled')).resolves.toBeUndefined()
+  })
+
   it("hands signIn to the host's sign-in capability, usable after registration", async () => {
     const signIn = vi.fn(async () => ({ accessToken: 'access' }))
     const contexts = await registerTwo({ signIn })
@@ -879,6 +902,17 @@ describe('registerPluginContributions: sign-in and secrets', () => {
     await expect(ctx.signIn(PROVIDER)).rejects.toThrow('Sign-in is not available in this host.')
     await expect(ctx.secrets.get('session')).rejects.toThrow(
       'The secret store is not available in this host.'
+    )
+  })
+
+  it('rejects storage calls when the host provides no storage', async () => {
+    const ctx = (await registerTwo({})).get('a')!
+
+    await expect(ctx.storage.get('handled')).rejects.toThrow(
+      'Plugin storage is not available in this host.'
+    )
+    await expect(ctx.storage.set('handled', {})).rejects.toThrow(
+      'Plugin storage is not available in this host.'
     )
   })
 })

@@ -177,9 +177,9 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
 `window.desktop` is typed twice, in `src/preload/desktop.d.ts` and in
 `packages/core/app/types/desktop.d.ts`; change both together with the preload.
 
-### Sign-in and secrets for plugins
+### Sign-in, secrets and storage for plugins
 
-`registerPluginContributions` hands every plugin two host capabilities, built in `index.ts`:
+`registerPluginContributions` hands every plugin three host capabilities, built in `index.ts`:
 
 - **`signIn`**: `createSystemBrowserSignIn` (`src/main/system-browser-sign-in.ts`), given the
   browser opener (`shell.openExternal`), `fetch` and the app name. Each call starts a one-shot
@@ -194,9 +194,14 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
   temporary file and a rename; writes per plugin are serialized). `forPlugin(id)` binds the
   plugin's namespace. When `safeStorage.isEncryptionAvailable()` is false, or on Linux when the
   backend is `basic_text` or `unknown`, writing is refused; nothing is stored in plaintext.
+- **`storage`**: `createPluginStorage` (`src/main/plugin-storage.ts`), plain JSON for state that
+  is not secret, in `<userData>/plugin-storage/<plugin id>.json` (one document per plugin, written
+  through a temporary file and a rename; calls per plugin are serialized). `forPlugin(id)` binds
+  the plugin's namespace. A file that is not valid JSON makes calls reject, naming the plugin.
 
-Both are tested with fakes: a fake browser that follows the redirect against the real loopback
-listener and a fake token endpoint, and a fake `safeStorage` over an in-memory file system.
+All three are tested with fakes: a fake browser that follows the redirect against the real
+loopback listener and a fake token endpoint, a fake `safeStorage` over an in-memory file system,
+and an in-memory file system for the storage.
 
 ### Alert windows
 

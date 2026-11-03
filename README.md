@@ -61,8 +61,9 @@ Runtime, inside Electron:
   [packages/electron](packages/electron/README.md#open-at-login)).
 - Plugins get host capabilities in the main process: a system-browser OAuth sign-in (PKCE and a
   one-shot `127.0.0.1` redirect; the token exchange runs in main) and an encrypted secret store
-  per plugin backed by the OS keychain (see
-  [packages/electron](packages/electron/README.md#sign-in-and-secrets-for-plugins)).
+  per plugin backed by the OS keychain, plus a plain JSON storage per plugin for state that is not
+  secret (see
+  [packages/electron](packages/electron/README.md#sign-in-secrets-and-storage-for-plugins)).
 - Plugins can open one alert window each: frameless, above full-screen apps, on every workspace,
   shown without taking focus. It loads a page of the app, so the same guards apply (see
   [packages/electron](packages/electron/README.md#alert-windows)).

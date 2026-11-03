@@ -124,7 +124,8 @@ describe('hello plugin module', () => {
       alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
       openExternal: vi.fn(),
       signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
+      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     })
 
     const handled = handle.mock.calls.map(([channel]) => channel)

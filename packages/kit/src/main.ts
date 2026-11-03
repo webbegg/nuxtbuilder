@@ -120,6 +120,20 @@ export interface DesktopSecrets {
   delete(key: string): Promise<void>
 }
 
+/**
+ * The plugin's own plain storage: JSON values by key, kept unencrypted in the app's user
+ * data directory, for state that is not secret (use `secrets` for anything sensitive).
+ * Other plugins cannot read it. `get` resolves with a fresh copy of the stored value.
+ */
+export interface DesktopStorage {
+  /** Resolves with the value, or `undefined` when nothing is stored under `key`. */
+  get(key: string): Promise<unknown>
+  /** Stores `value`, which must survive `JSON.stringify` (plain objects, arrays, strings...). */
+  set(key: string, value: unknown): Promise<void>
+  /** Removes `key`; does nothing when it is not stored. */
+  delete(key: string): Promise<void>
+}
+
 /** Handed to a plugin's `main` module by the Electron host. */
 export interface DesktopMainContext {
   /**
@@ -159,11 +173,14 @@ export interface DesktopMainContext {
   signIn(provider: DesktopSignInProvider): Promise<DesktopSignInTokens>
   /** The plugin's own encrypted secret store; usable at any time. */
   secrets: DesktopSecrets
+  /** The plugin's own plain (unencrypted) JSON storage; usable at any time. */
+  storage: DesktopStorage
 }
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop` and `onResume` may only be called
- * while it runs; `tray`, `alerts`, `openExternal`, `signIn` and `secrets` work at any time.
+ * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets` and `storage` work at
+ * any time.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 
