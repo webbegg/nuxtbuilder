@@ -4,6 +4,7 @@ import type {
   DesktopMainContext,
   DesktopMainHandler,
   DesktopMainRegister,
+  DesktopPluginOptionValues,
   DesktopSecrets,
   DesktopStorage,
   DesktopTrayItem,
@@ -19,6 +20,8 @@ export interface PluginContribution {
   id: string
   /** The only channels this plugin may handle. */
   channels: readonly string[]
+  /** The plugin's options from the app's build, handed to it as `ctx.options`; none when absent. */
+  options?: DesktopPluginOptionValues
   /**
    * Loads the plugin's main-process module (a dynamic `import()` in the generated
    * manifest). Lazy on purpose: evaluating the module can throw, and that must be
@@ -140,7 +143,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   const trayListeners: (() => void)[] = []
   const trayChanged = (): void => trayListeners.forEach((listener) => listener())
 
-  for (const { id, channels, load } of contributions) {
+  for (const { id, channels, options = {}, load } of contributions) {
     const state: PluginState = { id, start: [], stop: [], resume: [], tray: [] }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
@@ -207,7 +210,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       },
       signIn: (provider, options) => signIn(provider, options),
       secrets: services.secrets ?? secretsUnavailable(),
-      storage: services.storage ?? storageUnavailable()
+      storage: services.storage ?? storageUnavailable(),
+      options
     }
     try {
       await withTimeout(

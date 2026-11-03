@@ -24,10 +24,68 @@ function assertWellFormed(item: unknown, index: number): asserts item is Desktop
   }
 }
 
+const isPlainObject = (value: object): boolean => {
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/** Why `value` is not a JSON value, or `undefined` when it is one (containers aside). */
+function unserializable(value: unknown): string | undefined {
+  switch (typeof value) {
+    case 'string':
+    case 'boolean':
+      return undefined
+    case 'number':
+      return Number.isFinite(value) ? undefined : String(value)
+    case 'object':
+      if (value === null || Array.isArray(value) || isPlainObject(value)) return undefined
+      return `a ${value.constructor?.name ?? 'non-plain object'}`
+    case 'undefined':
+      return 'undefined'
+    default:
+      return `a ${typeof value}`
+  }
+}
+
+/**
+ * Plugin options travel to the main process as JSON written into the main bundle, so
+ * each value must survive `JSON.stringify` unchanged. `undefined` object properties are
+ * accepted: JSON drops them, as when an app passes an unset environment variable.
+ */
+function assertSerializableOptions(id: string, options: unknown): void {
+  if (typeof options !== 'object' || options === null || Array.isArray(options) || !isPlainObject(options)) {
+    throw new Error(`Plugin "${id}": options must be a plain object, got ${describeValue(options)}.`)
+  }
+  const fail = (path: string, what: string): never => {
+    throw new Error(
+      `Plugin "${id}": option "${path}" cannot be serialized to JSON (${what}). `
+      + 'Plugin options reach the main process as JSON: use strings, numbers, booleans, null, arrays and plain objects.'
+    )
+  }
+  const visit = (value: unknown, path: string, ancestors: readonly object[]): void => {
+    const reason = unserializable(value)
+    if (reason !== undefined) fail(path, reason)
+    if (typeof value !== 'object' || value === null) return
+    if (ancestors.includes(value)) fail(path, 'a circular reference')
+    const inside = [...ancestors, value]
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => visit(item, `${path}[${index}]`, inside))
+      return
+    }
+    for (const [key, item] of Object.entries(value)) {
+      if (item !== undefined) visit(item, `${path}.${key}`, inside)
+    }
+  }
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined) visit(value, key, [options])
+  }
+}
+
 /**
  * Validates the contributions collected from every plugin. The kit validates a
  * plugin in isolation; this checks what only the collector can see: ids and
- * channels must be unique across plugins.
+ * channels must be unique across plugins. It also checks that each plugin's options
+ * can be written into the main bundle as JSON, naming the plugin and the option.
  */
 export function assertValidContributions(list: readonly DesktopMainContribution[]): void {
   const entryById = new Map<string, string>()
@@ -35,6 +93,7 @@ export function assertValidContributions(list: readonly DesktopMainContribution[
 
   list.forEach((item, index) => {
     assertWellFormed(item, index)
+    if (item.options !== undefined) assertSerializableOptions(item.id, item.options)
 
     const previousEntry = entryById.get(item.id)
     if (previousEntry !== undefined) {

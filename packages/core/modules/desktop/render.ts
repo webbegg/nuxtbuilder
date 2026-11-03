@@ -21,6 +21,10 @@ const toSpecifier = (entry: string) =>
  * main-process module (whose default export is a `DesktopMainRegister`). Consumed by
  * the Electron main build.
  *
+ * Each entry also carries the plugin's options as JSON data (validated by the collector),
+ * which the host hands to the plugin as `ctx.options`. This file is bundled into the main
+ * process only, never into the renderer, so an option may hold a secret.
+ *
  * The loader is a dynamic `import()` on purpose: a static import would evaluate every
  * plugin module while the main bundle loads, so a plugin that throws at the top level
  * would crash the app outside the per-plugin error handling. The bundler still includes
@@ -29,7 +33,9 @@ const toSpecifier = (entry: string) =>
 export function renderMainContributions(list: readonly DesktopMainContribution[]): string {
   const items = list.map(
     item =>
-      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, load: () => import(${quote(toSpecifier(item.entry))}) }`
+      `  { id: ${quote(item.id)}, channels: ${JSON.stringify(item.channels)}, ${
+        item.options === undefined ? '' : `options: ${JSON.stringify(item.options)}, `
+      }load: () => import(${quote(toSpecifier(item.entry))}) }`
   )
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')

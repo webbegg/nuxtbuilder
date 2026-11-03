@@ -84,6 +84,20 @@ describe('renderMainContributions', () => {
     expect(typeof manifest[0].load).toBe('function')
   })
 
+  it('emits the plugin options as data, and the module evaluates to them', async () => {
+    const options = { clientId: 'id "quoted"', nested: { list: [1, null, true] } }
+    const source = renderMainContributions([{ ...notes, options }])
+    expect(source).toContain(`options: ${JSON.stringify(options)}, load: () => import(`)
+
+    const dir = await mkdtemp(join(tmpdir(), 'render-'))
+    await writeFile(join(dir, 'main.mjs'), 'export default function register() {}\n')
+    await writeFile(
+      join(dir, 'manifest.mjs'),
+      renderMainContributions([{ id: 'a', entry: join(dir, 'main.mjs'), channels: [], options }])
+    )
+    expect((await import(join(dir, 'manifest.mjs'))).default[0].options).toEqual(options)
+  })
+
   it('loads the plugin module on demand', async () => {
     const manifest = await manifestFor(
       { 'main.mjs': 'export default function register() {}\n' },

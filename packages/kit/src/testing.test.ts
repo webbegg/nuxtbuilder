@@ -10,6 +10,16 @@ const PROVIDER = {
 }
 
 describe('fakeDesktopMainContext', () => {
+  it('has no plugin options unless given, so a plugin sees what an app that sets none gives it', async () => {
+    const seen: unknown[] = []
+    const register = defineDesktopMain(({ options }) => void seen.push(options))
+
+    await register(fakeDesktopMainContext())
+    await register(fakeDesktopMainContext({ options: { clientId: 'client' } }))
+
+    expect(seen).toEqual([{}, { clientId: 'client' }])
+  })
+
   it('records the handlers and lifecycle hooks a plugin registers', async () => {
     const ctx = fakeDesktopMainContext()
     const start = (): void => {}

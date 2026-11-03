@@ -152,6 +152,21 @@ describe('defineDesktopPlugin setup', () => {
     ])
   })
 
+  it("carries the plugin's resolved options on the main contribution", async () => {
+    const plugin = defineDesktopPlugin<{ clientId?: string, retries?: number }>({
+      meta: { id: 'hello', url: 'file:///plugins/hello/index.ts' },
+      defaults: { retries: 3 },
+      main: { entry: './main.ts', channels: ['plugin:hello:ping'] }
+    })
+    const { nuxt, hook } = fakeNuxt({ hello: { clientId: 'from-the-app' } })
+
+    await plugin({}, nuxt)
+
+    const list: Array<{ options?: unknown }> = []
+    await hook.mock.calls.find(([name]) => name === 'desktop:main-contributions')![1](list)
+    expect(list[0]!.options).toEqual({ clientId: 'from-the-app', retries: 3 })
+  })
+
   it('does not register the main hook when main is omitted', async () => {
     const plugin = defineDesktopPlugin({ meta: { id: 'hello', url: PLUGIN_URL } })
     const { nuxt, hook } = fakeNuxt()
