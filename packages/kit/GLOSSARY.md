@@ -64,6 +64,11 @@ The system folder dialog a main module opens through `ctx.pickFolder` to ask the
 folder; it resolves with the folder, or with nothing when the user cancels.
 _Avoid_: Directory dialog, folder chooser, file picker
 
+**Packaging hook**:
+The module a plugin names in its `package.json` (`nuxtbuilder.packaging`) that lists the files a
+packaged app ships for it outside the asar, such as a program the main module runs.
+_Avoid_: Build hook, extra resources, postinstall
+
 **Development seed**:
 Sample data a plugin loads instead of its real data when its id is listed in
 `NUXTBUILDER_DEV_SEED`, reported as `ctx.devSeed`, never in a packaged app.

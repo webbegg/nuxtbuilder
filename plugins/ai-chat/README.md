@@ -1,7 +1,10 @@
 # @nuxtbuilder/plugin-ai-chat
 
 A Claude chat for the app that installs this plugin. It signs in with the user's own Anthropic API
-key, set in Settings → General.
+key, set in Settings → General. A new chat is unlinked: Claude has no tools and reads only what the
+user writes. Linking a folder to a chat lets Claude work there with coding tools, in the access mode
+the user picks. The plugin's terms (chat, linked chat, turn, approval, access mode, transcript...)
+are defined in its [glossary](GLOSSARY.md).
 
 | Part | Where |
 | --- | --- |
@@ -42,7 +45,29 @@ key, set in Settings → General.
 | The changed-files event, the diff channel and its checks | `src/changes.ts` |
 | Changed files: tree (ported from cclient) and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
 | The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
+| Linking a folder and access modes: channels, types, the access select's items | `src/linking.ts` |
+| Access modes → SDK permission options (ported from cclient) | `src/access.ts` |
+| Approvals and questions: channels, events and their checks, what a card shows | `src/approval.ts`, `src/questions.ts`, `src/question-card.ts` |
+| The approvals and questions turns wait on, in the main process | `src/pending-approvals.ts` |
+| The chat's folder, access select and cards | `src/runtime/components/ChatFolder.vue`, `AccessPicker.vue`, `ApprovalCard.vue`, `QuestionCard.vue` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
+
+## Installing
+
+The plugin is a workspace package (nothing is published yet). In an app that extends
+`@nuxtbuilder/core`:
+
+1. Add `"@nuxtbuilder/plugin-ai-chat": "workspace:*"` to the app's `devDependencies` (main code is
+   bundled, so it stays out of the asar), and `'@nuxtbuilder/plugin-ai-chat'` to `modules` in its
+   `nuxt.config.ts`. `apps/quickstart` does both.
+2. Run `pnpm install`. pnpm installs the agent program's package for the machine's platform and
+   architecture only (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, an optional dependency
+   of the SDK); packaging needs it (see [The agent program](#the-agent-program)).
+3. Run the app. The plugin adds the page `/ai-chat` and the "Anthropic API key" section of
+   Settings → General. Until a key is set, the page links to Settings.
+
+The plugin has no options. Each user brings their own Anthropic API key; a claude.ai subscription
+login is not used. See [The API key](#the-api-key) for how it is kept.
 
 ## Chatting
 
@@ -63,8 +88,11 @@ in a child process:
   credentials (`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) are removed from it. An error
   that repeats the key is pushed with the key replaced.
 - `settingSources: []`: neither the user's nor a folder's Claude settings apply.
-- A chat is unlinked: it runs with no tools (`tools: []`), in an empty folder of its own,
+- An unlinked chat runs with no tools (`tools: []`), in an empty folder of its own,
   `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
+- A linked chat runs in its folder (or its own worktree, see
+  [Branches and worktrees](#branches-and-worktrees)) with Claude Code's tools (the `claude_code`
+  preset), in its access mode (see [Linked folders and access modes](#linked-folders-and-access-modes)).
 - The SDK keeps its local transcripts in `<dataDirectory>/claude` (`CLAUDE_CONFIG_DIR`), never in
   `~/.claude`.
 - The SDK mirrors each transcript to the plugin's storage through `sessionStore` (see History).
@@ -91,6 +119,56 @@ passes `pathToClaudeCodeExecutable` itself (`src/agent-program.ts`):
 - Otherwise (development), the installed program, resolved through the plugin's own package, so
   it is found from the app's bundle too.
 - When neither exists, the SDK's own lookup and its error apply.
+
+## Linked folders and access modes
+
+Every new chat is unlinked. "Link a folder" in the page header lets the user pick a folder for the
+chat; the page then shows its name, its access mode select and, in a git repository, its branch.
+The coding features work in linked chats only: approvals, @ mentions, changed files and diffs,
+branches and worktrees.
+
+- `plugin:ai-chat:link-folder` (a chat id) opens the folder picker (`ctx.pickFolder`) and links
+  the chosen folder, answering `{ folder, access }`, or `null` when the user cancels. The page
+  never names a folder. Linking again replaces the folder and keeps the access mode; a chat in its
+  own worktree refuses it. A chat stays linked once linked.
+- `plugin:ai-chat:set-access` (`{ chatId, access }`) sets a linked chat's access mode and answers
+  its link; it rejects an unknown mode and an unlinked chat.
+- The folder and the access mode are saved with the chat (its index entry's `link`), so a reopened
+  chat works there again. A change made while a turn runs applies from the next turn. A turn whose
+  folder is gone fails with an error saying so.
+
+The access modes, safest first:
+
+| Mode | Label | Claude asks before | SDK options |
+| --- | --- | --- | --- |
+| `supervised` (default) | Ask before each action | every command and file change (reads in the folder need no approval) | `permissionMode: 'default'` |
+| `auto-accept-edits` | Accept file edits | anything but a file edit | `permissionMode: 'acceptEdits'` |
+| `full-access` | Full access | nothing: Claude can run any command as the user | `permissionMode: 'bypassPermissions'`, `allowDangerouslySkipPermissions: true` |
+
+A new link starts in `supervised`, and an unknown stored mode reads back as `supervised`. Full
+access stays the user's choice: the plugin never picks it.
+
+### Approvals and questions
+
+When the access mode doesn't let Claude take an action on its own, the SDK asks the main module
+(`canUseTool`), which pushes `{ type: 'approval-request', requestId, toolUseId, toolName, input,
+title? }` and waits. The page shows an approval card: the command of a `Bash` call, the file and
+replaced text of an `Edit`, the file and content of a `Write`, or else the input as JSON, with
+Allow and Deny. Questions Claude asks with its `AskUserQuestion` tool arrive as
+`{ type: 'question-request', requestId, toolUseId, questions }` and show as a question card with
+its options (one or several) and an "Other" answer.
+
+- `plugin:ai-chat:approve` (`{ chatId, requestId, allow }`) allows or denies an action; denying a
+  question dismisses it.
+- `plugin:ai-chat:answer` (`{ chatId, requestId, replies }`) answers a question, a reply per
+  question in order (`{ selected, other? }`).
+- Each request settles once, then `{ type: 'approval-resolved', requestId, allow }` is pushed.
+  Both channels reject an invalid chat or request id, a request the chat is not waiting on, and
+  a question left without an answer.
+- Stopping the turn, deleting the chat or quitting the app denies every pending request, so
+  nothing runs after Stop.
+- `settingSources: []` keeps the user's and the folder's Claude settings out: their allow rules
+  and hooks would run actions without an approval card.
 
 ## Images
 
@@ -248,11 +326,25 @@ A turn of a chat linked to a folder inside a git repository lists the files it c
   at most 512 characters long once trimmed. The error never repeats the value. The Settings
   section runs the same check (`apiKeyProblem`) before sending.
 
+## Usage data
+
+The Claude Agent SDK collects usage data, according to its README: "feedback, which includes usage
+data (such as code acceptance or rejections), associated conversation data, and user feedback
+submitted via the /bug command". See Anthropic's
+[data usage policies](https://code.claude.com/docs/en/data-usage). The plugin doesn't change
+the SDK's defaults. The agent runs with the app's environment (minus the variables listed in
+[Chatting](#chatting)), so the environment variables that page describes for turning telemetry
+and error reporting off (such as `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` or
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), when set in the app's environment, reach the agent.
+Review this before shipping the plugin to users, and tell them in the app's privacy notice.
+
 ## Theme
 
 The UI uses Nuxt UI components and semantic utilities only (`text-muted`, `text-error`...), so it
-follows the app's theme and preset. `src/boundaries.test.ts` checks that the plugin's components
-hold no colors of their own and that no file imports `electron`.
+follows the app's theme and preset, in light and dark mode. It sets no `app.config` `ui.chat*`
+keys, and `:ui` props only lay things out. `src/boundaries.test.ts` checks that the plugin's
+components hold no colors of their own (hex values, color functions, palette utilities, `<style>`
+blocks or inline styles) and that no file imports `electron`.
 
 `ai` (the Vercel AI SDK) is a dev dependency for its types only, which Nuxt UI's chat components
 use. Its range stays within Nuxt UI's peer range (`^6 || ^7`).
@@ -264,3 +356,28 @@ pnpm --filter @nuxtbuilder/plugin-ai-chat test
 pnpm --filter @nuxtbuilder/plugin-ai-chat typecheck
 pnpm --filter @nuxtbuilder/plugin-ai-chat lint
 ```
+
+The plugin's `typecheck` skips `src/runtime` (it needs Nuxt's generated types) and its `lint`
+lints `.ts` files only. The quickstart's `typecheck` (`nuxt typecheck`) does not report errors in
+the plugin's `.vue` files either. Type-check the runtime with `vue-tsc` and a throwaway config,
+after `pnpm install` (which runs `nuxt prepare`) or a quickstart build, from the repository root:
+
+```sh
+tmp=$(mktemp -d)
+cat > "$tmp/tsconfig.json" <<EOF
+{
+  "extends": "$PWD/apps/quickstart/.nuxt/tsconfig.app.json",
+  "compilerOptions": { "noEmit": true },
+  "include": [
+    "$PWD/apps/quickstart/.nuxt/nuxt.d.ts",
+    "$PWD/packages/core/app/types/desktop.d.ts",
+    "$PWD/plugins/ai-chat/src/runtime/**/*"
+  ]
+}
+EOF
+(cd apps/quickstart && pnpm exec vue-tsc --noEmit -p "$tmp/tsconfig.json")
+rm -rf "$tmp"
+```
+
+`nuxt.d.ts` brings Nuxt's auto-imports and components, and `desktop.d.ts` types
+`window.desktop`; without it every `window.desktop` use fails.
