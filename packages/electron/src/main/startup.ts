@@ -1,3 +1,4 @@
+import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import type { Appearance, AppearanceStore } from './appearance-store'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
 import {
@@ -19,6 +20,12 @@ export interface IpcRegistration {
 export interface StartupDeps {
   isDev: boolean
   platform: NodeJS.Platform
+  /** The app's own app ID, from its packaging config (`appId` in `electron-builder.yml`). */
+  appId: string
+  /** Registers the app ID with the OS (login item naming, notifications, taskbar grouping). */
+  setAppId: (appId: string) => void
+  /** The app's `desktop` config section; `{}` when the app declares none. */
+  desktop: DesktopAppConfig
   store: AppearanceStore
   resolveNuxt: () => Promise<NuxtServer>
   app: {
@@ -50,6 +57,9 @@ export function describeIpcRegistrationError(error: unknown): { title: string; c
 /** Orchestrates the main process startup once Electron is ready. */
 export async function startMain(deps: StartupDeps): Promise<void> {
   const { app, nativeTheme, log } = deps
+
+  // Before any window exists, so every OS integration belongs to the app from the start.
+  deps.setAppId(deps.appId)
 
   let appearance: Appearance
   let nuxt: NuxtServer

@@ -20,6 +20,7 @@ import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
 import { registerPluginContributions } from './plugin-contributions'
 import contributions from '#desktop/main-contributions'
+import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
 
 // Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts and
@@ -100,9 +101,6 @@ function applyContentSecurityPolicy(appOrigin: string): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
-
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -118,6 +116,11 @@ app.whenReady().then(async () => {
   await startMain({
     isDev: is.dev,
     platform: process.platform,
+    // Baked in at build time from the app's packaging config (see defineDesktopConfig).
+    appId: __NUXTBUILDER_APP_ID__,
+    // Sets the Windows app user model id (in dev, the Electron executable, as the toolkit does).
+    setAppId: (appId) => electronApp.setAppUserModelId(appId),
+    desktop: desktopConfig,
     store: appearanceStore,
     resolveNuxt: () =>
       resolveNuxtUrl({

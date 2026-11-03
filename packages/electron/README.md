@@ -71,9 +71,13 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
   `main` and `preload` options to build your own.
 - The factory is TypeScript source (`src/vite/index.mts`). electron-vite does not bundle it into the
   config, so Node loads it directly: use Node 22.18 or newer (native type stripping).
-- `#desktop/main-contributions` (main) and `#desktop/channels` (preload) resolve to the generated
-  `main-contributions.mjs` and `channels.mjs`. The build fails with a hint to run `nuxt prepare`
-  when the manifest is missing.
+- `#desktop/main-contributions` and `#desktop/app-config` (main) and `#desktop/channels` (preload)
+  resolve to the generated `main-contributions.mjs`, `app-config.mjs` and `channels.mjs`. The build
+  fails with a hint to run `nuxt prepare` when the manifest is missing.
+- The main build gets the app's own app ID, read from the top-level `appId` of the project's
+  `electron-builder.yml` (pass the `appId` option to override it). The host registers it with the OS
+  at startup (Windows app user model id: login-item naming, notifications, taskbar grouping). The
+  build fails when no app ID can be found.
 - `@nuxtbuilder/*` packages in the project's `dependencies` (and anything in the `bundle` option)
   are bundled into `out/main` instead of left as a runtime `require`: they are TypeScript source.
   Plugin entries and the npm packages they import are bundled too.
@@ -91,6 +95,26 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
   preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
   The renderer types `channel` as the app's generated `DesktopChannel`.
+
+### App config for the host
+
+An app declares how the host runs it in the `desktop` section of its `nuxt.config`. Every field is
+optional, and an app that declares none of them behaves as before (one main window at start):
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  extends: ['@nuxtbuilder/core'],
+  desktop: {
+    backgroundMode: true, // tray app: no window at start, keeps running with no window
+    tray: { icon: 'build/trayTemplate.png', tooltip: 'My app' }, // icon relative to the app root
+    openAtLogin: { default: true } // applied on first run only
+  }
+})
+```
+
+The section is typed (`DesktopAppConfig` from `@nuxtbuilder/kit`), written to
+`.nuxt/desktop/app-config.mjs` by `@nuxtbuilder/core` and handed to `startMain` as `desktop`.
 
 ### Shutdown
 

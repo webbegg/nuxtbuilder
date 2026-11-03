@@ -21,6 +21,8 @@ const electronRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const bin = join(electronRoot, 'node_modules', '.bin', 'electron-vite')
 const pluginEntry = join(electronRoot, 'test', 'fixtures', 'hello-plugin', 'main.ts')
 const factory = join(electronRoot, 'src', 'vite', 'index.mts')
+const FIXTURE_APP_ID = 'com.fixture.app'
+const PROJECT_APP_ID = 'com.fixture.project'
 
 const scratch: string[] = []
 afterAll(() => {
@@ -42,6 +44,10 @@ function fixtureApp(): string {
   writeFileSync(
     join(generated, 'channels.mjs'),
     `export default Object.freeze(['plugin:fixture:ping'])\n`
+  )
+  writeFileSync(
+    join(generated, 'app-config.mjs'),
+    `export default Object.freeze({"tray":{"tooltip":"FIXTURE_TRAY_TOOLTIP"}})\n`
   )
   return appRoot
 }
@@ -70,6 +76,9 @@ function build(options: {
     useFactory
       ? `import { defineDesktopConfig } from ${JSON.stringify(factory)}\n` +
           `export default defineDesktopConfig({ appRoot: ${JSON.stringify(appRoot)}${
+            // This package has no packaging config of its own; scratch projects do.
+            cwd === electronRoot ? `, appId: ${JSON.stringify(FIXTURE_APP_ID)}` : ''
+          }${
             ownEntries
               ? `, main: { build: { lib: { entry: ${JSON.stringify(join(cwd, 'src/main/index.ts'))} } } }` +
                 `, preload: { build: { lib: { entry: ${JSON.stringify(join(cwd, 'src/preload/index.ts'))} } } }`
@@ -151,6 +160,7 @@ function project(type?: 'module'): string {
       dependencies: { '@nuxtbuilder/kit': '*' }
     })
   )
+  writeFileSync(join(root, 'electron-builder.yml'), `appId: ${PROJECT_APP_ID}\n`)
   symlinkSync(join(electronRoot, 'node_modules'), join(root, 'node_modules'), 'dir')
   mkdirSync(join(root, 'src', 'main'), { recursive: true })
   mkdirSync(join(root, 'src', 'preload'), { recursive: true })
@@ -219,6 +229,14 @@ describe('the factory with its default main and preload entries', () => {
     const reference = /join\(__dirname,\s*["']([^"']*preload[^"']*)["']\)/.exec(built.main)
     expect(reference?.[1]).toBe('../preload/index.cjs')
     expect(existsSync(resolve(built.outDir, 'main', reference![1]))).toBe(true)
+  })
+
+  it("bakes the project's own app ID and the app's desktop config into main", () => {
+    const main = `${built.main}\n${built.mainChunks}`
+    expect(main).toContain(JSON.stringify(PROJECT_APP_ID))
+    expect(main).toContain('FIXTURE_TRAY_TOOLTIP')
+    expect(main).not.toMatch(/["']com\.electron["']/)
+    expect(built.preload).not.toContain('FIXTURE_TRAY_TOOLTIP')
   })
 
   it('keeps the default entries bundled: sandboxed preload, no framework require in main', () => {

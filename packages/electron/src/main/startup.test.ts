@@ -3,9 +3,11 @@ import type { Appearance } from './appearance-store'
 import type { NuxtServer } from './nuxt-server'
 import type { WindowLike } from './native-appearance'
 import { startMain, type StartupDeps } from './startup'
+import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 
 const STORED: Appearance = { colorMode: 'dark', primary: 'violet', neutral: 'zinc' }
 const URL_ = 'http://127.0.0.1:4000'
+const APP_ID = 'com.acme.notes'
 
 type Listener = (...args: never[]) => void
 
@@ -37,8 +39,14 @@ interface Ctx {
   setWindowTotal(n: number): void
 }
 
-function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
-  const { isDev = false, windowCount = 0 } = options
+interface SetupOptions {
+  isDev?: boolean
+  windowCount?: number
+  desktop?: DesktopAppConfig
+}
+
+function setup(options: SetupOptions = {}): Ctx {
+  const { isDev = false, windowCount = 0, desktop = {} } = options
   const calls: string[] = []
   const listeners: Record<string, Listener> = {}
   const windows: WindowLike[] = []
@@ -67,6 +75,9 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
   const deps: StartupDeps = {
     isDev,
     platform: 'linux',
+    appId: APP_ID,
+    desktop,
+    setAppId: vi.fn((appId: string) => calls.push(`setAppId:${appId}`)),
     store: {
       load: () => {
         calls.push('store.load')
@@ -115,7 +126,7 @@ function setup(options: { isDev?: boolean; windowCount?: number } = {}): Ctx {
   }
 }
 
-async function started(options: { isDev?: boolean; windowCount?: number } = {}): Promise<Ctx> {
+async function started(options: SetupOptions = {}): Promise<Ctx> {
   const ctx = setup(options)
   const done = startMain(ctx.deps)
   ctx.load.resolve(STORED)
@@ -129,7 +140,7 @@ describe('startup: loading', () => {
     const ctx = setup()
     const done = startMain(ctx.deps)
     // Neither promise has settled yet, yet both were started.
-    expect(ctx.calls).toEqual(['store.load', 'resolveNuxt'])
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'store.load', 'resolveNuxt'])
     ctx.load.resolve(STORED)
     ctx.resolveNuxt.resolve(ctx.nuxt)
     await done
@@ -318,6 +329,7 @@ describe('startup: ordering', () => {
   it('sets themeSource before the window exists, after IPC and CSP, with listeners before the window', async () => {
     const ctx = await started()
     expect(ctx.calls).toEqual([
+      `setAppId:${APP_ID}`,
       'store.load',
       'resolveNuxt',
       'app.on:before-quit',
@@ -359,5 +371,30 @@ describe('startup: activate', () => {
     ctx.setWindowTotal(0)
     ;(ctx.listeners['app:activate'] as () => void)()
     expect(ctx.deps.createWindow).toHaveBeenLastCalledWith(URL_, light)
+  })
+})
+
+describe('startup: app ID', () => {
+  it("sets the app's own app ID before anything else, never the generic Electron one", async () => {
+    const ctx = await started()
+    expect(ctx.deps.setAppId).toHaveBeenCalledExactlyOnceWith(APP_ID)
+    expect(ctx.calls[0]).toBe(`setAppId:${APP_ID}`)
+    expect(ctx.deps.setAppId).not.toHaveBeenCalledWith('com.electron')
+  })
+
+  it('sets the app ID even when the server fails to start', async () => {
+    const ctx = setup()
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.reject(new Error('boom'))
+    await done
+    expect(ctx.deps.setAppId).toHaveBeenCalledExactlyOnceWith(APP_ID)
+  })
+})
+
+describe('startup: app desktop config', () => {
+  it('without a desktop section, opens one main window at start as before', async () => {
+    const ctx = await started({ desktop: {} })
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
   })
 })
