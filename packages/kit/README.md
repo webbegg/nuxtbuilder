@@ -320,7 +320,10 @@ export default pluginTestConfig
 ```
 
 `include` and `exclude` stay in the plugin's `tsconfig.json`, because TypeScript resolves them
-relative to the file that declares them. To add to a preset, spread the lint preset
+relative to the file that declares them. Neither preset covers the plugin's `.vue` files: the lint
+preset lints `.js` and `.ts` files only, and the installing app's `nuxt typecheck` does not report
+errors in them. Type-check them with `vue-tsc` (see
+[Writing a plugin → Testing](../../docs/writing-a-plugin.md#testing)). To add to a preset, spread the lint preset
 (`export default [...plugin, { rules: { ... } }]`) or merge the test preset
 (`mergeConfig(plugin, defineConfig({ ... }))` from `vitest/config`).
 See `plugins/hello` for a plugin that uses all three.

@@ -358,6 +358,20 @@ export default defineDesktopMain(({ handle, dataDirectory, pickFolder }) => {
 })
 ```
 
+### Shipping a program outside the asar
+
+A program the main module spawns (such as `plugins/ai-chat`'s agent program) cannot run from
+inside the asar. Ship it with a packaging hook: name a module in the plugin's `package.json`,
+
+```json
+{ "nuxtbuilder": { "packaging": "./src/packaging.ts" } }
+```
+
+whose default export gets the build machine's `{ platform, arch }` and returns `[{ from, to }]`.
+The host packaging preset copies each file to `resources/plugins/<package name>/<to>`, outside
+the asar, where the main module finds it under `process.resourcesPath`. The
+[electron README](../packages/electron/README.md) (packaging notes) has the rules.
+
 ### Alert windows
 
 `alerts` is the plugin's own alert window, for something the user must not miss, such as a
@@ -478,7 +492,10 @@ const text = desktop ? String(await desktop.invoke('plugin:hello:greet', 'Ada'))
 
 Degrade gracefully when `desktop` is `undefined`, as `useHello` does. To receive what the main
 module pushes, `desktop.onPush(channel, listener)` returns the unsubscribe function (see
-[Pushing to the plugin's pages](#pushing-to-the-plugins-pages)).
+[Pushing to the plugin's pages](#pushing-to-the-plugins-pages)). For the path of a file the user
+dropped on the page, `desktop.pathForFile(file)` answers it without IPC (`''` for a `File` the page
+built itself); hand it to the main module on a declared channel and check it there (see the
+[kit README](../packages/kit/README.md#paths-of-dropped-files-windowdesktoppathforfile)).
 
 ## Adding a plugin to an app
 
@@ -559,7 +576,13 @@ module pushes, `desktop.onPush(channel, listener)` returns the unsubscribe funct
   The [kit README](../packages/kit/README.md#fakeclock-nuxtbuilderkittesting) lists every
   `fakeClock` member.
 
-Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
-plugin (`pnpm typecheck` in that app, such as `apps/quickstart`). The kit's plugin presets
+Run them with `pnpm test` in the plugin. The plugin's own `typecheck` skips `src/runtime`, which
+needs Nuxt's generated types, and the lint preset lints `.js` and `.ts` files only. The app that
+installs the plugin doesn't close that gap: its `pnpm typecheck` (`nuxt typecheck`, such as in
+`apps/quickstart`) does not report errors in the plugin's `.vue` files (pages, components, Settings
+sections). Type-check those with `vue-tsc` and a throwaway `tsconfig.json` that extends the app's
+`.nuxt/tsconfig.app.json` and includes the app's `.nuxt/nuxt.d.ts` (auto-imports and components),
+`packages/core/app/types/desktop.d.ts` (`window.desktop`) and the plugin's `src/runtime/**/*`;
+the [ai-chat README](../plugins/ai-chat/README.md#development) has a ready-made script. The kit's plugin presets
 (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`) give a new plugin the same lint, test
 and TypeScript settings; see the [kit README](../packages/kit/README.md#plugin-presets-nuxtbuilderkiteslint-vitest-tsconfigpluginjson).
