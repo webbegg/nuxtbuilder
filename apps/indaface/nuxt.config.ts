@@ -33,21 +33,12 @@ export default defineNuxtConfig({
     // A tray app: no window at start, no Dock icon, keeps running when its window closes.
     backgroundMode: true,
     tray: {
-      // Relative to this app; packaged through `files` in electron-builder.yml. The
+      // Relative to this app; the base packaging config ships it with its @2x variant. The
       // `Template` suffix and the @2x variant are macOS template image conventions.
       icon: 'build/trayTemplate.png',
       tooltip: 'Indaface'
     },
     // Applied on first run only; afterwards the user's choice in Settings → General wins.
     openAtLogin: { default: true }
-  },
-
-  eslint: {
-    config: {
-      stylistic: {
-        commaDangle: 'never',
-        braceStyle: '1tbs'
-      }
-    }
   }
 })

@@ -143,6 +143,19 @@ describe('desktop collector module', () => {
     )
   }, 60_000)
 
+  it('lists the app\'s tray icon and its @Nx variants in packaged-files.json', async () => {
+    const read = await generateWith({ desktop: { tray: { icon: './build/trayTemplate.png' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([
+      'build/trayTemplate.png',
+      'build/trayTemplate@*x.png'
+    ])
+  }, 60_000)
+
+  it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
+    const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
+    expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
+  }, 60_000)
+
   it('adds the pages a plugin declares under its prefix, its alert pages without the app shell', async () => {
     const pagesDir = join(rootDir, 'plugin-notes')
     await mkdir(pagesDir, { recursive: true })

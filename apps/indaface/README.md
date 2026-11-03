@@ -8,15 +8,17 @@ hello example plugin.
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules`; the `desktop` section turns open at login on by default |
 | `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
-| `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
-| `electron-builder.yml`, `build/` | Packaging config (`appId: com.indaface.app`) and icons |
+| `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
+| `electron-builder.yml`, `build/` | The app's identity (`appId: com.indaface.app`) over the framework's base packaging config, and its icons |
+| `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |
 | `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
 | `.env.example` | The Google OAuth client variables; copy it to the git-ignored `.env.local` |
 
 Indaface runs as a background (tray) app: `desktop` in `nuxt.config.ts` declares background
 mode and the tray (`build/trayTemplate.png` plus its `@2x`, a macOS template image, and the tooltip
 "Indaface"). It starts with only the tray icon and no Dock icon; the tray's Open shows the main
-window. electron-builder ships the tray icon through `files`.
+window. The framework's base packaging config ships the tray icon; it is not listed in
+`electron-builder.yml`.
 
 Features belong in plugins, not in `app/`: a plugin carries its pages, components, API routes and
 Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `modules` entry; see
@@ -59,7 +61,8 @@ How the build and the embedded Nitro server work is described in the
 
 ## Before shipping
 
-- `author` in `package.json` and `maintainer` in `electron-builder.yml` are still template values.
+- `author` in `package.json` and `linux.maintainer` (set by the framework's base packaging config)
+  are still template values.
 - The icons in `build/` and `public/favicon.ico` are the template's.
 - Code signing and notarization are not configured (`notarize: false`).
 - Set the Google OAuth client for the release build (see [Google sign-in](#google-sign-in)).

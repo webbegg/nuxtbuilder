@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
@@ -41,6 +42,21 @@ export function renderMainContributions(list: readonly DesktopMainContribution[]
  */
 export function renderAppConfig(config: DesktopAppConfig): string {
   return `${HEADER}\nexport default Object.freeze(${JSON.stringify(config)})\n`
+}
+
+/**
+ * `packaged-files.json`: the files the host loads from the app's own folder at runtime, as
+ * electron-builder `files` globs relative to the app root. Today that is the tray icon and its
+ * `@<n>x` variants (Electron picks the one for the display's scale factor). Read by the base
+ * packaging config of `@nuxtbuilder/electron`, so an app does not list them itself.
+ */
+export function renderPackagedFiles(config: DesktopAppConfig): string {
+  const icon = config.tray?.icon
+  if (!icon) return '[]\n'
+  const path = posix.normalize(icon)
+  const dot = path.lastIndexOf('.')
+  const variants = dot > path.lastIndexOf('/') ? `${path.slice(0, dot)}@*x${path.slice(dot)}` : `${path}@*x`
+  return `${JSON.stringify([path, variants], null, 2)}\n`
 }
 
 /**

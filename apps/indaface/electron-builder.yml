@@ -1,41 +1,10 @@
+# The framework's base packaging config sets the output folders, packs `out/` into the asar,
+# ships the Nuxt output as resources/nuxt and adds the tray icon set in nuxt.config
+# `desktop.tray`. This file keeps the app's identity; its icons are in build/.
+extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts
 appId: com.indaface.app
 productName: Indaface
-directories:
-  buildResources: build
-# The asar holds only the electron-vite output (and package.json, which electron-builder
-# always adds); the Nuxt app ships outside it, as resources/nuxt.
-files:
-  - out/**
-  # The tray icon is loaded at runtime from the app's own folder (nuxt.config `desktop.tray`).
-  - build/trayTemplate*.png
-extraResources:
-  - from: .output
-    to: nuxt
-    filter:
-      - '**/*'
 win:
   executableName: indaface
-nsis:
-  artifactName: ${productName}-${version}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
-mac:
-  entitlementsInherit: build/entitlements.mac.plist
-  extendInfo:
-    - NSCameraUsageDescription: Application requests access to the device's camera.
-    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
-  notarize: false
-dmg:
-  artifactName: ${productName}-${version}.${ext}
 linux:
   executableName: indaface
-  target:
-    - AppImage
-  maintainer: electronjs.org
-  category: Utility
-appImage:
-  artifactName: ${productName}-${version}.${ext}
-npmRebuild: false
