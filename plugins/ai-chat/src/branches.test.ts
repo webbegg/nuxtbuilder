@@ -1,8 +1,9 @@
 // Ported from cclient's `src/main/branches.test.js`, on real repositories in temporary folders.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBranch, listBranches, switchBranch } from './branches'
 import { createTestRepository, removeTestRepositoryTemplate, type TestRepository } from './test-repository'
 
@@ -92,5 +93,38 @@ describe('createBranch', () => {
   it('refuses a branch that exists already', async () => {
     await expect(createBranch(repo.dir, 'feature')).rejects.toThrow(/already exists/)
     expect(repo.git('branch', '--show-current')).toBe('main')
+  })
+})
+
+describe('the git it runs', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it("ignores inherited GIT_* variables that point at another repository", async () => {
+    const other = await createTestRepository('ai-chat-branches-other-')
+    try {
+      other.git('switch', '-q', 'feature')
+      vi.stubEnv('GIT_DIR', join(other.dir, '.git'))
+      vi.stubEnv('GIT_WORK_TREE', other.dir)
+      vi.stubEnv('GIT_INDEX_FILE', join(other.dir, '.git', 'index'))
+
+      expect((await listBranches(repo.dir))?.current).toBe('main')
+      await createBranch(repo.dir, 'mine')
+    } finally {
+      vi.unstubAllEnvs()
+      await other.remove()
+    }
+    expect(repo.git('branch', '--show-current')).toBe('mine')
+  })
+
+  it("never runs the repository's hooks", async () => {
+    const hook = join(repo.dir, '.git', 'hooks', 'post-checkout')
+    const ran = join(repo.scratch, 'hook-ran')
+    await writeFile(hook, `#!/bin/sh\ntouch "${ran}"\n`)
+    await chmod(hook, 0o755)
+
+    await switchBranch(repo.dir, 'feature')
+
+    expect(repo.git('branch', '--show-current')).toBe('feature')
+    expect(existsSync(ran)).toBe(false)
   })
 })

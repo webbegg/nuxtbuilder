@@ -170,7 +170,8 @@ does not take.
 ## Branches and worktrees
 
 A linked chat whose folder is in a git repository shows its branch in the prompt. Git runs
-without a shell, its arguments as a list:
+without a shell, its arguments as a list, without the repository's hooks or file-system monitor
+(`core.hooksPath=/dev/null`, `core.fsmonitor=false`) and without inherited `GIT_*` variables:
 
 - `plugin:ai-chat:branches` (the chat id) answers `{ current, branches }`: the current branch
   (`null` on a detached HEAD) first, then the local ones, then the remote-tracking ones; `null` for

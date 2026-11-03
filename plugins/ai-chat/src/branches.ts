@@ -4,16 +4,30 @@
 import { execFile } from 'node:child_process'
 import { branchNameProblem, type Branch, type BranchList } from './workspace'
 
+/** Settings that keep the repository's own hooks and file-system monitor from running. */
+const SAFE_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false']
+
 /**
- * Runs git in `cwd` without a shell and resolves with its output. A failure rejects with git's
- * own message (its stderr), so it can be shown as is.
+ * The environment git runs with: the process's, without the inherited `GIT_*` variables, which
+ * could point it at another repository, index or work tree, or change how it reads paths.
+ */
+function gitEnvironment(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name]
+  return env
+}
+
+/**
+ * Runs git in `cwd` without a shell, without the repository's hooks and without inherited
+ * `GIT_*` variables, and resolves with its output. A failure rejects with git's own message
+ * (its stderr), so it can be shown as is.
  */
 export function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      args,
-      { cwd, maxBuffer: 16 * 1024 * 1024, timeout: 60_000, windowsHide: true },
+      [...SAFE_CONFIG, ...args],
+      { cwd, env: gitEnvironment(), maxBuffer: 16 * 1024 * 1024, timeout: 60_000, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) reject(new Error(String(stderr ?? '').trim() || error.message))
         else resolve(String(stdout))
