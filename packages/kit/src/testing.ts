@@ -34,6 +34,12 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
   secretValues: Map<string, string>
   /** What `storage` holds; values are stored as JSON copies, like the host does. */
   storedValues: Map<string, unknown>
+  /**
+   * The answers `pickFolder` gives, in order: each call takes the first one, `undefined`
+   * standing for a cancel. Once it is empty, `pickFolder` resolves with `undefined`, as when
+   * the user cancels. Push the folders a test expects the user to choose.
+   */
+  folderPicks: (string | undefined)[]
 }
 
 /** What `fakeDesktopMainContext` starts from, besides the members it replaces. */
@@ -72,7 +78,8 @@ export type FakeSpy = (implementation: (...args: never[]) => unknown) => (...arg
  * ```
  *
  * Every member works in memory and records into the fields above; `signIn` rejects unless
- * given, `devSeed` is `false` unless given, and the plugin options (`ctx.options`) are `{}`
+ * given, `pickFolder` answers from `folderPicks`, `dataDirectory` is a path that does not
+ * exist unless given (`fakeDesktopMainContext({ dataDirectory: tmp })`), `devSeed` is `false` unless given, and the plugin options (`ctx.options`) are `{}`
  * unless given (`fakeDesktopMainContext({ options: { ... } })`). A member in `overrides` (such
  * as a test runner's mock) replaces the fake's own, which then records nothing. `options` (the
  * second argument) gives `secrets` and `storage` shared backing maps and a spy for their calls,
@@ -99,6 +106,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     openedUrls: [],
     secretValues: options.secretValues ?? new Map(),
     storedValues: options.storedValues ?? new Map(),
+    folderPicks: [],
     handle: (channel, handler) => void ctx.handlers.set(channel, handler),
     onStart: (hook) => void ctx.hooks.start.push(hook),
     onStop: (hook) => void ctx.hooks.stop.push(hook),
@@ -129,6 +137,10 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       set: spy(async (key: string, value: unknown) => void ctx.storedValues.set(key, copy(value))),
       delete: spy(async (key: string) => void ctx.storedValues.delete(key))
     },
+    // A path only: the fake creates no folder. Pass a real one (such as a temporary folder)
+    // in the overrides to let the plugin write files there.
+    dataDirectory: '/nonexistent/nuxtbuilder-plugin-data',
+    pickFolder: async () => ctx.folderPicks.shift(),
     devSeed: false,
     options: {}
   }

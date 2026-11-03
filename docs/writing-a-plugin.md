@@ -158,12 +158,15 @@ the rest is optional.
 | `alerts.open(route, data, size?)` | Shows the plugin's alert window on `route`, a page of the plugin such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `size` is `{ width?, height? }` in pixels |
 | `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
 | `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
+| `dataDirectory` | The absolute path of the plugin's own data directory, for files it keeps (see below) |
+| `pickFolder(options?)` | Asks the user for a folder; resolves with its path, or `undefined` when the user cancels (see below) |
 | `devSeed` | `true` when the plugin should load its development sample data (see [Development seed](#development-seed)) |
 | `options` | The plugin options from the app's build (see [Plugin options](#plugin-options)) |
 
 `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
-runs; afterwards they throw. `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage` and
-`options` work at any time, from `register`, a hook, a handler or a timer.
+runs; afterwards they throw. `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`,
+`dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a handler or
+a timer.
 
 ```ts
 export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
@@ -280,6 +283,31 @@ plain JSON file per plugin, `<userData>/plugin-storage/<plugin id>.json`, readab
 deleting the last key removes the file. Nothing is encrypted: keep tokens in `secrets`. A file that
 is not valid JSON makes `get` and `set` reject, naming the plugin; validate what `get` returns,
 since an older version of the plugin may have stored another shape.
+
+### Keeping files and asking for a folder
+
+`dataDirectory` is the absolute path of the plugin's own folder for files it keeps, such as caches
+or git worktrees: `<userData>/plugin-data/<plugin id>`, inside the app's data folder. The host
+creates it, readable by the user only (mode `0o700`), before `register` runs, and keeps what is in
+it across runs and updates. No other plugin gets the same folder. If the host cannot create it, the
+plugin fails to register and the app reports a startup error naming the plugin.
+
+`pickFolder(options?)` opens the system's folder dialog (over the focused window, when there is
+one) and lets the user choose a folder or create one. `options` is `{ title?, defaultPath? }`. It
+resolves with the chosen folder's absolute path, or with `undefined` when the user cancels.
+Neither needs an import of `electron`:
+
+```ts
+import { join } from 'node:path'
+
+export default defineDesktopMain(({ handle, dataDirectory, pickFolder }) => {
+  const cacheFile = join(dataDirectory, 'cache.json') // read and write it with node:fs
+  handle('plugin:my-plugin:link-folder', async () => {
+    const folder = await pickFolder({ title: 'Link a folder' })
+    return folder ?? null // null: the user cancelled
+  })
+})
+```
 
 ### Alert windows
 
@@ -446,7 +474,10 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   the open `alert` (`route`, latest `data` and `size` when one was given, `undefined` once closed),
   `openedUrls`, and what `secrets` and `storage` hold (`secretValues`, `storedValues`; storage keeps
   JSON copies like the host). `signIn` rejects unless given, `devSeed` is `false` and `options` is
-  `{}` unless given. Pass any member in the overrides, such as a `vi.fn()` to assert on its calls or
+  `{}` unless given. `pickFolder` answers from `ctx.folderPicks`, a queue the test fills
+  (`ctx.folderPicks.push('/projects/app')`; `undefined` stands for a cancel, and an empty queue
+  answers as a cancel). `dataDirectory` is a path that does not exist unless given: pass a real
+  folder, such as one from `mkdtemp`, as `{ dataDirectory: tmp }` to let the plugin write files. Pass any member in the overrides, such as a `vi.fn()` to assert on its calls or
   to make it fail, or `{ devSeed: true }` or `{ options: { ... } }`; an overridden member records
   nothing.
 

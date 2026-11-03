@@ -68,6 +68,13 @@ export interface PluginServices {
   storage: DesktopStorage
   /** Whether the plugin gets its development seed (see `devSeedFor`); `false` when left out. */
   devSeed: boolean
+  /**
+   * Creates the plugin's own data directory when it does not exist and resolves with its path
+   * (see `createPluginDataDirectories`); awaited before the plugin's `register`.
+   */
+  dataDirectory: () => Promise<string>
+  /** The host's folder picker (see `createFolderPicker`). */
+  pickFolder: DesktopMainContext['pickFolder']
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -135,6 +142,9 @@ class PluginContributionError extends Error {
  * so a plugin cannot change another plugin's items or alert, or read its secrets or
  * stored values. `signIn`
  * and `openExternal` also work at any time; `openExternal` only opens http(s) URLs.
+ * `dataDirectory` is the plugin's own folder, created before its `register` runs (a failure
+ * to create it fails the registration like a failing `register`); `pickFolder` works at any
+ * time.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
@@ -185,6 +195,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     const services = servicesFor(id)
     const openExternal = services.openExternal ?? unavailableOpenExternal
     const signIn = services.signIn ?? signInUnavailable
+    const pickFolder = services.pickFolder ?? pickFolderUnavailable
+    // Set once the host has created the directory, before `register` runs.
+    let dataDirectory: string | undefined
     const ctx: DesktopMainContext = {
       handle,
       onStart: hook('onStart', state.start),
@@ -218,11 +231,21 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       secrets: services.secrets ?? secretsUnavailable(),
       storage: services.storage ?? storageUnavailable(),
       devSeed: services.devSeed ?? false,
+      get dataDirectory() {
+        if (dataDirectory === undefined) {
+          throw new PluginContributionError(
+            `Plugin "${id}": the plugin data directory is not available in this host.`
+          )
+        }
+        return dataDirectory
+      },
+      pickFolder: (options) => pickFolder(options),
       options
     }
     try {
       await withTimeout(
         (async () => {
+          if (services.dataDirectory) dataDirectory = await services.dataDirectory()
           const { default: register } = await load()
           if (typeof register !== 'function') {
             throw new PluginContributionError(
@@ -346,6 +369,9 @@ const secretsUnavailable = (): DesktopSecrets => {
     Promise.reject(new Error('The secret store is not available in this host.'))
   return { get: unavailable, set: unavailable, delete: unavailable }
 }
+
+const pickFolderUnavailable = (): Promise<never> =>
+  Promise.reject(new Error('The folder picker is not available in this host.'))
 
 const storageUnavailable = (): DesktopStorage => {
   const unavailable = (): Promise<never> =>
