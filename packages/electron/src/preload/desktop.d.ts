@@ -32,6 +32,13 @@ interface DesktopAppearance {
   neutral: NeutralColor
 }
 
+/**
+ * The app's login item, as the OS reports it: `requires-approval` is macOS only (the user
+ * must allow it in System Settings), `unsupported` means it cannot be switched here
+ * (including in dev, where the host never registers it).
+ */
+type DesktopLoginItemState = 'enabled' | 'disabled' | 'requires-approval' | 'unsupported'
+
 interface DesktopApi {
   /** Static `process.platform` value of the host. */
   readonly platform: string
@@ -39,6 +46,9 @@ interface DesktopApi {
   getVersions(): Promise<DesktopVersions>
   getAppearance(): Promise<DesktopAppearance>
   setAppearance(prefs: DesktopAppearance): Promise<DesktopAppearance>
+  getOpenAtLogin(): Promise<DesktopLoginItemState>
+  /** Registers or removes the login item; resolves with the resulting state. */
+  setOpenAtLogin(enabled: boolean): Promise<DesktopLoginItemState>
   /**
    * Calls a plugin IPC handler. Rejects for any channel outside the generated
    * allowlist (the renderer-side type narrows `channel` to the app's channels).
