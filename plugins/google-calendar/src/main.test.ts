@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { DesktopLifecycleHook, DesktopMainHandler } from '@nuxtbuilder/kit/main'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
@@ -34,20 +34,13 @@ const later: Meeting = {
   videoUrl: 'https://meet.google.com/later'
 }
 
-/** A fake main-module context recording every call. */
+/** A fake main-module context; the alerts and the browser are mocks. */
 function fakeContext(storage = fakeStorage()) {
-  return {
-    handle: vi.fn<(channel: string, handler: DesktopMainHandler) => void>(),
-    onStart: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onStop: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onResume: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    tray: { set: vi.fn(), clear: vi.fn() },
+  return fakeDesktopMainContext({
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
     openExternal: vi.fn<(url: string) => Promise<void>>(async () => {}),
-    signIn: vi.fn(),
-    secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
     storage
-  }
+  })
 }
 
 /** A fake clock starting at `NOW` (see `test-fakes.ts`). */
@@ -71,14 +64,14 @@ async function started(
     watchClock: clock.watchClock,
     log: options.log ?? { error: vi.fn() }
   })(ctx)
-  for (const [hook] of ctx.onStart.mock.calls) await hook()
-  const handlers = new Map(ctx.handle.mock.calls)
+  for (const hook of ctx.hooks.start) await hook()
+  const handlers = ctx.handlers
   const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(EVENT, ...args)
   const resume = async () => {
-    for (const [hook] of ctx.onResume.mock.calls) await hook()
+    for (const hook of ctx.hooks.resume) await hook()
   }
   const stop = async () => {
-    for (const [hook] of ctx.onStop.mock.calls) await hook()
+    for (const hook of ctx.hooks.stop) await hook()
   }
   return { ctx, call, resume, stop, clock }
 }
@@ -96,7 +89,7 @@ const listed = (...meetings: Meeting[]): AlertData => ({
 describe('google-calendar main module: open', () => {
   it('handles its alert, join and dismiss channels', async () => {
     const { ctx } = await started([])
-    expect(ctx.handle.mock.calls.map(([channel]) => channel)).toEqual(
+    expect([...ctx.handlers.keys()]).toEqual(
       expect.arrayContaining([CHANNELS.alert, CHANNELS.join, CHANNELS.dismiss])
     )
   })

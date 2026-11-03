@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type {
-  DesktopLifecycleHook,
-  DesktopMainHandler,
   DesktopSignInOptions,
   DesktopSignInProvider,
   DesktopSignInTokens,
   DesktopTrayItem
 } from '@nuxtbuilder/kit/main'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
 import { createGoogleCalendarMain, type GoogleCalendarMainOptions } from './main'
 import { registerGoogleSession } from './session'
@@ -65,14 +64,7 @@ const refreshed: Respond = () => ({
 
 /** A fake main-module context; `secrets` is backed by `stored`. */
 function fakeContext(stored: Map<string, string>) {
-  return {
-    handle: vi.fn<(channel: string, handler: DesktopMainHandler) => void>(),
-    onStart: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onStop: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onResume: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    tray: { set: vi.fn<(items: readonly DesktopTrayItem[]) => void>(), clear: vi.fn() },
-    alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-    openExternal: vi.fn(async () => {}),
+  return fakeDesktopMainContext({
     signIn: vi.fn<
       (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<DesktopSignInTokens>
     >(
@@ -87,8 +79,7 @@ function fakeContext(stored: Map<string, string>) {
         stored.delete(key)
       })
     },
-    storage: { get: vi.fn(async () => undefined), set: vi.fn(async () => {}), delete: vi.fn(async () => {}) }
-  }
+  })
 }
 
 interface Started {
@@ -127,18 +118,14 @@ async function started(
     google,
     fetch
   })(ctx)
-  for (const [hook] of ctx.onStart.mock.calls) await hook()
-  const handlers = new Map(ctx.handle.mock.calls)
+  for (const hook of ctx.hooks.start) await hook()
+  const handlers = ctx.handlers
   const call = async (channel: string, ...args: unknown[]): Promise<unknown> =>
     handlers.get(channel)!(EVENT, ...args)
   const resume = async (): Promise<void> => {
-    for (const [hook] of ctx.onResume.mock.calls) await hook()
+    for (const hook of ctx.hooks.resume) await hook()
   }
-  const lastItems = (): readonly DesktopTrayItem[] => {
-    const setAt = ctx.tray.set.mock.invocationCallOrder.at(-1) ?? -1
-    const clearedAt = ctx.tray.clear.mock.invocationCallOrder.at(-1) ?? -1
-    return setAt > clearedAt ? ctx.tray.set.mock.calls.at(-1)![0] : []
-  }
+  const lastItems = (): readonly DesktopTrayItem[] => ctx.trayItems
   const trayItems = (): Array<{ label: string; enabled: boolean }> =>
     lastItems().map(({ label, enabled }) => ({ label, enabled: enabled ?? true }))
   const click = (label: string): void => {
@@ -179,7 +166,7 @@ describe('google-calendar session: signing in', () => {
   })
 
   it('stores the session in its secret store and clears its tray item once signed in', async () => {
-    const { ctx, stored, call, trayItems } = await started()
+    const { stored, call, trayItems } = await started()
 
     expect(await call(ACCOUNT_CHANNELS.signIn)).toEqual({
       status: 'signed-in',
@@ -191,7 +178,6 @@ describe('google-calendar session: signing in', () => {
       email: 'ada@example.com'
     })
     expect(trayItems()).toEqual([])
-    expect(ctx.tray.clear).toHaveBeenCalled()
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
       status: 'signed-in',
       email: 'ada@example.com'
@@ -398,9 +384,9 @@ describe('google-calendar session: across restarts', () => {
       google: CLIENT,
       fetch: fakeFetch(refreshed).fetch
     })(ctx)
-    for (const [hook] of ctx.onStart.mock.calls) await hook()
+    for (const hook of ctx.hooks.start) await hook()
 
-    expect(ctx.tray.set).toHaveBeenLastCalledWith([expect.objectContaining({ label: SIGN_IN.label })])
+    expect(ctx.trayItems).toEqual([expect.objectContaining({ label: SIGN_IN.label })])
     expect(stored.has(SESSION_KEY)).toBe(true)
   })
 
@@ -450,8 +436,8 @@ async function sessionStarted(stored: Map<string, string>, respond: Respond) {
   const { fetch, requests } = fakeFetch(respond)
   const clock = { now: NOW }
   const session = registerGoogleSession(ctx, { client: CLIENT, fetch, now: () => clock.now, log: { error: vi.fn() } })
-  for (const [hook] of ctx.onStart.mock.calls) await hook()
-  const handlers = new Map(ctx.handle.mock.calls)
+  for (const hook of ctx.hooks.start) await hook()
+  const handlers = ctx.handlers
   const call = async (channel: string): Promise<unknown> => handlers.get(channel)!(EVENT)
   return { ctx, session, requests, call, clock }
 }

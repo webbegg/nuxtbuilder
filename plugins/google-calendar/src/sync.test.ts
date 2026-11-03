@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type {
-  DesktopLifecycleHook,
-  DesktopMainHandler,
-  DesktopTrayItem
-} from '@nuxtbuilder/kit/main'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS } from './account'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
@@ -53,13 +49,7 @@ function event(id: string, start: number, overrides: Partial<GoogleEvent> = {}):
 
 /** A fake main-module context; the secret store holds a Google session unless `signedOut`. */
 function fakeContext(storage: ReturnType<typeof fakeStorage>, signedOut: boolean) {
-  const secrets = new Map<string, string>(signedOut ? [] : [['session', SESSION]])
-  return {
-    handle: vi.fn<(channel: string, handler: DesktopMainHandler) => void>(),
-    onStart: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onStop: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    onResume: vi.fn<(hook: DesktopLifecycleHook) => void>(),
-    tray: { set: vi.fn<(items: readonly DesktopTrayItem[]) => void>(), clear: vi.fn() },
+  const ctx = fakeDesktopMainContext({
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
     openExternal: vi.fn(async () => {}),
     signIn: vi.fn(async () => ({
@@ -68,13 +58,10 @@ function fakeContext(storage: ReturnType<typeof fakeStorage>, signedOut: boolean
       expiresIn: 3600,
       idToken: `e30.${Buffer.from(JSON.stringify({ email: 'me@example.com' })).toString('base64url')}.sig`
     })),
-    secrets: {
-      get: vi.fn(async (key: string) => secrets.get(key)),
-      set: vi.fn(async (key: string, value: string) => void secrets.set(key, value)),
-      delete: vi.fn(async (key: string) => void secrets.delete(key))
-    },
     storage
-  }
+  })
+  if (!signedOut) ctx.secretValues.set('session', SESSION)
+  return ctx
 }
 
 /**
@@ -145,16 +132,16 @@ async function started(options: Options = {}) {
     fetch: fakeFetch(calendar, network),
     formatTime
   })(ctx)
-  for (const [hook] of ctx.onStart.mock.calls) await hook()
+  for (const hook of ctx.hooks.start) await hook()
   await flush()
-  const handlers = new Map(ctx.handle.mock.calls)
+  const handlers = ctx.handlers
   const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(EVENT, ...args)
   const resume = async () => {
-    for (const [hook] of ctx.onResume.mock.calls) await hook()
+    for (const hook of ctx.hooks.resume) await hook()
     await flush()
   }
   const stop = async () => {
-    for (const [hook] of ctx.onStop.mock.calls) await hook()
+    for (const hook of ctx.hooks.stop) await hook()
   }
   /** What the alert shows now: the last data opened or sent, or `undefined` once closed. */
   const alert = (): AlertData | undefined => {
@@ -170,9 +157,7 @@ async function started(options: Options = {}) {
   const alerted = () => alert()?.meetings.map((meeting) => meeting.id) ?? []
   /** The labels of the plugin's tray items, as last set (none once cleared). */
   const trayLabels = (): string[] => {
-    const setAt = ctx.tray.set.mock.invocationCallOrder.at(-1) ?? -1
-    const clearedAt = ctx.tray.clear.mock.invocationCallOrder.at(-1) ?? -1
-    return setAt > clearedAt ? ctx.tray.set.mock.calls.at(-1)![0].map((item) => item.label) : []
+    return ctx.trayItems.map((item) => item.label)
   }
   /** The query parameters of this plugin instance's calendar requests, in order. */
   const queries = () =>
@@ -672,7 +657,7 @@ describe('google-calendar sync: the next meeting in the tray', () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + HOUR))
     const { ctx } = await started({ calendar })
-    expect(ctx.tray.set.mock.calls.at(-1)![0]).toEqual([
+    expect(ctx.trayItems).toEqual([
       expect.objectContaining({ label: 'Next: Meeting standup at 10:00', enabled: false })
     ])
   })

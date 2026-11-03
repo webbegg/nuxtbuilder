@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 
 // The module is exercised without a running Nuxt: `nuxt/kit` is faked so the test sees
 // exactly what the plugin registers.
@@ -86,23 +87,12 @@ describe('google-calendar plugin module', () => {
 
   it('declares every channel its main module handles, and seeds no meeting by default', async () => {
     const [contribution] = await mainContributions()
-    const ctx = {
-      handle: vi.fn(),
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() },
-      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn(),
-      signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
-    }
+    const ctx = fakeDesktopMainContext()
     await register(ctx)
-    for (const [start] of ctx.onStart.mock.calls) await start()
+    for (const start of ctx.hooks.start) await start()
 
-    const handled = ctx.handle.mock.calls.map(([channel]) => channel)
+    const handled = [...ctx.handlers.keys()]
     expect(contribution!.channels).toEqual(handled)
-    expect(ctx.alerts.open).not.toHaveBeenCalled()
+    expect(ctx.alert).toBeUndefined()
   })
 })
