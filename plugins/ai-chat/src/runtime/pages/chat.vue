@@ -6,7 +6,9 @@
 // reopen or delete a saved chat, or start a new one. A chat can be linked to a folder of the
 // user's: it then works there with Claude Code's tools, asking before each action its access
 // mode doesn't allow, on approval and question cards. In a linked chat, typing @ offers the
-// folder's files, and files dropped from the folder become @ references.
+// folder's files, and files dropped from the folder become @ references. A linked git
+// repository shows its branch, which the user can switch or create, and the chat can work in
+// a worktree of its own.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
@@ -31,6 +33,17 @@ import ChatFolder from '../components/ChatFolder.vue'
 import AccessPicker from '../components/AccessPicker.vue'
 import ApprovalCard from '../components/ApprovalCard.vue'
 import QuestionCard from '../components/QuestionCard.vue'
+import {
+  WORKSPACE_CHANNELS,
+  branchModeOf,
+  workingFolderOf,
+  type BranchList,
+  type BranchMode,
+  type BranchRequest,
+  type ModeRequest
+} from '../../workspace'
+import BranchMenu from '../components/BranchMenu.vue'
+import BranchModePicker from '../components/BranchModePicker.vue'
 import { folderName } from '../../linking'
 import { createMentionMenu, type MentionMenuState } from '../../mention-menu'
 import {
@@ -80,6 +93,12 @@ const chats = ref<ChatSummary[]>([])
 // The folder and access mode of each linked chat, by chat id; a chat not listed is unlinked.
 const links = ref<Record<string, ChatLink>>({})
 const link = computed(() => links.value[chatId.value])
+
+// The branches of each linked chat's folder, by chat id; `null` when it is no git repository.
+const branchLists = ref<Record<string, BranchList | null>>({})
+const branchList = computed(() => branchLists.value[chatId.value])
+// A branch change or a new worktree is on its way.
+const branchBusy = ref(false)
 
 // The model and effort the user picked, saved by the main module across restarts.
 const models = ref<ModelEntry[]>([])
@@ -156,7 +175,10 @@ async function openChat(id: string): Promise<void> {
     if (!answer) return
     openChats.open(id, answer.value?.turns ?? [])
     const saved = answer.value?.link
-    if (saved) links.value[id] = saved
+    if (saved) {
+      links.value[id] = saved
+      void loadBranches(id)
+    }
   }
   chatId.value = id
 }
@@ -165,6 +187,7 @@ async function deleteChat(id: string): Promise<void> {
   if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
   openChats.close(id)
   delete links.value[id]
+  delete branchLists.value[id]
   if (id === chatId.value) newChat()
   await refreshChats()
 }
@@ -192,6 +215,8 @@ async function send(): Promise<void> {
   }
   // The chat is saved once its turn has started.
   await refreshChats()
+  // Claude may have changed the branch.
+  if (links.value[id]) await loadBranches(id)
 }
 
 /** The prompt sends text itself; a message of images only is sent from here. */
@@ -234,11 +259,57 @@ async function linkFolder(): Promise<void> {
   const id = chatId.value
   try {
     const linked = (await desktop.invoke(LINK_CHANNELS.link, id)) as ChatLink | null
-    if (linked) links.value[id] = linked
+    if (linked) {
+      links.value[id] = linked
+      await loadBranches(id)
+    }
   } catch (cause) {
     failed('Cannot link the folder', cause)
   }
 }
+
+/** Lists the branches of chat `id`'s folder; a failure shows no branch control. */
+async function loadBranches(id: string): Promise<void> {
+  if (!desktop) return
+  try {
+    branchLists.value[id] = (await desktop.invoke(WORKSPACE_CHANNELS.branches, id)) as BranchList | null
+  } catch {
+    branchLists.value[id] = null
+  }
+}
+
+/** Runs a branch change of the shown chat; `failure` titles the toast when it is refused. */
+async function changeBranch(failure: string, change: (id: string) => Promise<unknown>): Promise<void> {
+  if (!desktop || branchBusy.value) return
+  const id = chatId.value
+  branchBusy.value = true
+  try {
+    await change(id)
+  } catch (cause) {
+    failed(failure, cause)
+  } finally {
+    branchBusy.value = false
+  }
+  await loadBranches(id)
+}
+
+const switchBranch = (name: string) =>
+  changeBranch('Cannot switch the branch', async (id) => {
+    const request: BranchRequest = { chatId: id, name }
+    await desktop?.invoke(WORKSPACE_CHANNELS.switchBranch, request)
+  })
+
+const createBranch = (name: string) =>
+  changeBranch('Cannot create the branch', async (id) => {
+    const request: BranchRequest = { chatId: id, name }
+    await desktop?.invoke(WORKSPACE_CHANNELS.createBranch, request)
+  })
+
+const setBranchMode = (mode: BranchMode) =>
+  changeBranch('Cannot change the branch mode', async (id) => {
+    const request: ModeRequest = { chatId: id, mode }
+    links.value[id] = (await desktop?.invoke(WORKSPACE_CHANNELS.setMode, request)) as ChatLink
+  })
 
 async function setAccess(access: AccessMode): Promise<void> {
   if (!desktop) return
@@ -523,7 +594,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
           icon="i-lucide-message-circle"
           title="Chat with Claude"
           :description="link
-            ? `Claude works in ${link.folder} and asks before each action its access mode doesn't allow.`
+            ? `Claude works in ${workingFolderOf(link)} and asks before each action its access mode doesn't allow.`
             : 'This chat has no tools and no folder: Claude only reads what you write. Link a folder to let it work there.'"
           class="flex-1"
         />
@@ -596,6 +667,20 @@ async function addDroppedReferences(files: File[]): Promise<void> {
               :model-value="link.access"
               @update:model-value="setAccess"
             />
+            <template v-if="link && branchList">
+              <BranchModePicker
+                :model-value="branchModeOf(link)"
+                :locked="status !== 'ready' || branchBusy || messages.length > 0"
+                :path="link.worktree?.path"
+                @update:model-value="setBranchMode"
+              />
+              <BranchMenu
+                :list="branchList"
+                :disabled="status !== 'ready' || branchBusy"
+                @select="switchBranch"
+                @create="createBranch"
+              />
+            </template>
             <ModelPicker
               v-if="settings && models.length > 0"
               :model-value="settings"

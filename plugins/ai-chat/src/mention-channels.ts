@@ -5,6 +5,7 @@ import type { DesktopMainContext } from '@nuxtbuilder/kit/main'
 import { describeDropped } from './dropped'
 import { createEntriesSearch } from './entries'
 import type { ChatLink } from './linking'
+import { workingFolderOf } from './workspace'
 import {
   describeDroppedProblem,
   MENTION_CHANNELS,
@@ -23,11 +24,11 @@ export interface MentionChannelsOptions {
 export function handleMentionChannels({ handle, links }: MentionChannelsOptions): void {
   const entries = createEntriesSearch()
 
-  /** The folder linked to `chatId`, or an error saying `action` is refused. */
-  const linkedFolder = async (chatId: string, action: string): Promise<string> => {
+  /** The link of `chatId`, or an error saying `action` is refused. */
+  const linkOf = async (chatId: string, action: string): Promise<ChatLink> => {
     const link = await links.linkOf(chatId)
     if (!link) throw new Error(`Plugin "ai-chat" cannot ${action}: Link a folder to the chat first.`)
-    return link.folder
+    return link
   }
 
   handle(MENTION_CHANNELS.search, async (_event, request) => {
@@ -35,7 +36,8 @@ export function handleMentionChannels({ handle, links }: MentionChannelsOptions)
     const problem = searchEntriesProblem(request)
     if (problem !== undefined) throw new Error(`Plugin "ai-chat" cannot ${action}: ${problem}`)
     const { chatId, query } = request as SearchEntriesRequest
-    return entries.search(await linkedFolder(chatId, action), query)
+    // The files the chat works on: its worktree's, if it has one.
+    return entries.search(workingFolderOf(await linkOf(chatId, action)), query)
   })
 
   handle(MENTION_CHANNELS.describeDropped, async (_event, request) => {
@@ -43,6 +45,8 @@ export function handleMentionChannels({ handle, links }: MentionChannelsOptions)
     const problem = describeDroppedProblem(request)
     if (problem !== undefined) throw new Error(`Plugin "ai-chat" cannot ${action}: ${problem}`)
     const { chatId, paths } = request as DescribeDroppedRequest
-    return describeDropped(paths, await linkedFolder(chatId, action))
+    // Files are dropped from the linked folder; their relative paths name the same files in a
+    // worktree of the chat's.
+    return describeDropped(paths, (await linkOf(chatId, action)).folder)
   })
 }

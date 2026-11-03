@@ -5,6 +5,7 @@ import { HISTORY_CHANNELS } from './history'
 import { MODEL_CHANNELS } from './models'
 import { LINK_CHANNELS } from './linking'
 import { APPROVAL_CHANNELS } from './approval'
+import { WORKSPACE_CHANNELS } from './workspace'
 import { MENTION_CHANNELS } from './mentions'
 import { CHANGES_CHANNELS } from './changes'
 
@@ -38,6 +39,10 @@ export default defineDesktopPlugin({
       APPROVAL_CHANNELS.answer,
       MENTION_CHANNELS.search,
       MENTION_CHANNELS.describeDropped,
+      WORKSPACE_CHANNELS.branches,
+      WORKSPACE_CHANNELS.switchBranch,
+      WORKSPACE_CHANNELS.createBranch,
+      WORKSPACE_CHANNELS.setMode,
       CHANGES_CHANNELS.diff,
       // Pushed on (`ctx.push`), not handled.
       CHAT_CHANNELS.event

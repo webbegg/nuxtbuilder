@@ -34,6 +34,10 @@ key, set in Settings → General.
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
+| A linked chat's branches and branch mode: channels, types, the branch picker's search | `src/workspace.ts` |
+| Branches (list, switch, create) and worktrees, run with git without a shell (ported from cclient) | `src/branches.ts`, `src/worktrees.ts` |
+| The branch channels in the main module | `src/workspace-main.ts` |
+| The prompt's branch mode select and branch menu | `src/runtime/components/BranchModePicker.vue`, `src/runtime/components/BranchMenu.vue` |
 | Git checkpoints: snapshots before and after a turn, changed files, diffs (ported from cclient) | `src/checkpoint.ts` |
 | The changed-files event, the diff channel and its checks | `src/changes.ts` |
 | Changed files: tree (ported from cclient) and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
@@ -162,6 +166,32 @@ failure or a key change.
 
 `set-model-settings` and `send` reject a model the list does not hold and an effort that model
 does not take.
+
+## Branches and worktrees
+
+A linked chat whose folder is in a git repository shows its branch in the prompt. Git runs
+without a shell, its arguments as a list, without the repository's hooks or file-system monitor
+(`core.hooksPath=/dev/null`, `core.fsmonitor=false`) and without inherited `GIT_*` variables:
+
+- `plugin:ai-chat:branches` (the chat id) answers `{ current, branches }`: the current branch
+  (`null` on a detached HEAD) first, then the local ones, then the remote-tracking ones; `null` for
+  an unlinked chat or a folder that is no git repository.
+- `plugin:ai-chat:switch-branch` (`{ chatId, name }`) switches only to a listed branch; a remote
+  one gets a local tracking branch. `plugin:ai-chat:create-branch` (`{ chatId, name }`) creates a
+  branch from the current one and switches to it. The main module refuses option-like names
+  (`-x`), `..`, `@{` and whitespace, then any name `git check-ref-format --branch` refuses. Both
+  wait for the chat's running reply, and git's own error (such as local changes that would be
+  overwritten) is shown as is.
+- `plugin:ai-chat:set-branch-mode` (`{ chatId, mode, base? }`) picks where the chat works, before
+  its first turn only: `local`, the folder as it is checked out, or `worktree`, a worktree of its
+  own: a new `ai-chat/<8 hex>` branch from `base` (the current branch unless given), with no
+  upstream, in `<dataDirectory>/worktrees/<repository>/ai-chat-<8 hex>`. Its turns, branches and
+  branch changes then run in the worktree's folder that matches the linked one, and the user's
+  checkout stays as it is. The worktree is saved with the chat's link (`worktree`), so a reopened
+  chat works there again; one saved outside `<dataDirectory>/worktrees` is ignored.
+- A chat in its own worktree keeps its folder: linking another folder is refused. Going back to
+  `local` (before the first turn) or deleting the chat removes the worktree, with the changes not
+  committed in it; its branch is deleted too unless something was committed to it.
 
 ## History
 

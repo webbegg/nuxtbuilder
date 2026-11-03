@@ -18,6 +18,7 @@ import { toPrompt } from './user-message'
 import { accessOptions } from './access'
 import type { ChatLink } from './linking'
 import type { PendingApprovals } from './pending-approvals'
+import { workingFolderOf } from './workspace'
 import { snapshot, turnChanges } from './checkpoint'
 
 /**
@@ -131,15 +132,16 @@ export function createChatEngine({
   }
 
   /**
-   * The SDK options of a chat linked to `link.folder`: it runs there with Claude Code's tools,
-   * in the chat's access mode, and `canUseTool` asks the user before each action that mode
-   * doesn't allow. Throws when the folder is gone.
+   * The SDK options of a chat linked to `link.folder`: it runs there (or in its own worktree)
+   * with Claude Code's tools, in the chat's access mode, and `canUseTool` asks the user before
+   * each action that mode doesn't allow. Throws when the folder is gone.
    */
   async function linkedOptions(
-    { folder, access }: ChatLink,
+    link: ChatLink,
     apiKey: string,
     canUseTool: NonNullable<Options['canUseTool']>
   ): Promise<Options> {
+    const folder = workingFolderOf(link)
     const isFolder = await stat(folder).then(
       (info) => info.isDirectory(),
       () => false
@@ -149,7 +151,7 @@ export function createChatEngine({
     return {
       cwd: folder,
       tools: { type: 'preset', preset: 'claude_code' },
-      ...accessOptions(access),
+      ...accessOptions(link.access),
       canUseTool,
       env: agentEnvironment(apiKey, configDirectory),
       // Neither the user's nor the folder's Claude settings apply: their allow rules and hooks
@@ -219,7 +221,11 @@ export function createChatEngine({
       // The chat's saved session, so the agent keeps its context.
       const sessionId = await sessions.sessionOf(chatId)
       if (controller.signal.aborted) return 'stopped'
-      if (link) checkpoint = { folder: link.folder, before: await snapshot(link.folder) }
+      if (link) {
+        // A chat in its own worktree changes the worktree's files.
+        const folder = workingFolderOf(link)
+        checkpoint = { folder, before: await snapshot(folder) }
+      }
       const resume = sessionId === undefined ? {} : { resume: sessionId }
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
@@ -285,7 +291,10 @@ export function createChatEngine({
     for (const session of chats.values()) session.turn?.abort()
   }
 
-  return { send, stop, end, stopAll }
+  /** Whether a turn of `chatId` is running. */
+  const isRunning = (chatId: string): boolean => chats.get(chatId)?.turn !== undefined
+
+  return { send, stop, end, stopAll, isRunning }
 }
 
 /** `text` with every occurrence of `secret` replaced. */
