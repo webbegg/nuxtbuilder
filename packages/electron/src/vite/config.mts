@@ -107,8 +107,11 @@ const cjsOutput = {
 } as const
 
 export interface DefineDesktopConfigOptions {
-  /** The Nuxt app whose `.nuxt/desktop` folder holds the generated files. */
-  appRoot: string
+  /**
+   * The Nuxt app whose `.nuxt/desktop` folder holds the generated files. Defaults to
+   * `projectRoot`: an app is usually both the Nuxt app and the package electron-vite builds.
+   */
+  appRoot?: string
   /**
    * The package electron-vite builds (its `package.json` `dependencies` drive
    * externalization). electron-vite reads it from the process working directory, so
@@ -146,13 +149,13 @@ export interface DefineDesktopConfigOptions {
  * app ID can be found.
  */
 export function defineDesktopConfig({
-  appRoot,
   projectRoot = process.cwd(),
+  appRoot = projectRoot,
   bundle = [],
   appId,
   main = {},
   preload = {}
-}: DefineDesktopConfigOptions): UserConfig {
+}: DefineDesktopConfigOptions = {}): UserConfig {
   assertManifestExists(appRoot)
   const resolvedAppId = resolveAppId(projectRoot, appId)
   const aliases = desktopAliases(appRoot)

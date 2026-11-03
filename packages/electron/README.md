@@ -44,8 +44,22 @@ Packaging notes for an app package:
 - Keep Electron-only tooling and every package that ends up bundled (`nuxt`, `@nuxtbuilder/*`,
   `electron`, `electron-builder`, `electron-vite`) in `devDependencies`: electron-builder copies
   `dependencies` into the asar. Main is bundled by electron-vite, including `@electron-toolkit/utils`.
-- `electron-builder.yml` should whitelist `files: [out/**]`; the app directory also holds the Nuxt
-  sources and `.output`.
+- `electron-builder.yml` extends the base packaging config and keeps only the app's identity
+  (`appId`, `productName`, executable names) and anything app-specific:
+
+  ```yaml
+  extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts
+  appId: com.acme.notes
+  productName: Notes
+  ```
+
+  The base (`src/builder/base-config.ts`) sets the output folders (`dist/`, icons in `build/`),
+  packs only `files: [out/**]` plus the files listed in `<app>/.nuxt/desktop/packaged-files.json`
+  (the tray icon, written by `@nuxtbuilder/core`), and ships `.output` as `resources/nuxt`, where
+  the host starts the bundled server. electron-builder merges the app's file over it: objects
+  deeply, `files` by concatenation; any other list the app sets replaces the base's. Run
+  `nuxt prepare` (or `nuxt build`) before packaging; without the generated list the base fails
+  with a message saying so.
 - `package.json` needs `main` (`./out/main/index.cjs`), `productName` (it names the executable and
   Electron's `userData` directory), and `version`.
 
@@ -59,8 +73,11 @@ the Nuxt app (`<app>/.nuxt/desktop/`, written by `nuxt prepare`, `nuxt dev` and 
 // electron.vite.config.ts
 import { defineDesktopConfig } from '@nuxtbuilder/electron/vite'
 
-export default defineDesktopConfig({ appRoot: '/path/to/the/nuxt/app' })
+export default defineDesktopConfig()
 ```
+
+`appRoot` (the Nuxt app whose `.nuxt/desktop/` it reads) defaults to `projectRoot`, which defaults
+to the current directory: pass it only when the Nuxt app lives elsewhere.
 
 Run electron-vite from the app package: its `package.json` `dependencies` drive externalization
 (override with `projectRoot`).
@@ -129,8 +146,8 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
   and the running copy gets `second-instance` and shows (or creates) its main window.
 - On macOS it hides the Dock icon (`app.dock.hide()`).
 - After IPC registration succeeds, it registers the single tray: the icon from `desktop.tray.icon`
-  (resolved against the app path, which is the app package in dev and the asar once packaged, so
-  list the file in electron-builder `files`), the tooltip from `desktop.tray.tooltip` (default: the
+  (resolved against the app path, which is the app package in dev and the asar once packaged; the
+  base packaging config packs it and its `@*x` variants), the tooltip from `desktop.tray.tooltip` (default: the
   app name), and a menu with Open (show or create the main window) and Quit (`app.quit()`, so the
   usual before-quit shutdown runs). On macOS a declared icon is a template image: name it
   `<name>Template.png` and add a `@2x` variant. Without a declared icon it uses the framework icon.

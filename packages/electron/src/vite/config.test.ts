@@ -116,6 +116,15 @@ describe('defineDesktopConfig', () => {
     })
   })
 
+  it('reads the generated files from the project root when no app root is given', () => {
+    const root = appRoot()
+    const config = defineDesktopConfig({ projectRoot: root })
+    expect(config.main?.resolve?.alias).toEqual({
+      '#desktop/main-contributions': manifestPath(root),
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+    })
+  })
+
   it('does not build a renderer: the window loads the Nuxt app', () => {
     expect(
       defineDesktopConfig({ appRoot: appRoot(), projectRoot: appRoot() }).renderer
