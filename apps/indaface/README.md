@@ -12,6 +12,11 @@ hello example plugin.
 | `electron-builder.yml`, `build/` | Packaging config (`appId: com.indaface.app`) and icons |
 | `package.json` | Scripts and `main: ./out/main/index.cjs`; all dependencies are `devDependencies` |
 
+Indaface runs as a background (tray) app: `desktop` in `nuxt.config.ts` declares background
+mode and the tray (`build/trayTemplate.png` plus its `@2x`, a macOS template image, and the tooltip
+"Indaface"). It starts with only the tray icon and no Dock icon; the tray's Open shows the main
+window. electron-builder ships the tray icon through `files`.
+
 Features belong in plugins, not in `app/`: a plugin carries its pages, components, API routes and
 Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `modules` entry; see
 [Writing a plugin](../../docs/writing-a-plugin.md).
@@ -22,6 +27,9 @@ Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `mod
 pnpm install                  # from the workspace root
 pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
 ```
+
+An agent can run and drive it with the shared run skill driver; see
+[`.claude/skills/run-indaface`](.claude/skills/run-indaface/SKILL.md).
 
 ## Desktop build
 

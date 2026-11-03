@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Agent driver for the quickstart desktop app (Nuxt dev server + Electron).
+// Agent driver for a NuxtBuilder desktop app (Nuxt dev server + Electron): the
+// quickstart by default, any other app with APP_DIR (e.g. APP_DIR=../indaface).
 //
 // One-shot commands, no REPL: `up` starts both processes in the background and
 // leaves them running; every other command connects to the running Electron
@@ -8,17 +9,22 @@
 //
 // Usage: node .claude/skills/run-quickstart/driver.mjs <command> [args]
 // (from apps/quickstart/; run `help` for the command list)
+// A background (tray) app starts without a window: `up` then waits for the tray, and
+// `open` launches the app a second time, which opens the running copy's main window.
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const UNIT_DIR = path.resolve(import.meta.dirname, '../../..')
+const UNIT_DIR = path.resolve(process.env.APP_DIR ?? path.resolve(import.meta.dirname, '../../..'))
+const APP_NAME = path.basename(UNIT_DIR)
 const NUXT_URL = process.env.NUXT_DEV_URL ?? 'http://localhost:3000'
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9333)
-const RUN_DIR = process.env.QUICKSTART_RUN_DIR ?? path.join(os.tmpdir(), 'quickstart-run')
-const SHOT_DIR = process.env.SCREENSHOT_DIR ?? path.join(os.tmpdir(), 'quickstart-shots')
+const RUN_DIR = process.env.QUICKSTART_RUN_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-run`)
+const SHOT_DIR = process.env.SCREENSHOT_DIR ?? path.join(os.tmpdir(), `${APP_NAME}-shots`)
+// Logged by the host once it registered the tray (background mode).
+const TRAY_READY = '[tray] registered'
 const STATE_FILE = path.join(RUN_DIR, 'state.json')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -145,16 +151,51 @@ async function up() {
 
   const electronPid = startDetached('electron', ['exec', 'electron-vite', 'dev', '--remoteDebuggingPort', String(CDP_PORT)])
   fs.writeFileSync(STATE_FILE, JSON.stringify({ nuxtPid, electronPid }))
+  const electronLog = path.join(RUN_DIR, 'electron.log')
+  let started
   try {
-    await waitFor('the Electron window to mount the Nuxt app', async () => {
+    // A regular app mounts its window; a background app only registers its tray.
+    await waitFor('the Electron window to mount the Nuxt app (or the tray)', async () => {
       if (!isAlive(electronPid)) throw new Error('electron exited')
-      return evaluate('!!document.querySelector("#__nuxt")?.__vue_app__')
+      if (await windowMounted()) return (started = 'window')
+      if (tail(electronLog, 200).includes(TRAY_READY)) return (started = 'tray')
+      return false
     }, 120_000)
   } catch (error) {
-    console.log(tail(path.join(RUN_DIR, 'electron.log')))
+    console.log(tail(electronLog))
     throw error
   }
-  console.log(`electron: window ready, CDP on 127.0.0.1:${CDP_PORT}`)
+  if (started === 'tray') {
+    // Give a regular window a moment, so "no window" is not just "not yet".
+    await sleep(3000)
+    const pages = await listPages().catch(() => [])
+    console.log(`electron: running in the tray, ${pages.length} window(s), CDP on 127.0.0.1:${CDP_PORT}`)
+  } else {
+    console.log(`electron: window ready, CDP on 127.0.0.1:${CDP_PORT}`)
+  }
+}
+
+// The Electron main process this driver started (found by its CDP port; helper processes
+// carry --type=). For OS-level checks such as `lsappinfo` or System Events.
+function electronMainPid() {
+  const ps = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout ?? ''
+  const line = ps.split('\n').find(l => l.includes(`--remote-debugging-port=${CDP_PORT}`) && !l.includes('--type='))
+  return line ? Number(line.trim().split(/\s+/)[0]) : undefined
+}
+
+const windowMounted = () => evaluate('!!document.querySelector("#__nuxt")?.__vue_app__').catch(() => false)
+
+// Launches the app a second time, as a user would. A background app holds the
+// single-instance lock, so this copy exits at once and the running one opens (or
+// focuses) its main window. Needs the main build that `up` (electron-vite dev) wrote.
+async function openWindow() {
+  const state = readState()
+  if (!groupAlive(state.electronPid)) throw new Error('not running (run `up` first)')
+  const res = spawnSync('pnpm', ['exec', 'electron', '.'], { cwd: UNIT_DIR, encoding: 'utf8', timeout: 30_000 })
+  console.log(`second launch: exited with ${res.status ?? res.signal}`)
+  await waitFor('the main window to mount the Nuxt app', windowMounted, 60_000)
+  const pages = await listPages()
+  console.log(`electron: window ready (${pages.length} window(s))`)
 }
 
 // True while any process of the group led by `pgid` is still running.
@@ -192,14 +233,21 @@ async function status() {
   console.log(`${NUXT_URL}: ${(await httpOk(NUXT_URL).catch(() => false)) ? 'serving' : 'down'}`)
   const page = await findPage().catch(() => null)
   console.log(`renderer: ${page ? `${page.title} @ ${page.url}` : 'no CDP page'}`)
+  console.log(`tray: ${tail(path.join(RUN_DIR, 'electron.log'), 200).includes(TRAY_READY) ? 'registered' : 'none'}`)
+  console.log(`electron main process: ${electronMainPid() ?? '-'}`)
 }
 
 // ---------------------------------------------------------------- CDP
 
-async function findPage() {
+// Renderer pages on the Nuxt origin: one per open window.
+async function listPages() {
   const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`, { signal: AbortSignal.timeout(3000) })
   const targets = await res.json()
-  const page = targets.find(t => t.type === 'page' && t.url.startsWith(NUXT_URL))
+  return targets.filter(t => t.type === 'page' && t.url.startsWith(NUXT_URL))
+}
+
+async function findPage() {
+  const [page] = await listPages()
   if (!page) throw new Error(`no renderer page on ${NUXT_URL} (is the app up?)`)
   return page
 }
@@ -305,6 +353,16 @@ const COMMANDS = {
   'up': { usage: 'up', help: 'fix Electron if needed, start nuxt dev + Electron (CDP on), wait until mounted', run: up },
   'down': { usage: 'down', help: 'stop both processes (whole process groups)', run: down },
   'status': { usage: 'status', help: 'pids, dev server and renderer page', run: status },
+  'windows': {
+    usage: 'windows',
+    help: 'list the open renderer windows (0 for a background app in the tray)',
+    run: async () => {
+      const pages = await listPages()
+      console.log(`${pages.length} window(s)`)
+      for (const page of pages) console.log(`  ${page.title} @ ${page.url}`)
+    }
+  },
+  'open': { usage: 'open', help: 'launch the app again: a background app opens its main window', run: openWindow },
   'ensure-electron': { usage: 'ensure-electron', help: 'repair a missing Electron binary only', run: ensureElectron },
   'ss': { usage: 'ss [name]', help: 'screenshot of the renderer -> $SCREENSHOT_DIR/<name>.png', run: ([name]) => screenshot(name) },
   'url': { usage: 'url', help: 'current renderer URL', run: async () => console.log(await evaluate('location.href')) },
