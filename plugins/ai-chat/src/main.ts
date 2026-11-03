@@ -78,15 +78,15 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       if (problem !== undefined) {
         throw new Error(`Plugin "ai-chat" cannot send the message: ${problem}`)
       }
-      const { chatId, prompt, settings } = request as SendRequest
-      if (settings === undefined) return engine.send(chatId, prompt)
+      const { chatId, prompt, images, settings } = request as SendRequest
+      if (settings === undefined) return engine.send(chatId, prompt, images)
       // Only a model and an effort the SDK listed reach it.
       const listed = await models.list()
       const settingsProblem = modelSettingsProblem(listed, settings)
       if (settingsProblem !== undefined) {
         throw new Error(`Plugin "ai-chat" cannot send the message: ${settingsProblem}`)
       }
-      return engine.send(chatId, prompt, modelOptions(listed, settings))
+      return engine.send(chatId, prompt, images, modelOptions(listed, settings))
     })
 
     handle(CHAT_CHANNELS.stop, (_event, chatId) => {

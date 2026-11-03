@@ -7,6 +7,9 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import { createConversation, type Turn } from '../../conversation'
+import { createAttachments, IMAGE_TYPES, type AttachmentsState } from '../../attachments'
+import { browserImageReader } from '../image-reader'
+import ChatAttachments from '../components/ChatAttachments.vue'
 import { MODEL_CHANNELS, type ModelEntry, type ModelSettings } from '../../models'
 import ModelPicker from '../components/ModelPicker.vue'
 
@@ -19,6 +22,13 @@ const conversation = createConversation(reactive<Turn[]>([]))
 const messages = computed(() => conversation.messages())
 const status = computed(() => conversation.status())
 const input = ref('')
+// The images attached to the next message: picked, pasted or dropped.
+const attachments = createAttachments(
+  browserImageReader,
+  reactive<AttachmentsState>({ images: [], errors: [] })
+)
+const fileInput = ref<HTMLInputElement>()
+const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
 
 // The model and effort the user picked, saved by the main module across restarts.
 const models = ref<ModelEntry[]>([])
@@ -65,12 +75,13 @@ onBeforeUnmount(() => unsubscribe?.())
 
 async function send(): Promise<void> {
   const prompt = input.value.trim()
-  if (!desktop || prompt === '' || status.value !== 'ready') return
+  if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
-  conversation.send(prompt)
+  const images = attachments.take()
+  conversation.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
-    const request: SendRequest = { chatId, prompt }
+    const request: SendRequest = { chatId, prompt, images }
     // A plain copy: a reactive object cannot cross IPC.
     if (settings.value) request.settings = { ...settings.value }
     await desktop.invoke(CHAT_CHANNELS.send, request)
@@ -79,6 +90,29 @@ async function send(): Promise<void> {
     conversation.apply({ type: 'error', text: errorMessage(cause) })
     conversation.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
   }
+}
+
+/** The prompt sends text itself; a message of images only is sent from here. */
+function sendImagesOnly(): void {
+  if (input.value.trim() === '') void send()
+}
+
+function onPaste(event: ClipboardEvent): void {
+  const files = [...(event.clipboardData?.files ?? [])]
+  if (files.length === 0) return
+  event.preventDefault()
+  void attachments.add(files)
+}
+
+function onDrop(event: DragEvent): void {
+  const files = [...(event.dataTransfer?.files ?? [])]
+  if (files.length > 0) void attachments.add(files)
+}
+
+function onFilesPicked(event: Event): void {
+  const element = event.target as HTMLInputElement
+  void attachments.add([...(element.files ?? [])])
+  element.value = ''
 }
 
 async function stop(): Promise<void> {
@@ -131,6 +165,18 @@ async function stop(): Promise<void> {
           :assistant="{ side: 'left', variant: 'naked' }"
           :user="{ side: 'right', variant: 'soft' }"
         >
+          <!-- The images sent with a message. -->
+          <template #files="{ parts }">
+            <img
+              v-for="(part, index) in parts"
+              :key="index"
+              :src="part.url"
+              alt="Attached image"
+              class="max-h-48 max-w-64 rounded-md object-contain"
+              data-test="ai-chat-sent-image"
+            >
+          </template>
+
           <!-- Plain text for now; errors as alerts. -->
           <template #content="{ message }">
             <template
@@ -169,15 +215,50 @@ async function stop(): Promise<void> {
       v-if="state === 'set'"
       #footer
     >
-      <UContainer class="pb-4">
+      <UContainer
+        class="pb-4"
+        @submit="sendImagesOnly"
+        @dragover.prevent
+        @drop.prevent="onDrop"
+      >
         <UChatPrompt
           v-model="input"
           placeholder="Message Claude"
           autofocus
           data-test="ai-chat-prompt"
           @submit="send"
+          @keydown.enter.exact="sendImagesOnly"
+          @paste="onPaste"
         >
+          <template
+            v-if="attachments.images.length > 0 || attachments.errors.length > 0"
+            #header
+          >
+            <ChatAttachments
+              :images="attachments.images"
+              :errors="attachments.errors"
+              @remove="attachments.remove"
+            />
+          </template>
+
           <template #footer>
+            <input
+              ref="fileInput"
+              type="file"
+              multiple
+              :accept="IMAGE_TYPES.join(',')"
+              class="hidden"
+              data-test="ai-chat-file-input"
+              @change="onFilesPicked"
+            >
+            <UButton
+              icon="i-lucide-paperclip"
+              color="neutral"
+              variant="ghost"
+              aria-label="Attach images"
+              data-test="ai-chat-attach"
+              @click="fileInput?.click()"
+            />
             <ModelPicker
               v-if="settings && models.length > 0"
               :model-value="settings"
@@ -195,7 +276,7 @@ async function stop(): Promise<void> {
             >Enter to send, Shift+Enter for a new line</span>
             <UChatPromptSubmit
               :status="status"
-              :disabled="input.trim() === ''"
+              :disabled="!canSend"
               class="ms-auto"
               @stop="stop"
             />

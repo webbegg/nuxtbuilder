@@ -8,6 +8,7 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
 import type { ModelOptions } from './models'
 import { createTurnErrorExplainer } from './turn-errors'
+import { toPrompt } from './user-message'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -104,19 +105,24 @@ export function createChatEngine({
   }
 
   /**
-   * Runs one turn of `chatId` with the user's `prompt`, pushing its events from `turn-start`
-   * to `turn-end`; resolves with how it ended. A chat runs one turn at a time. `model` holds
-   * the picked model's options (`modelOptions`); none lets the SDK use its defaults.
+   * Runs one turn of `chatId` with the user's `prompt` and the `images` attached to it,
+   * pushing its events from `turn-start` to `turn-end`; resolves with how it ended. A chat
+   * runs one turn at a time. `model` holds the picked model's options (`modelOptions`); none
+   * lets the SDK use its defaults.
    */
   async function send(
     chatId: string,
     prompt: string,
+    images: string[] = [],
     model: ModelOptions = {}
   ): Promise<TurnResult> {
     const session = chat(chatId)
     if (session.turn) throw new Error('A reply is already running in this chat.')
     const controller = new AbortController()
     session.turn = controller
+    // With images, the message is a stream the SDK reads until the turn is over.
+    let endInput = () => {}
+    const turnOver = new Promise<void>((resolve) => (endInput = resolve))
 
     let apiKey: string | undefined
     // An error says why the turn failed (a bad key, a rate limit...).
@@ -143,7 +149,7 @@ export function createChatEngine({
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
       for await (const message of query({
-        prompt,
+        prompt: toPrompt(prompt, images, turnOver),
         options: { ...options, ...model, ...resume, abortController: controller }
       })) {
         // The session the next turn of this chat resumes.
@@ -168,6 +174,7 @@ export function createChatEngine({
       // Stopping makes the agent fail: that is no error to show.
       if (!controller.signal.aborted) emitEvent({ type: 'error', text: errorMessage(error) })
     }
+    endInput()
     if (controller.signal.aborted) status = 'stopped'
     session.turn = undefined
     emitEvent({ type: 'turn-end', at: Date.now(), status })

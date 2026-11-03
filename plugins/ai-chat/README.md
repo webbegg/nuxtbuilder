@@ -15,6 +15,8 @@ key, set in Settings → General.
 | Why a turn failed: a bad key, a rate limit, a network failure... | `src/turn-errors.ts` |
 | The prompt's model and effort selects | `src/model-picker.ts`, `src/runtime/components/ModelPicker.vue` |
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
+| The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
+| Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
@@ -48,6 +50,20 @@ or the API could not be reached (the agent's retries got no answer, or it could 
 page shows it as a part of the reply, so the prompt stays usable.
 
 `createAiChatMain({ query })` builds the main module on any `query`: the tests pass a fake one.
+
+## Images
+
+The user attaches images with the paperclip button, or by pasting or dropping them on the prompt;
+they show as removable thumbnails above it. Only PNG, JPEG, GIF and WebP images attach, at most 20
+per message, and files that can't be attached are listed with the reason. An image over 5 MB of
+base64 is redrawn as a WebP whose longest edge is at most 2000 px; a GIF that large, or an image
+still too large once shrunk, is refused.
+
+The page sends the images as base64 data URLs in `images` (`{ chatId, prompt, images }`); with
+images, the prompt may be blank. The main module checks them again (type, base64 data, size and
+count) and rejects the request, starting nothing, when one fails. It sends them to the SDK before
+the text, as one streamed user message kept open until the turn ends. Sent images show in the user
+message's files area.
 
 ## Model and effort
 
