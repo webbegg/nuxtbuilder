@@ -166,6 +166,24 @@ describe('fakeDesktopMainContext', () => {
     expect(fakeDesktopMainContext({ devSeed: true }).devSeed).toBe(true)
   })
 
+  it('has a data directory path, which a test replaces with a real folder to write files', () => {
+    expect(fakeDesktopMainContext().dataDirectory).toBe('/nonexistent/nuxtbuilder-plugin-data')
+    expect(fakeDesktopMainContext({ dataDirectory: '/tmp/plugin-test' }).dataDirectory).toBe(
+      '/tmp/plugin-test'
+    )
+  })
+
+  it('answers pickFolder with the folders the test queued, in order, then as a cancel', async () => {
+    const ctx = fakeDesktopMainContext()
+    ctx.folderPicks.push('/Users/me/projects/app', undefined, '/Users/me/projects/site')
+
+    await expect(ctx.pickFolder({ title: 'Link a folder' })).resolves.toBe('/Users/me/projects/app')
+    await expect(ctx.pickFolder()).resolves.toBeUndefined()
+    await expect(ctx.pickFolder()).resolves.toBe('/Users/me/projects/site')
+    await expect(ctx.pickFolder()).resolves.toBeUndefined()
+    expect(ctx.folderPicks).toEqual([])
+  })
+
   it('uses the overrides instead of its own members', async () => {
     const signIn: DesktopMainContext['signIn'] = async () => ({ accessToken: 'access' })
     const handle = (): void => {}
