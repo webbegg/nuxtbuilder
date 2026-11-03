@@ -130,6 +130,11 @@ describe('fakeDesktopMainContext', () => {
     )
   })
 
+  it('reports the plugin as not seeded unless the test seeds it', () => {
+    expect(fakeDesktopMainContext().devSeed).toBe(false)
+    expect(fakeDesktopMainContext({ devSeed: true }).devSeed).toBe(true)
+  })
+
   it('uses the overrides instead of its own members', async () => {
     const signIn: DesktopMainContext['signIn'] = async () => ({ accessToken: 'access' })
     const handle = (): void => {}

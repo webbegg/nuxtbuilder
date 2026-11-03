@@ -35,6 +35,7 @@ import { registerPluginContributions, type RegisteredPlugins } from './plugin-co
 import { createSystemBrowserSignIn } from './system-browser-sign-in'
 import { createPluginStorage, type PluginStorage } from './plugin-storage'
 import { createSecretStore, type SecretStore } from './secret-store'
+import { devSeedFor } from './dev-seed'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
@@ -183,6 +184,8 @@ async function registerIpcHandlers(
     fetch: (input, init) => fetch(input, init),
     appName: app.getName()
   })
+  // Development sample data only for the plugins NUXTBUILDER_DEV_SEED lists, never when packaged.
+  const devSeed = devSeedFor({ isPackaged: app.isPackaged, env: process.env })
   return registerPluginContributions({
     contributions,
     ipcMain,
@@ -192,7 +195,8 @@ async function registerIpcHandlers(
       openExternal: (url) => shell.openExternal(url),
       signIn,
       secrets: secretStore.forPlugin(pluginId),
-      storage: pluginStorage.forPlugin(pluginId)
+      storage: pluginStorage.forPlugin(pluginId),
+      devSeed: devSeed(pluginId)
     })
   })
 }
