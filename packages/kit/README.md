@@ -17,6 +17,8 @@ export default defineDesktopPlugin({
   setup(options, nuxt, ctx) {
     ctx.addComponentsDir('./runtime/components') // prefix: MyNotes
     ctx.addServerRoute('/api/_my-notes/list', './runtime/server/list')
+    ctx.addPage('notes', './runtime/pages/notes.vue') // /my-notes/notes
+    ctx.addAlertPage('alert', './runtime/pages/alert.vue') // /my-notes/alert, no app shell
   }
 })
 ```
@@ -24,9 +26,15 @@ export default defineDesktopPlugin({
 - `id` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/`; errors are thrown at definition time.
 - Module name defaults to `@nuxtbuilder/plugin-<id>`, `configKey` to the camelCase id.
 - `ctx`: `id`, `channel(name)` (`plugin:<id>:<name>`), `apiPrefix` (`/api/_<id>/`),
-  `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
-  `addServerRoute` and `addComponentsDir` (enforce the namespaces; plain `nuxt/kit` calls still work),
-  `addGeneralSettingsSection(component)` (a section in Settings → General).
+  `pagePrefix` (`/<id>/`), `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
+  `addServerRoute`, `addComponentsDir`, `addPage` and `addAlertPage` (enforce the namespaces; plain
+  `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General).
+- `ctx.addPage(path, file)` adds a page under `pagePrefix` and returns its full path. `path` is
+  relative to the prefix (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute path must already
+  live under it. A path outside the prefix, or with `.` or `..` segments, throws, which fails the
+  build. The page is named after its path (`<id>-notes`); `file` is absolute or relative to `meta.url`.
+- `ctx.addAlertPage(path, file)` is `addPage` for the page an alert window shows (`alerts.open`): the
+  same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
@@ -62,7 +70,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `signIn(provider, options?)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider` and optionally `{ signal }` to cancel it, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |
-| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path. The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
+| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
@@ -109,7 +117,7 @@ try {
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the last
-`trayItems`, the open `alert`, `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+`trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
 unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
 
