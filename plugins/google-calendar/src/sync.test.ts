@@ -45,7 +45,7 @@ function event(id: string, start: number, overrides: Partial<GoogleEvent> = {}):
 }
 
 /**
- * A fake main-module context; `storage` and `secrets` (spied on) are backed by `storedValues`
+ * A fake main context; `storage` and `secrets` (spied on) are backed by `storedValues`
  * and `secretValues`, and the secret store holds a Google session unless `signedOut`.
  */
 function fakeContext(

@@ -87,11 +87,16 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
 | `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
-| `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none). Check each value's type before using it |
+| `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none), typed `DesktopPluginOptionValues` (`Readonly<Record<string, unknown>>`, exported by `@nuxtbuilder/kit` and `@nuxtbuilder/kit/main`). Check each value's type before using it |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
 `openExternal`, `signIn`, `secrets`, `storage` and `options` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
+
+Every member is required, `devSeed` and `onClockChange` included, so a context built by hand (in
+a test, say) stops compiling when the host adds a member. Start one from
+`fakeDesktopMainContext()` (from `@nuxtbuilder/kit/testing`, see
+[below](#fakedesktopmaincontext-nuxtbuilderkittesting)) and override only what the test needs.
 
 ### Development seed
 

@@ -34,7 +34,7 @@ const later: Meeting = {
 }
 
 /**
- * A fake main-module context; the alerts and the browser are mocks, and `storage` (spied on)
+ * A fake main context; the alerts and the browser are mocks, and `storage` (spied on)
  * is backed by `storedValues`, so a second plugin instance can share it.
  */
 function fakeContext(storedValues = new Map<string, unknown>(), clock?: FakeClock) {

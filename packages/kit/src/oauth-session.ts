@@ -46,7 +46,7 @@ export interface OAuthProvider<Identity extends object> {
   clientRefused?(code: string): string
 }
 
-/** The part of the main-module context an `OAuthSession` uses. */
+/** The part of the main context an `OAuthSession` uses. */
 export type OAuthSessionContext = Pick<DesktopMainContext, 'onStart' | 'onResume' | 'signIn' | 'secrets'>
 
 export interface OAuthSessionOptions<Identity extends object> {

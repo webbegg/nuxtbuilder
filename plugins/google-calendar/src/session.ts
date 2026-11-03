@@ -14,7 +14,7 @@ export interface GoogleClient {
   clientSecret?: string
 }
 
-/** The part of the main-module context the session uses. */
+/** The part of the main context the session uses. */
 export type GoogleSessionContext = Pick<
   DesktopMainContext,
   'handle' | 'onStart' | 'onResume' | 'tray' | 'signIn' | 'secrets'
