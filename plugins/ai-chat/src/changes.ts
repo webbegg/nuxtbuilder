@@ -5,8 +5,9 @@ import { isChatId } from './chat'
 
 export const CHANGES_CHANNELS = {
   /**
-   * Answers the unified diff (`DiffRequest`) between two snapshots of a linked chat's folder,
-   * of one file or of the whole folder; an empty text for an unlinked chat.
+   * Answers the unified diff (`DiffRequest`) between the two snapshots of one of a linked
+   * chat's turns (those its `files-changed` event pushed while the app runs), of one file or
+   * of the whole folder, cut at `MAX_DIFF_CHARS`; an empty text for an unlinked chat.
    */
   diff: 'plugin:ai-chat:diff'
 } as const
@@ -55,4 +56,28 @@ export function diffRequestProblem(value: unknown): string | undefined {
     return 'The file path is invalid.'
   }
   return undefined
+}
+
+/**
+ * The snapshots (`from`, `to`) of each chat's turns that changed files, kept while the app
+ * runs: a diff is read only between the two snapshots of one of the chat's own turns.
+ */
+export function createTurnSnapshots() {
+  const turns = new Map<string, Set<string>>()
+  const key = (from: string, to: string) => `${from}..${to}`
+  return {
+    /** Remembers that a turn of `chatId` went from snapshot `from` to `to`. */
+    add(chatId: string, from: string, to: string): void {
+      let pairs = turns.get(chatId)
+      if (!pairs) turns.set(chatId, (pairs = new Set()))
+      pairs.add(key(from, to))
+    },
+    /** Whether a turn of `chatId` went from snapshot `from` to `to`. */
+    has: (chatId: string, from: string, to: string): boolean =>
+      turns.get(chatId)?.has(key(from, to)) ?? false,
+    /** Forgets the turns of `chatId`, as when it is deleted. */
+    forget(chatId: string): void {
+      turns.delete(chatId)
+    }
+  }
 }

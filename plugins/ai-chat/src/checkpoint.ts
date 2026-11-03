@@ -77,7 +77,12 @@ export async function changedFiles(cwd: string, from: string, to: string): Promi
 export async function fileDiff(cwd: string, from: string, to: string, path?: string): Promise<string> {
   assertObjectIds(from, to)
   const pathspec = path ? [`:(literal)${path}`] : ['.']
-  const output = await git(cwd, [...DIFF_ARGS, from, to, '--', ...pathspec])
+  // Git is stopped once the diff is longer than can be shown: a cut output still holds more
+  // than `MAX_DIFF_CHARS` characters, whether the limit counts characters or bytes.
+  const output = await git(cwd, [...DIFF_ARGS, from, to, '--', ...pathspec], {
+    maxBuffer: MAX_DIFF_CHARS * 4 + 4,
+    truncate: true
+  })
   return output.length > MAX_DIFF_CHARS
     ? `${output.slice(0, MAX_DIFF_CHARS)}\n… (diff truncated)`
     : output

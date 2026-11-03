@@ -33,7 +33,7 @@ import { createPendingApprovals } from './pending-approvals'
 import { registerWorkspaceChannels } from './workspace-main'
 import { workingFolderOf } from './workspace'
 import { handleMentionChannels } from './mention-channels'
-import { CHANGES_CHANNELS, diffRequestProblem, type DiffRequest } from './changes'
+import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
 
 export type { AgentQuery } from './engine'
@@ -90,6 +90,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     // The approvals and questions the turns of linked chats wait on.
     const approvals = createPendingApprovals()
 
+    // The snapshots of each chat's turns: the diff channel reads no others.
+    const turnSnapshots = createTurnSnapshots()
+
     const engine = createChatEngine({
       query,
       dataDirectory,
@@ -97,7 +100,10 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       links: history,
       approvals,
       readApiKey,
-      emit: (chatId, event) => push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)
+      emit: (chatId, event) => {
+        if (event.type === 'files-changed') turnSnapshots.add(chatId, event.from, event.to)
+        push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)
+      }
     })
 
     handle(CHAT_CHANNELS.send, async (_event, request) => {
@@ -151,6 +157,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       await engine.end(id)
       await workspace.removeWorktreeOf(id)
       await history.remove(id)
+      turnSnapshots.forget(id)
     })
 
     // A folder is linked only from the folder picker: the page never names a folder.
@@ -212,7 +219,11 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       }
       const { chatId, from, to, path } = request as DiffRequest
       const linked = await history.linkOf(chatId)
-      return linked ? fileDiff(workingFolderOf(linked), from, to, path) : ''
+      if (!linked) return ''
+      if (!turnSnapshots.has(chatId, from, to)) {
+        throw new Error('Plugin "ai-chat" cannot show the diff: The snapshots are not a turn of this chat.')
+      }
+      return fileDiff(workingFolderOf(linked), from, to, path)
     })
 
     handle(MODEL_CHANNELS.list, () => models.list())

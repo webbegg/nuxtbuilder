@@ -28,6 +28,11 @@ export interface GitOptions {
   maxBuffer?: number
   /** How long the run may take, in milliseconds. A minute unless given. */
   timeout?: number
+  /**
+   * Whether output longer than `maxBuffer` resolves cut at about that length instead of
+   * failing the run (git is stopped there).
+   */
+  truncate?: boolean
 }
 
 /**
@@ -35,14 +40,16 @@ export interface GitOptions {
  * message (its stderr), so it can be shown as is.
  */
 export function git(cwd: string, args: string[], options: GitOptions = {}): Promise<string> {
-  const { env = {}, maxBuffer = 64 * 1024 * 1024, timeout = 60_000 } = options
+  const { env = {}, maxBuffer = 64 * 1024 * 1024, timeout = 60_000, truncate = false } = options
   return new Promise((resolve, reject) => {
     execFile(
       'git',
       [...SAFE_CONFIG, ...args],
       { cwd, env: gitEnvironment(env), maxBuffer, timeout, windowsHide: true },
       (error, stdout, stderr) => {
-        if (error) reject(new Error(String(stderr ?? '').trim() || error.message, { cause: error }))
+        const overflow = (error as { code?: unknown } | null)?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+        if (overflow && truncate) resolve(String(stdout))
+        else if (error) reject(new Error(String(stderr ?? '').trim() || error.message, { cause: error }))
         else resolve(String(stdout))
       }
     )
