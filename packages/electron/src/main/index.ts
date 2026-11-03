@@ -13,12 +13,15 @@ import {
   type IpcMainInvokeEvent
 } from 'electron'
 import { join } from 'path'
+import { homedir } from 'node:os'
 import fs from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
+import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
+import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
@@ -92,7 +95,7 @@ function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHan
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
 async function registerIpcHandlers(
-  { trustedOrigin, initial, onApplied }: IpcRegistration,
+  { trustedOrigin, initial, onApplied, loginItem }: IpcRegistration,
   appearanceStore: ReturnType<typeof createAppearanceStore>
 ): Promise<RegisteredPlugins> {
   const guard = (event: IpcMainInvokeEvent): void => {
@@ -110,6 +113,12 @@ async function registerIpcHandlers(
   ipcMain.handle('desktop:get-appearance', (event) => appearance.get(event))
   ipcMain.handle('desktop:set-appearance', (event, payload: unknown) =>
     appearance.set(event, payload)
+  )
+
+  const openAtLogin = createLoginItemHandlers({ loginItem, guard })
+  ipcMain.handle('desktop:get-open-at-login', (event) => openAtLogin.get(event))
+  ipcMain.handle('desktop:set-open-at-login', (event, enabled: unknown) =>
+    openAtLogin.set(event, enabled)
   )
 
   ipcMain.handle('desktop:ping', (event) => {
@@ -154,11 +163,27 @@ app.whenReady().then(async () => {
     fs
   })
 
+  const appId = __NUXTBUILDER_APP_ID__
+  const loginItem = createLoginItem({
+    platform: process.platform,
+    appId,
+    appName: app.getName(),
+    // Inside an AppImage, process.execPath is in a temporary mount: autostart the AppImage.
+    execPath: process.env.APPIMAGE ?? process.execPath,
+    argv: process.argv,
+    electron: {
+      getLoginItemSettings: (options) => app.getLoginItemSettings(options),
+      setLoginItemSettings: (settings) => app.setLoginItemSettings(settings)
+    },
+    fs,
+    autostartDir: autostartDirectory(process.env, homedir())
+  })
+
   await startMain({
     isDev: is.dev,
     platform: process.platform,
     // Baked in at build time from the app's packaging config (see defineDesktopConfig).
-    appId: __NUXTBUILDER_APP_ID__,
+    appId,
     // Sets the Windows app user model id (in dev, the Electron executable, as the toolkit does).
     setAppId: (appId) => electronApp.setAppUserModelId(appId),
     desktop: desktopConfig,
@@ -179,6 +204,11 @@ app.whenReady().then(async () => {
     registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore),
     applyCsp: applyContentSecurityPolicy,
     createWindow,
+    loginItem,
+    loginItemDefault: createLoginItemDefaultMarker({
+      filePath: join(app.getPath('userData'), 'login-item.json'),
+      fs
+    }),
     focusMainWindow,
     singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
     dock: { hide: () => app.dock?.hide() },

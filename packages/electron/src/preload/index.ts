@@ -11,6 +11,8 @@ const desktop: DesktopApi = {
   getVersions: () => ipcRenderer.invoke('desktop:get-versions'),
   getAppearance: () => ipcRenderer.invoke('desktop:get-appearance'),
   setAppearance: (prefs) => ipcRenderer.invoke('desktop:set-appearance', prefs),
+  getOpenAtLogin: () => ipcRenderer.invoke('desktop:get-open-at-login'),
+  setOpenAtLogin: (enabled) => ipcRenderer.invoke('desktop:set-open-at-login', enabled),
   // Only the channels plugins declared; the main process enforces the same list.
   invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args))
 }

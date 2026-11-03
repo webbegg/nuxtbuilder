@@ -1,10 +1,12 @@
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
-import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
 import {
   renderAppConfig,
   renderChannels,
   renderChannelTypes,
+  renderGeneralSettingsSections,
+  renderGeneralSettingsSectionTypes,
   renderMainContributions,
   renderTailwindSources
 } from './render'
@@ -12,7 +14,8 @@ import {
 // The framework's collector. Plugins push their main-process contribution through
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
 // module renders the files the Electron build imports into `.nuxt/desktop/`. It
-// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`),
+// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`)
+// and the sections plugins add to Settings → General (`desktop:general-settings-sections`),
 // and hands the app's own `desktop` config section to the Electron host.
 export default defineNuxtModule<DesktopAppConfig>({
   meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
@@ -34,6 +37,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       const dirs: string[] = []
       await nuxt.callHook('desktop:tailwind-sources', dirs)
       return dirs
+    })()
+
+    // Same lazy, memoized collection for the Settings → General sections.
+    let collectedSections: Promise<DesktopSettingsSection[]> | undefined
+    const collectSections = () => collectedSections ??= (async () => {
+      const sections: DesktopSettingsSection[] = []
+      await nuxt.callHook('desktop:general-settings-sections', sections)
+      return sections
     })()
 
     // Nuxt only logs an error thrown by a template's `getContents` and carries on
@@ -68,6 +79,19 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/app-config.mjs',
       write: true,
       getContents: () => renderAppConfig(options)
+    })
+
+    // Imported by the Settings → General page (`#build/desktop/general-settings-sections`).
+    addTemplate({
+      filename: 'desktop/general-settings-sections.mjs',
+      write: true,
+      getContents: async () => renderGeneralSettingsSections(await collectSections())
+    })
+
+    addTemplate({
+      filename: 'desktop/general-settings-sections.d.ts',
+      write: true,
+      getContents: () => renderGeneralSettingsSectionTypes()
     })
 
     // Imported by core's `main.css` (`#build/desktop/sources.css`), like Nuxt UI's `ui.css`.

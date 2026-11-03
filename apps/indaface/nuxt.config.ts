@@ -35,7 +35,9 @@ export default defineNuxtConfig({
       // `Template` suffix and the @2x variant are macOS template image conventions.
       icon: 'build/trayTemplate.png',
       tooltip: 'Indaface'
-    }
+    },
+    // Applied on first run only; afterwards the user's choice in Settings → General wins.
+    openAtLogin: { default: true }
   },
 
   eslint: {

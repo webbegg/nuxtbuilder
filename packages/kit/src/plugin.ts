@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { ModuleDefinition, ModuleOptions, Nuxt } from '@nuxt/schema'
 import { addComponentsDir, addServerHandler, createResolver, defineNuxtModule } from 'nuxt/kit'
 import {
+  registerGeneralSettingsSection,
   registerMainContribution,
   registerTailwindSource,
   resolveMainContribution
@@ -28,6 +29,11 @@ export interface DesktopPluginContext extends PluginNamespace {
   addServerRoute(route: string, handler: string, options?: ServerRouteOptions): void
   /** `addComponentsDir` with the PascalCase id as component prefix. */
   addComponentsDir(dir: string): void
+  /**
+   * Adds a section to the Settings → General page: a Vue component, absolute or relative
+   * to `meta.url`, rendered below the built-in settings. Can be called more than once.
+   */
+  addGeneralSettingsSection(component: string): void
 }
 
 export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
@@ -45,7 +51,11 @@ export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOpt
   setup?(options: TOptions, nuxt: Nuxt, ctx: DesktopPluginContext): void | Promise<void>
 }
 
-function createContext(namespace: PluginNamespace, url: string | undefined): DesktopPluginContext {
+function createContext(
+  namespace: PluginNamespace,
+  url: string | undefined,
+  nuxt: Pick<Nuxt, 'hook'>
+): DesktopPluginContext {
   const { id, apiPrefix, componentPrefix } = namespace
 
   const resolve = (...paths: string[]): string => {
@@ -69,6 +79,12 @@ function createContext(namespace: PluginNamespace, url: string | undefined): Des
     },
     addComponentsDir(dir) {
       addComponentsDir({ path: resolvePath(dir), prefix: componentPrefix })
+    },
+    addGeneralSettingsSection(component) {
+      if (typeof component !== 'string' || component === '') {
+        throw new Error(`Plugin "${id}": a settings section needs a component path.`)
+      }
+      registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component) })
     }
   }
 }
@@ -99,7 +115,7 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
     async setup(resolvedOptions, nuxt) {
       if (contribution) registerMainContribution(nuxt, contribution)
       if (tailwindSource) registerTailwindSource(nuxt, tailwindSource)
-      await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url))
+      await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url, nuxt))
     }
   })
 }

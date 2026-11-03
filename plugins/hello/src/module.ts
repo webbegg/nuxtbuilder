@@ -33,5 +33,8 @@ export default defineDesktopPlugin({
       pages.push({ name: 'hello', path: '/hello', file: ctx.resolve('./runtime/pages/hello.vue') })
     })
     addImportsDir(ctx.resolve('./runtime/composables'))
+
+    // A section of its own in Settings → General, below the built-in settings.
+    ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
   }
 })

@@ -65,9 +65,23 @@ export default defineDesktopPlugin({
 | `ctx.addServerRoute(route, handler, { method? })` | `addServerHandler` restricted to the namespace: `route` must start with `/api/_<id>/` and contain no `..`, otherwise it throws. `handler` is absolute or relative to `meta.url` |
 | `ctx.addComponentsDir(dir)` | `addComponentsDir` with the PascalCase id as prefix, so `Greeting.vue` becomes `<HelloGreeting>` |
 | `ctx.channel(name)` | Builds `plugin:<id>:<name>`; `name` must match `/^[a-z][a-zA-Z0-9-]*$/` |
+| `ctx.addGeneralSettingsSection(component)` | Adds a Vue component as a section of Settings → General. `component` is absolute or relative to `meta.url`; an empty path throws |
 
 Everything else stays plain `nuxt/kit`: the kit has no wrapper for pages or composables, so use
 `extendPages` and `addImportsDir` directly, as above. The kit does not block other `nuxt/kit` calls.
+
+### A section in Settings → General
+
+A plugin with settings of its own adds them to Settings → General rather than a page of its own:
+
+```ts
+ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
+```
+
+The page shows the built-in settings (such as "Open at login") first, then each plugin's section in
+the order the plugins are installed. Sections are loaded lazily and each one is wrapped in an error
+boundary: a section that throws shows an error message in its place and leaves the rest of the page
+working. `plugins/hello` adds one as an example.
 
 ### Tailwind
 

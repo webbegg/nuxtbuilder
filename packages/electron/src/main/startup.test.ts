@@ -59,6 +59,10 @@ interface SetupOptions {
   isDev?: boolean
   windowCount?: number
   desktop?: DesktopAppConfig
+  /** Whether the OS started the app at login. */
+  startedAtLogin?: boolean
+  /** Whether the open-at-login default was applied on an earlier run. */
+  defaultApplied?: boolean
   platform?: NodeJS.Platform
   /** Whether this instance gets the single-instance lock (another copy is not running). */
   lockGranted?: boolean
@@ -92,6 +96,8 @@ function setup(options: SetupOptions = {}): Ctx {
     isDev = false,
     windowCount = 0,
     desktop = {},
+    startedAtLogin = false,
+    defaultApplied = false,
     platform = 'linux',
     lockGranted = true,
     mainWindowOpen = false,
@@ -164,6 +170,20 @@ function setup(options: SetupOptions = {}): Ctx {
       calls.push('createWindow')
       windowTotal++
     }),
+    loginItem: {
+      getState: vi.fn(async () => 'disabled' as const),
+      setEnabled: vi.fn(async (enabled: boolean) => {
+        calls.push(`loginItem.setEnabled:${enabled}`)
+        return enabled ? ('enabled' as const) : ('disabled' as const)
+      }),
+      wasStartedAtLogin: vi.fn(() => startedAtLogin)
+    },
+    loginItemDefault: {
+      isApplied: vi.fn(async () => defaultApplied),
+      markApplied: vi.fn(async () => {
+        calls.push('loginItemDefault.markApplied')
+      })
+    },
     focusMainWindow: vi.fn(() => {
       calls.push('focusMainWindow')
       return mainWindowOpen
@@ -374,7 +394,8 @@ describe('startup: wiring', () => {
     expect(ctx.deps.registerIpc).toHaveBeenCalledWith({
       trustedOrigin: URL_,
       initial: STORED,
-      onApplied: expect.any(Function)
+      onApplied: expect.any(Function),
+      loginItem: expect.any(Object)
     })
   })
 
@@ -489,6 +510,134 @@ describe('startup: app desktop config', () => {
   it('without a desktop section, opens one main window at start as before', async () => {
     const ctx = await started({ desktop: {} })
     expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+})
+
+describe('startup: started at login', () => {
+  it('creates no main window at start when the OS started the app at login', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+
+  it('still finishes the startup (IPC, CSP, theme) without a window', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    expect(ctx.calls).toEqual([
+      `setAppId:${APP_ID}`,
+      'store.load',
+      'resolveNuxt',
+      'app.on:before-quit',
+      'registerIpc',
+      'csp',
+      'themeSource=dark',
+      'nativeTheme.on:updated',
+      'app.on:window-all-closed',
+      'app.on:activate'
+    ])
+  })
+
+  it('opens the main window later, when the user activates the app', async () => {
+    const ctx = await started({ startedAtLogin: true })
+    ;(ctx.listeners['app:activate'] as () => void)()
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+
+  it('creates the main window at start when the user started the app', async () => {
+    const ctx = await started({ startedAtLogin: false })
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('still registers the tray of a background app started at login', async () => {
+    const ctx = await started({
+      startedAtLogin: true,
+      desktop: { backgroundMode: true, tray: { tooltip: 'Notes' } }
+    })
+    expect(ctx.trays).toHaveLength(1)
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: open at login default', () => {
+  const ON: DesktopAppConfig = { openAtLogin: { default: true } }
+
+  it('switches open at login on during the first run when the app defaults it on', async () => {
+    const ctx = await started({ desktop: ON })
+    expect(ctx.deps.loginItem.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
+    expect(ctx.deps.loginItemDefault.markApplied).toHaveBeenCalledOnce()
+  })
+
+  it('applies the default after IPC registration and before the window opens', async () => {
+    const ctx = await started({ desktop: ON })
+    const at = (call: string): number => ctx.calls.indexOf(call)
+    expect(at('loginItem.setEnabled:true')).toBeGreaterThan(at('registerIpc'))
+    expect(at('loginItemDefault.markApplied')).toBeGreaterThan(at('loginItem.setEnabled:true'))
+    expect(at('loginItemDefault.markApplied')).toBeLessThan(at('createWindow'))
+  })
+
+  it("never overwrites the user's choice on later starts", async () => {
+    const ctx = await started({ desktop: ON, defaultApplied: true })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['declares no desktop section', {}],
+    ['declares no default', { openAtLogin: {} }],
+    ['defaults it off', { openAtLogin: { default: false } }]
+  ] as const)('leaves the login item alone when the app %s', async (_, desktop) => {
+    const ctx = await started({ desktop })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.isApplied).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it('logs a failure, does not mark the default applied and still opens the window', async () => {
+    const ctx = setup({ desktop: ON })
+    vi.mocked(ctx.deps.loginItem.setEnabled).mockRejectedValue(new Error('denied'))
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[login-item] could not apply the open-at-login default',
+      expect.any(Error)
+    )
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('does not apply the default when IPC registration fails', async () => {
+    const ctx = setup({ desktop: ON })
+    ctx.deps.registerIpc = vi.fn(() => Promise.reject(new Error('boom')))
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: open at login in dev', () => {
+  const ON: DesktopAppConfig = { openAtLogin: { default: true } }
+
+  it('never registers the login item for the default in dev', async () => {
+    const ctx = await started({ isDev: true, desktop: ON })
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+    expect(ctx.deps.loginItemDefault.markApplied).not.toHaveBeenCalled()
+  })
+
+  it('hands IPC a login item that reports unsupported and never registers in dev', async () => {
+    const ctx = await started({ isDev: true })
+    const { loginItem } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
+    await expect(loginItem.getState()).resolves.toBe('unsupported')
+    await expect(loginItem.setEnabled(true)).resolves.toBe('unsupported')
+    expect(ctx.deps.loginItem.setEnabled).not.toHaveBeenCalled()
+  })
+
+  it('hands IPC the real login item outside dev', async () => {
+    const ctx = await started({ isDev: false })
+    const { loginItem } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
+    await expect(loginItem.setEnabled(true)).resolves.toBe('enabled')
+    expect(ctx.deps.loginItem.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
   })
 })
 

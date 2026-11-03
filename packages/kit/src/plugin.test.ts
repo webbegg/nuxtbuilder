@@ -230,3 +230,42 @@ describe('plugin context wrappers', () => {
     })
   })
 })
+
+describe('plugin context: Settings → General sections', () => {
+  async function sectionsOf(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    const { nuxt, hook } = fakeNuxt()
+    await plugin({}, nuxt)
+    const sections: unknown[] = []
+    for (const [name, listener] of hook.mock.calls) {
+      if (name === 'desktop:general-settings-sections') await listener(sections)
+    }
+    return sections
+  }
+
+  it('contributes components, in call order, tagged with the plugin id', async () => {
+    const sections = await sectionsOf((ctx) => {
+      ctx.addGeneralSettingsSection('./runtime/settings/Account.vue')
+      ctx.addGeneralSettingsSection('/abs/Sync.vue')
+    })
+    expect(sections).toEqual([
+      { id: 'my-notes', component: '/plugins/my-notes/runtime/settings/Account.vue' },
+      { id: 'my-notes', component: '/abs/Sync.vue' }
+    ])
+  })
+
+  it('contributes nothing when the plugin adds no section', async () => {
+    expect(await sectionsOf(() => {})).toEqual([])
+  })
+
+  it('rejects an empty component path, naming the plugin', async () => {
+    await expect(sectionsOf((ctx) => ctx.addGeneralSettingsSection(''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
+  })
+})

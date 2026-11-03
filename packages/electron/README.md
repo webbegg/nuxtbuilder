@@ -142,6 +142,41 @@ menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, th
 plugin that set items through its context's `tray`, in manifest order. The menu is rebuilt
 whenever a plugin sets or clears its items.
 
+### Open at login
+
+`startMain` receives the app's login item (`createLoginItem` in `src/main/login-item.ts`):
+
+| OS      | How it registers                                                                 |
+| ------- | -------------------------------------------------------------------------------- |
+| macOS   | Electron's login-item API (`app.setLoginItemSettings`)                           |
+| Windows | Electron's login-item API, with the entry named after the app ID                 |
+| Linux   | An XDG autostart entry, `$XDG_CONFIG_HOME/autostart/<appId>.desktop` (else `~/.config/autostart`); it starts the AppImage when there is one |
+
+The state is reported as `enabled`, `disabled`, `requires-approval` (macOS 13+, waiting for the
+user in System Settings → General → Login Items) or `unsupported` (any other OS). On Windows an
+entry the user turned off in Task Manager reads as `disabled`; on Linux, so does an entry marked
+`Hidden=true` or `X-GNOME-Autostart-enabled=false`.
+
+- **Started at login.** On Windows and Linux the entry starts the app with `--opened-at-login`;
+  macOS reports it directly (`wasOpenedAtLogin`). Started at login, `startMain` creates no main
+  window; the app opens one when it is activated.
+- **First-run default.** `desktop.openAtLogin.default: true` is applied once, after IPC is
+  registered and before the window. `login-item.json` in `userData` records that it was applied, so
+  later starts never overwrite the user's choice. If applying it fails, it is retried on the next
+  start.
+- **Dev.** Nothing is registered in development: the login item reports `unsupported`, so the
+  switch in Settings → General is hidden, and the first-run default is skipped.
+
+The renderer reaches it through two built-in channels, both behind the trusted-sender check:
+
+| Channel                     | Preload method                    | Result                              |
+| --------------------------- | --------------------------------- | ----------------------------------- |
+| `desktop:get-open-at-login` | `window.desktop.getOpenAtLogin()` | the state                           |
+| `desktop:set-open-at-login` | `window.desktop.setOpenAtLogin(enabled)` | the state after the change; a non-boolean value rejects |
+
+`window.desktop` is typed twice, in `src/preload/desktop.d.ts` and in
+`packages/core/app/types/desktop.d.ts`; change both together with the preload.
+
 ### Shutdown
 
 The main process keeps the server handle. On `before-quit` it defers the quit, runs the plugins'

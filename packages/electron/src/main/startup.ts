@@ -1,5 +1,6 @@
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import type { Appearance, AppearanceStore } from './appearance-store'
+import type { LoginItem, LoginItemDefaultMarker } from './login-item'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
 import {
   closeWithTimeout,
@@ -16,6 +17,8 @@ export interface IpcRegistration {
   trustedOrigin: string
   initial: Appearance
   onApplied: (appearance: Appearance) => void
+  /** Backs the open-at-login channels; in dev it reports `unsupported` and never registers. */
+  loginItem: LoginItem
 }
 
 /** Everything `startMain` needs from Electron, injected so it can be faked. */
@@ -49,6 +52,10 @@ export interface StartupDeps {
   registerIpc: (registration: IpcRegistration) => RegisteredPlugins | Promise<RegisteredPlugins>
   applyCsp: (appOrigin: string) => void
   createWindow: (nuxtUrl: string, appearance: Appearance) => void
+  /** The app's OS login item ("open at login"). */
+  loginItem: LoginItem
+  /** Remembers that the app config's open-at-login default was applied (first run only). */
+  loginItemDefault: LoginItemDefaultMarker
   /** Shows and focuses the main window; `false` when there is none to show. */
   focusMainWindow: () => boolean
   /** Background mode only: one running copy per app (Electron's single-instance lock). */
@@ -60,6 +67,33 @@ export interface StartupDeps {
   /** Electron's `powerMonitor`: `resume` fires when the system wakes from sleep. */
   powerMonitor: { on(event: 'resume', listener: () => void): void }
   log: Pick<Console, 'log' | 'error'>
+}
+
+/**
+ * In dev the executable is the bare Electron binary: registering it would start Electron
+ * at every login. The login item then reports `unsupported` (the switch is hidden).
+ */
+function devLoginItem(loginItem: LoginItem): LoginItem {
+  return {
+    getState: async () => 'unsupported',
+    setEnabled: async () => 'unsupported',
+    wasStartedAtLogin: () => loginItem.wasStartedAtLogin()
+  }
+}
+
+/**
+ * Applies the app config's open-at-login default on the first run only; afterwards the
+ * OS state is the source of truth. Never throws: a failure is logged and retried next start.
+ */
+async function applyOpenAtLoginDefault(deps: StartupDeps): Promise<void> {
+  if (deps.isDev || deps.desktop.openAtLogin?.default !== true) return
+  try {
+    if (await deps.loginItemDefault.isApplied()) return
+    await deps.loginItem.setEnabled(true)
+    await deps.loginItemDefault.markApplied()
+  } catch (error) {
+    deps.log.error('[login-item] could not apply the open-at-login default', error)
+  }
 }
 
 /** Builds the text shown in the error dialog when a main-process handler cannot register. */
@@ -140,7 +174,8 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     plugins = await deps.registerIpc({
       trustedOrigin: origin,
       initial: appearance,
-      onApplied: nativeAppearance.apply
+      onApplied: nativeAppearance.apply,
+      loginItem: deps.isDev ? devLoginItem(deps.loginItem) : deps.loginItem
     })
   } catch (error) {
     // A plugin failed to register: fail fast rather than run without its handlers.
@@ -167,6 +202,8 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   }
   const registered = plugins
   deps.powerMonitor.on('resume', () => void registered.resume())
+
+  await applyOpenAtLoginDefault(deps)
 
   // The Nuxt dev server needs Vite's HMR and eval, so the CSP applies to production only.
   if (!deps.isDev) deps.applyCsp(origin)
@@ -204,9 +241,13 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     if (!background && deps.platform !== 'darwin') app.quit()
   })
 
-  // The one place that decides whether the main window opens at start.
-  const openWindowAtStart = !background
+  // The one place that decides whether the main window opens at start: not for a background
+  // app, and not when the OS started the app at login (activating it, such as clicking the
+  // Dock icon on macOS, opens one later).
+  const startedAtLogin = deps.loginItem.wasStartedAtLogin()
+  const openWindowAtStart = !background && !startedAtLogin
   if (openWindowAtStart) deps.createWindow(nuxtUrl, nativeAppearance.current())
+  else if (startedAtLogin) log.log('[startup] started at login: no window at start')
 
   app.on('activate', () => {
     // On macOS it's common to re-create a window in the app when the

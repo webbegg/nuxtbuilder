@@ -6,7 +6,7 @@ hello example plugin.
 
 | File | Role |
 | --- | --- |
-| `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules` |
+| `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules`; the `desktop` section turns open at login on by default |
 | `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
 | `electron.vite.config.ts` | One call to `defineDesktopConfig({ appRoot })` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | Packaging config (`appId: com.indaface.app`) and icons |

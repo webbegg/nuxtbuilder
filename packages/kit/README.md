@@ -25,13 +25,18 @@ export default defineDesktopPlugin({
 - Module name defaults to `@nuxtbuilder/plugin-<id>`, `configKey` to the camelCase id.
 - `ctx`: `id`, `channel(name)` (`plugin:<id>:<name>`), `apiPrefix` (`/api/_<id>/`),
   `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
-  `addServerRoute` and `addComponentsDir` (enforce the namespaces; plain `nuxt/kit` calls still work).
+  `addServerRoute` and `addComponentsDir` (enforce the namespaces; plain `nuxt/kit` calls still work),
+  `addGeneralSettingsSection(component)` (a section in Settings → General).
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
   core framework module calls to collect contributions.
 - With `meta.url`, the plugin's directory is also pushed through the `desktop:tailwind-sources`
   hook, so core scans it for Tailwind utility classes (`@source`). Without `meta.url`, nothing is scanned.
+- `ctx.addGeneralSettingsSection(component)` pushes `{ id, component }` (the component path, absolute
+  or relative to `meta.url`; an empty path throws) through the `desktop:general-settings-sections`
+  hook. Core collects the sections into `#build/desktop/general-settings-sections` and Settings →
+  General renders them below the built-in settings, in plugin order.
 
 ## `defineDesktopMain` (`@nuxtbuilder/kit/main`)
 

@@ -38,6 +38,8 @@ Build time:
    and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
    It also writes `app-config.mjs`: the app's own `desktop` section of `nuxt.config` (background
    mode, tray icon and tooltip, open at login), which the host reads at startup.
+   Settings → General sections that plugins add (`ctx.addGeneralSettingsSection`) go to
+   `.nuxt/desktop/general-settings-sections.mjs`.
 3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
    main process and the preload.
 
@@ -53,6 +55,9 @@ Runtime, inside Electron:
   start, no Dock icon on macOS, keeps running when its window closes, and a second launch opens
   the running copy's main window. The host owns the tray (Open, Quit). Apps without it keep one
   main window at start. See [packages/electron](packages/electron/README.md#background-mode-and-tray).
+- The host's own settings use built-in channels rather than plugin channels, such as `desktop:get-open-at-login` and
+  `desktop:set-open-at-login` behind the same trusted-sender check (see
+  [packages/electron](packages/electron/README.md#open-at-login)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 
