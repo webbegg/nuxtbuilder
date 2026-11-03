@@ -4,12 +4,14 @@ description: Build, run, and drive the NuxtBuilder quickstart Electron + Nuxt de
 ---
 
 The quickstart is the reference desktop app: `nuxt dev` serves the UI on
-`http://localhost:3000` and Electron opens a window that loads it. Agents drive it with
-`.claude/skills/run-quickstart/driver.mjs`. `up` starts both processes in the background
-with Chrome DevTools Protocol (CDP) enabled. Every other command connects to the running
-window, does one thing, and exits: no REPL, no tmux, no Playwright, only Node built-ins.
+`http://localhost:3000` and Electron opens a window that loads it. Agents drive it with the
+framework's run driver, `nuxtbuilder-run` (a bin of `@nuxtbuilder/electron`; its
+[README](../../../../../packages/electron/README.md#run-driver-for-agents-nuxtbuilder-run) is the
+reference for every command, option and driver gotcha). `up` starts both processes in the
+background with Chrome DevTools Protocol (CDP) enabled. Every other command connects to the
+running window, does one thing, and exits: no REPL, no tmux, no Playwright, only Node built-ins.
 
-All paths are relative to `apps/quickstart/`. Verified on macOS (x64, Node 26.11.1,
+All paths are relative to `apps/quickstart/`; the driver drives the app in the working directory. Verified on macOS (x64, Node 26.11.1,
 pnpm 12.9.1). Not run on Linux: CI builds on Ubuntu but never launches the app.
 
 ## Prerequisites
@@ -29,17 +31,18 @@ Nothing to build: `up` runs the dev servers.
 
 ```bash
 cd apps/quickstart
-node .claude/skills/run-quickstart/driver.mjs up       # ~25s; repairs Electron if needed
-node .claude/skills/run-quickstart/driver.mjs status
-node .claude/skills/run-quickstart/driver.mjs ss 01-home
-node .claude/skills/run-quickstart/driver.mjs click-text Settings
-node .claude/skills/run-quickstart/driver.mjs click-text Light
-node .claude/skills/run-quickstart/driver.mjs eval 'document.documentElement.className'   # "light"
-node .claude/skills/run-quickstart/driver.mjs click-text System                           # restore
-node .claude/skills/run-quickstart/driver.mjs goto /hello
-node .claude/skills/run-quickstart/driver.mjs invoke plugin:hello:greet '"Agent"'
-node .claude/skills/run-quickstart/driver.mjs console 4000
-node .claude/skills/run-quickstart/driver.mjs down
+dr() { pnpm exec nuxtbuilder-run "$@"; }
+dr up                  # ~25s; repairs Electron if needed
+dr status
+dr ss 01-home
+dr click-text Settings
+dr click-text Light
+dr eval 'document.documentElement.className'   # "light"
+dr click-text System                           # restore
+dr goto /hello
+dr invoke plugin:hello:greet '"Agent"'
+dr console 4000
+dr down
 ```
 
 `up` prints `electron: window ready, CDP on 127.0.0.1:9333` once the Vue app is mounted
@@ -79,18 +82,12 @@ route. An undeclared channel fails in the preload with
 
 ## Other apps and background (tray) apps
 
-The driver drives any app of the workspace: set `APP_DIR` to the app's directory (default: this
-skill's app). Logs and screenshots then go to `$TMPDIR/<app>-run/` and `$TMPDIR/<app>-shots/`.
-Indaface has its own skill that wraps this ([run-indaface](../../../../indaface/.claude/skills/run-indaface/SKILL.md)).
-
-An app with `desktop.backgroundMode` starts with no window. `up` then waits for the host's
-`[tray] registered` log line and prints `electron: running in the tray, 0 window(s)`. Every
-renderer command needs a window: run `open` first (a second launch, which the single-instance
-lock turns into "open the main window"). Closing that window (`eval 'window.close()'`) leaves the
-app running in the tray.
+The driver drives the app in its working directory (or the one `APP_DIR` names). A background
+(tray) app starts with no window: `up` waits for its tray and `open` opens its main window; the
+driver's README covers this, and window selection with `PAGE`.
 
 To run next to another `pnpm dev` (another worktree), move all three ports:
-`NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 node .../driver.mjs up`, and pass
+`NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 dr up`, and pass
 the same `NUXT_DEV_URL` and `CDP_PORT` to every later command.
 
 ## Run (human path)
@@ -105,9 +102,8 @@ pnpm dev     # from the repo root: nuxt dev + electron-vite dev in parallel; Ctr
 pnpm test    # from the repo root
 ```
 
-Last run: kit 59, core 124, electron 261, plugin-hello 15 tests, all passing. `pnpm lint` in
-`apps/quickstart` also lints this skill's `driver.mjs`. Keep it clean
-(`pnpm exec eslint --fix .claude/skills/run-quickstart/driver.mjs`).
+Last run: kit 59, core 124, electron 261, plugin-hello 15 tests, all passing. The driver is
+linted and tested with `@nuxtbuilder/electron` (`pnpm lint`, `pnpm test` in `packages/electron`).
 
 ## Gotchas
 
@@ -137,9 +133,12 @@ Last run: kit 59, core 124, electron 261, plugin-hello 15 tests, all passing. `p
 ## Troubleshooting
 
 - **`Error: Electron uninstall`** from electron-vite: the binary is missing (first gotcha).
-  Run `node .claude/skills/run-quickstart/driver.mjs ensure-electron`.
+  Run `dr ensure-electron`.
 - **`ERROR: http://localhost:3000 is already served by another process`**: a `pnpm dev`
   is already running. Stop it (and any stray Electron), then `up`.
-- **zsh: `no such file or directory: node .claude/...`**: you put the command in a variable
+- **zsh: `no such file or directory: pnpm exec ...`**: you put the command in a variable
   (`$DR ss`). zsh does not word-split variables. Use a function:
-  `dr() { node .claude/skills/run-quickstart/driver.mjs "$@"; }`.
+  `dr() { pnpm exec nuxtbuilder-run "$@"; }`.
+- **`Command "nuxtbuilder-run" not found`**: the workspace was installed before the bin existed.
+  Run `pnpm install --force` from the repo root (a plain install with an unchanged lockfile does
+  not link it), then `dr ensure-electron`.
