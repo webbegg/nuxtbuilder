@@ -13,6 +13,10 @@ key, set in Settings → General.
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
 | The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
 | Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
+| Reply markdown: marked, then DOMPurify; web links open in the system browser | `src/markdown.ts` |
+| Code highlighting: Shiki, JS regex engine, a light and dark theme pair | `src/highlight.ts` |
+| The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
+| Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
@@ -54,6 +58,22 @@ images, the prompt may be blank. The main module checks them again (type, base64
 count) and rejects the request, starting nothing, when one fails. It sends them to the SDK before
 the text, as one streamed user message kept open until the turn ends. Sent images show in the user
 message's files area.
+
+## Replies
+
+Nuxt UI renders text parts as plain text, so the page renders the reply through the message
+`content` slot:
+
+- Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify. Top-level code
+  blocks render on their own, with a copy button, and are highlighted by Shiki once they stop
+  streaming. Shiki uses its JavaScript regex engine, because the app's CSP blocks WebAssembly, and
+  the `github-light-default` / `github-dark-default` pair picked by the color mode: switching the
+  appearance highlights the blocks again. Code blocks nested in a list or quote stay plain.
+- Web (http/https) links get `target="_blank"`: the host's window-open handler opens them in the
+  system browser. Other links keep their text only, so no click navigates the app window.
+- Thinking shows in `UChatReasoning`, collapsible. While Claude works, a "Working for m:ss"
+  indicator shows the turn's elapsed time. Once the turn has ended, the reply's actions copy its
+  final text.
 
 ## The API key
 
