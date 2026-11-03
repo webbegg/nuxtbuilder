@@ -3,11 +3,13 @@
 // Anthropic API key: without one, the page asks for it and links to Settings → General.
 // With one, it shows a new, unlinked chat: each message runs a turn in the main module,
 // whose events stream back on the push channel. Every chat is saved: the history controls
-// reopen or delete a saved chat, or start a new one.
+// reopen or delete a saved chat, or start a new one. A chat can be linked to a folder of the
+// user's: it then works there with Claude Code's tools, asking before each action its access
+// mode doesn't allow, on approval and question cards.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
-import type { Turn } from '../../conversation'
+import type { ApprovalData, QuestionData, Turn } from '../../conversation'
 import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
@@ -20,6 +22,14 @@ import { browserImageReader } from '../image-reader'
 import ChatAttachments from '../components/ChatAttachments.vue'
 import { MODEL_CHANNELS, type ModelEntry, type ModelSettings } from '../../models'
 import ModelPicker from '../components/ModelPicker.vue'
+import type { AccessMode } from '../../access'
+import { LINK_CHANNELS, type AccessRequest, type ChatLink } from '../../linking'
+import { APPROVAL_CHANNELS, type ApprovalDecision, type QuestionAnswer } from '../../approval'
+import type { CardReply } from '../../question-card'
+import ChatFolder from '../components/ChatFolder.vue'
+import AccessPicker from '../components/AccessPicker.vue'
+import ApprovalCard from '../components/ApprovalCard.vue'
+import QuestionCard from '../components/QuestionCard.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -49,6 +59,10 @@ const turnStartedAt = ref(Date.now())
 const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
 
 const chats = ref<ChatSummary[]>([])
+
+// The folder and access mode of each linked chat, by chat id; a chat not listed is unlinked.
+const links = ref<Record<string, ChatLink>>({})
+const link = computed(() => links.value[chatId.value])
 
 // The model and effort the user picked, saved by the main module across restarts.
 const models = ref<ModelEntry[]>([])
@@ -124,6 +138,8 @@ async function openChat(id: string): Promise<void> {
     const answer = await history<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
     if (!answer) return
     openChats.open(id, answer.value?.turns ?? [])
+    const saved = answer.value?.link
+    if (saved) links.value[id] = saved
   }
   chatId.value = id
 }
@@ -131,6 +147,7 @@ async function openChat(id: string): Promise<void> {
 async function deleteChat(id: string): Promise<void> {
   if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
   openChats.close(id)
+  delete links.value[id]
   if (id === chatId.value) newChat()
   await refreshChats()
 }
@@ -182,6 +199,45 @@ function onFilesPicked(event: Event): void {
   element.value = ''
 }
 
+/** Toasts why `failure` happened. */
+function failed(failure: string, cause: unknown): void {
+  toast.add({ title: failure, description: errorMessage(cause), color: 'error', icon: 'i-lucide-circle-alert' })
+}
+
+/** Asks the main module to pick a folder for the shown chat (it opens the folder picker). */
+async function linkFolder(): Promise<void> {
+  if (!desktop) return
+  const id = chatId.value
+  try {
+    const linked = (await desktop.invoke(LINK_CHANNELS.link, id)) as ChatLink | null
+    if (linked) links.value[id] = linked
+  } catch (cause) {
+    failed('Cannot link the folder', cause)
+  }
+}
+
+async function setAccess(access: AccessMode): Promise<void> {
+  if (!desktop) return
+  const id = chatId.value
+  try {
+    const request: AccessRequest = { chatId: id, access }
+    links.value[id] = (await desktop.invoke(LINK_CHANNELS.setAccess, request)) as ChatLink
+  } catch (cause) {
+    failed('Cannot change the access mode', cause)
+  }
+}
+
+/** Allows or denies a pending action of the shown chat; its card goes once it settles. */
+async function decide(requestId: string, allow: boolean): Promise<void> {
+  const decision: ApprovalDecision = { chatId: chatId.value, requestId, allow }
+  await desktop?.invoke(APPROVAL_CHANNELS.approve, decision)
+}
+
+async function answer(requestId: string, replies: CardReply[]): Promise<void> {
+  const reply: QuestionAnswer = { chatId: chatId.value, requestId, replies }
+  await desktop?.invoke(APPROVAL_CHANNELS.answer, reply)
+}
+
 async function stop(): Promise<void> {
   await desktop?.invoke(CHAT_CHANNELS.stop, chatId.value)
 }
@@ -195,6 +251,11 @@ async function stop(): Promise<void> {
           v-if="state === 'set'"
           #right
         >
+          <ChatFolder
+            :link="link"
+            :disabled="status !== 'ready'"
+            @link="linkFolder"
+          />
           <ChatHistory
             :chats="chats"
             :current="chatId"
@@ -293,6 +354,21 @@ async function stop(): Promise<void> {
                 title="The reply failed"
                 :description="String(part.data)"
               />
+              <ApprovalCard
+                v-else-if="part.type === 'data-approval'"
+                :key="(part.data as ApprovalData).requestId"
+                :approval="part.data as ApprovalData"
+                :decide="allow => decide((part.data as ApprovalData).requestId, allow)"
+                class="my-2"
+              />
+              <QuestionCard
+                v-else-if="part.type === 'data-question'"
+                :key="(part.data as QuestionData).requestId"
+                :question="part.data as QuestionData"
+                :answer="replies => answer((part.data as QuestionData).requestId, replies)"
+                :dismiss="() => decide((part.data as QuestionData).requestId, false)"
+                class="my-2"
+              />
             </template>
             <ChatWorking
               v-if="isRunningReply(message.id)"
@@ -320,7 +396,9 @@ async function stop(): Promise<void> {
           v-else
           icon="i-lucide-message-circle"
           title="Chat with Claude"
-          description="This chat has no tools and no folder: Claude only reads what you write."
+          :description="link
+            ? `Claude works in ${link.folder} and asks before each action its access mode doesn't allow.`
+            : 'This chat has no tools and no folder: Claude only reads what you write. Link a folder to let it work there.'"
           class="flex-1"
         />
       </UContainer>
@@ -373,6 +451,11 @@ async function stop(): Promise<void> {
               aria-label="Attach images"
               data-test="ai-chat-attach"
               @click="fileInput?.click()"
+            />
+            <AccessPicker
+              v-if="link"
+              :model-value="link.access"
+              @update:model-value="setAccess"
             />
             <ModelPicker
               v-if="settings && models.length > 0"
