@@ -9,6 +9,7 @@ import type {
 } from '@nuxtbuilder/kit/main'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
 import { createGoogleCalendarMain, type GoogleCalendarMainOptions } from './main'
+import { registerGoogleSession } from './session'
 
 // The Google session, exercised at the plugin's main-module seam: a fake context with a
 // Map-backed secret store, a fake sign-in and a fake token endpoint.
@@ -41,13 +42,13 @@ type Respond = (url: string, form: URLSearchParams) => FakeResponse | Promise<Fa
 /** A fake `fetch` answering every request with `respond`, recording each request. */
 function fakeFetch(respond: Respond): {
   fetch: typeof fetch
-  requests: Array<{ url: string; form: URLSearchParams }>
+  requests: Array<{ url: string; form: URLSearchParams; signal?: AbortSignal | null }>
 } {
-  const requests: Array<{ url: string; form: URLSearchParams }> = []
+  const requests: Array<{ url: string; form: URLSearchParams; signal?: AbortSignal | null }> = []
   const stub = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const form = new URLSearchParams(String(init?.body ?? ''))
-    requests.push({ url, form })
+    requests.push({ url, form, signal: init?.signal })
     const { status, body } = await respond(url, form)
     return new Response(JSON.stringify(body), {
       status,
@@ -101,6 +102,7 @@ interface Started {
   /** Clicks the tray item labelled `label`. */
   click: (label: string) => void
   clock: { now: number }
+  log: { error: ReturnType<typeof vi.fn> }
 }
 
 async function started(
@@ -116,8 +118,10 @@ async function started(
   const ctx = fakeContext(stored)
   const { fetch, requests } = fakeFetch(respond)
   const clock = { now: NOW }
+  const log = { error: vi.fn() }
   await createGoogleCalendarMain({
     meetings: [],
+    log,
     now: () => clock.now,
     watchClock: () => () => {},
     google,
@@ -142,7 +146,7 @@ async function started(
       .find((item) => item.label === label)!
       .click()
   }
-  return { ctx, stored, requests, call, resume, trayItems, click, clock }
+  return { ctx, stored, requests, call, resume, trayItems, click, clock, log }
 }
 
 const storedSession = (email = 'ada@example.com'): Map<string, string> =>
@@ -270,13 +274,31 @@ describe('google-calendar session: signing in, failures', () => {
     })
   })
 
+  it('logs a sign-in started from the tray that fails, and shows why in the account', async () => {
+    const { ctx, call, click, log } = await started()
+    const failure = new Error('The sign-in was cancelled or refused (access_denied).')
+    ctx.signIn.mockRejectedValueOnce(failure)
+
+    click(SIGN_IN.label)
+
+    await vi.waitFor(() => expect(log.error).toHaveBeenCalledWith('[google-calendar] cannot sign in to Google', failure))
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
+      status: 'signed-out',
+      error: 'The sign-in was cancelled or refused (access_denied).'
+    })
+    expect(await call(ACCOUNT_CHANNELS.signIn)).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+  })
+
   it('refuses tokens without a refresh token, which could not keep the session', async () => {
     const { ctx, stored, call } = await started()
     ctx.signIn.mockResolvedValueOnce({ ...tokens(), refreshToken: undefined })
 
     await expect(call(ACCOUNT_CHANNELS.signIn)).rejects.toThrow('Google returned no refresh token')
     expect(stored.size).toBe(0)
-    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-out' })
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
+      status: 'signed-out',
+      error: 'Google returned no refresh token, so the sign-in cannot be kept. Try again.'
+    })
   })
 
   it('stays signed out when the secret store refuses the tokens', async () => {
@@ -284,7 +306,10 @@ describe('google-calendar session: signing in, failures', () => {
     ctx.secrets.set.mockRejectedValueOnce(new Error('the operating system offers no encryption'))
 
     await expect(call(ACCOUNT_CHANNELS.signIn)).rejects.toThrow('no encryption')
-    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-out' })
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
+      status: 'signed-out',
+      error: 'the operating system offers no encryption'
+    })
     expect(trayItems()).toEqual([SIGN_IN])
   })
 })
@@ -309,13 +334,13 @@ describe('google-calendar session: across restarts', () => {
     expect(ctx.signIn).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['revoked', { status: 400, body: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } }],
-    ['unauthorized', { status: 401, body: { error: 'invalid_client' } }]
-  ])('clears the session when Google refuses the refresh (%s), and offers sign-in again', async (_name, answer) => {
+  it('clears the session when Google refuses the refresh token (400 invalid_grant), and offers sign-in again', async () => {
     const { stored, call, trayItems, click, ctx } = await started({
       stored: storedSession(),
-      respond: () => answer
+      respond: () => ({
+        status: 400,
+        body: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }
+      })
     })
 
     await vi.waitFor(() => expect(trayItems()).toEqual([SIGN_IN]))
@@ -326,6 +351,25 @@ describe('google-calendar session: across restarts', () => {
     await vi.waitFor(() => expect(trayItems()).toEqual([]))
     expect(ctx.signIn).toHaveBeenCalledOnce()
     expect(JSON.parse(stored.get(SESSION_KEY)!)).toMatchObject({ refreshToken: 'refresh-1' })
+  })
+
+  it.each([
+    ['401 invalid_client', { status: 401, body: { error: 'invalid_client' } }, 'invalid_client'],
+    ['400 unauthorized_client', { status: 400, body: { error: 'unauthorized_client' } }, 'unauthorized_client']
+  ])('keeps the session and reports a configuration error when Google refuses the OAuth client (%s)', async (_name, answer, code) => {
+    const { stored, call, trayItems, ctx } = await started({ stored: storedSession(), respond: () => answer })
+
+    const error = `Google refused this build's OAuth client (${code}). Check MAIN_VITE_GOOGLE_CLIENT_ID and MAIN_VITE_GOOGLE_CLIENT_SECRET.`
+    await vi.waitFor(() =>
+      expect(trayItems()).toEqual([{ label: 'Google sign-in is misconfigured', enabled: false }])
+    )
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
+      status: 'signed-in',
+      email: 'ada@example.com',
+      error
+    })
+    expect(stored.has(SESSION_KEY)).toBe(true)
+    expect(ctx.signIn).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -380,6 +424,72 @@ describe('google-calendar session: across restarts', () => {
     await vi.waitFor(() => expect(trayItems()).toEqual([SIGN_IN]))
     expect(requests).toHaveLength(2)
     expect(stored.has(SESSION_KEY)).toBe(false)
+  })
+})
+
+/** A token endpoint whose first refresh waits for `release`; later requests answer at once. */
+function heldRefresh() {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  const respond: Respond = async (url) => {
+    if (url.endsWith('/revoke')) return { status: 200, body: {} }
+    if (first) {
+      first = false
+      await held
+      return { status: 200, body: { access_token: 'access-stale', expires_in: 3600 } }
+    }
+    return { status: 200, body: { access_token: 'access-2', expires_in: 3600 } }
+  }
+  return { respond, release }
+}
+
+/** The session module on its own, so a test can ask it for access tokens. */
+async function sessionStarted(stored: Map<string, string>, respond: Respond) {
+  const ctx = fakeContext(stored)
+  const { fetch, requests } = fakeFetch(respond)
+  const clock = { now: NOW }
+  const session = registerGoogleSession(ctx, { client: CLIENT, fetch, now: () => clock.now, log: { error: vi.fn() } })
+  for (const [hook] of ctx.onStart.mock.calls) await hook()
+  const handlers = new Map(ctx.handle.mock.calls)
+  const call = async (channel: string): Promise<unknown> => handlers.get(channel)!(EVENT)
+  return { ctx, session, requests, call, clock }
+}
+
+describe('google-calendar session: a refresh under way while the session changes', () => {
+  it('neither keeps nor returns a token refreshed for a session signed out meanwhile', async () => {
+    const { respond, release } = heldRefresh()
+    const { session, call, requests } = await sessionStarted(storedSession(), respond)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const pending = session.accessToken()
+
+    await call(ACCOUNT_CHANNELS.signOut)
+    await call(ACCOUNT_CHANNELS.signIn)
+    release()
+
+    expect(await pending).toBeUndefined()
+    expect(await session.accessToken()).toBe('access-1')
+  })
+
+  it('refreshes a session signed in again with its own refresh token, not by joining the old refresh', async () => {
+    const { respond, release } = heldRefresh()
+    const { ctx, session, call, requests } = await sessionStarted(storedSession(), respond)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    await call(ACCOUNT_CHANNELS.signOut)
+    ctx.signIn.mockResolvedValueOnce({ ...tokens(), expiresIn: 0 })
+    await call(ACCOUNT_CHANNELS.signIn)
+
+    expect(await session.accessToken()).toBe('access-2')
+    const refreshes = requests.filter(({ url }) => url.endsWith('/token'))
+    expect(refreshes.map(({ form }) => form.get('refresh_token'))).toEqual(['refresh-0', 'refresh-1'])
+    release()
+  })
+
+  it('gives every refresh request a timeout', async () => {
+    const { requests } = await sessionStarted(storedSession(), refreshed)
+
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0]!.signal).toBeInstanceOf(AbortSignal)
   })
 })
 

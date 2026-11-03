@@ -18,6 +18,8 @@ export interface GoogleSessionOptions {
   client?: GoogleClient
   fetch: typeof fetch
   now: () => number
+  /** Where a failed sign-in started from the tray is reported. */
+  log: Pick<Console, 'error'>
   /** Called after every change of the account (signed in, signed out, signing in). */
   onChange?: (account: GoogleAccount) => void
 }
@@ -35,10 +37,13 @@ const SESSION_KEY = 'session'
 /** An access token is refreshed this long before it expires. */
 const EXPIRY_MARGIN_MS = 60_000
 const DEFAULT_LIFETIME_S = 3600
+/** How long one refresh request to Google may take before it counts as unreachable. */
+const REFRESH_TIMEOUT_MS = 30_000
 
 export const SIGN_IN_LABEL = 'Sign in to Google…'
 const RESTART_SIGN_IN_LABEL = 'Restart Google sign-in…'
 const UNCONFIGURED_LABEL = 'Google sign-in is not configured'
+const MISCONFIGURED_LABEL = 'Google sign-in is misconfigured'
 
 /** What is kept across restarts: the refresh token, and the email shown in Settings. */
 interface StoredSession {
@@ -48,9 +53,9 @@ interface StoredSession {
 
 type State =
   | { status: 'unconfigured' }
-  | { status: 'signed-out' }
+  | { status: 'signed-out'; error?: string }
   | { status: 'signing-in' }
-  | { status: 'signed-in'; session: StoredSession }
+  | { status: 'signed-in'; session: StoredSession; error?: string }
 
 /** A browser sign-in under way, and the one that replaced it when it was started again. */
 interface SignInFlow {
@@ -59,8 +64,16 @@ interface SignInFlow {
   replacedBy?: SignInFlow
 }
 
-/** `revoked` means the refresh token no longer works; `unavailable` that Google could not be reached. */
-type RefreshResult = 'refreshed' | 'revoked' | 'unavailable'
+/**
+ * `refreshed` carries the new access token; `revoked` means the refresh token no longer works,
+ * `misconfigured` that Google refuses the OAuth client itself, `unavailable` that Google could
+ * not be reached.
+ */
+type RefreshResult =
+  | { kind: 'refreshed'; token: string; expiresAt: number }
+  | { kind: 'revoked' }
+  | { kind: 'misconfigured'; error: string }
+  | { kind: 'unavailable' }
 
 const provider = ({ clientId, clientSecret }: GoogleClient): DesktopSignInProvider => ({
   authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -116,19 +129,39 @@ function parseSession(value: string | undefined): StoredSession | undefined {
  */
 export function registerGoogleSession(
   { handle, onStart, onResume, tray, signIn, secrets }: GoogleSessionContext,
-  { client, fetch, now, onChange }: GoogleSessionOptions
+  { client, fetch, now, log, onChange }: GoogleSessionOptions
 ): GoogleSession {
   let state: State = client ? { status: 'signed-out' } : { status: 'unconfigured' }
   let access: { token: string; expiresAt: number } | undefined
   let signingIn: SignInFlow | undefined
-  let refreshing: Promise<RefreshResult> | undefined
+  /** The refresh under way, and the session it refreshes. */
+  let refreshing: { session: StoredSession; result: Promise<RefreshResult> } | undefined
 
-  const account = (): GoogleAccount =>
-    state.status === 'signed-in' ? { status: 'signed-in', email: state.session.email } : { status: state.status }
-
-  const keepAccess = (token: string, expiresIn: number | undefined): void => {
-    access = { token, expiresAt: now() + (expiresIn ?? DEFAULT_LIFETIME_S) * 1000 }
+  const account = (): GoogleAccount => {
+    switch (state.status) {
+      case 'signed-in': {
+        const { session, error } = state
+        return error === undefined
+          ? { status: 'signed-in', email: session.email }
+          : { status: 'signed-in', email: session.email, error }
+      }
+      case 'signed-out':
+        return state.error === undefined ? { status: 'signed-out' } : { status: 'signed-out', error: state.error }
+      default:
+        return { status: state.status }
+    }
   }
+
+  /** Signs in from a tray click, which has no caller to tell when it fails. */
+  const signInFromTray = (): void => {
+    startSignIn().catch((error: unknown) => {
+      log.error('[google-calendar] cannot sign in to Google', error)
+    })
+  }
+
+  /** When an access token that Google just gave, valid for `expiresIn` seconds, expires. */
+  const expiresAt = (expiresIn: number | undefined): number =>
+    now() + (expiresIn ?? DEFAULT_LIFETIME_S) * 1000
 
   const showTray = (): void => {
     switch (state.status) {
@@ -137,14 +170,15 @@ export function registerGoogleSession(
         break
       case 'signed-out':
         // A failed sign-in leaves the item in place to try again.
-        tray.set([{ label: SIGN_IN_LABEL, click: () => void startSignIn().catch(() => {}) }])
+        tray.set([{ label: SIGN_IN_LABEL, click: signInFromTray }])
         break
       case 'signing-in':
         // A browser tab closed or lost mid sign-in must not leave the plugin stuck.
-        tray.set([{ label: RESTART_SIGN_IN_LABEL, click: () => void startSignIn().catch(() => {}) }])
+        tray.set([{ label: RESTART_SIGN_IN_LABEL, click: signInFromTray }])
         break
       case 'signed-in':
-        tray.clear()
+        if (state.error === undefined) tray.clear()
+        else tray.set([{ label: MISCONFIGURED_LABEL, enabled: false, click: () => {} }])
     }
   }
 
@@ -176,34 +210,71 @@ export function registerGoogleSession(
           refresh_token: refreshToken,
           client_id: client!.clientId,
           ...(client!.clientSecret === undefined ? {} : { client_secret: client!.clientSecret })
-        }).toString()
+        }).toString(),
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS)
       })
     } catch {
-      return 'unavailable'
+      return { kind: 'unavailable' }
     }
-    // Google answers a revoked or expired refresh token with 400 `invalid_grant`.
-    if (response.status === 400 || response.status === 401) return 'revoked'
-    if (!response.ok) return 'unavailable'
+    if (response.status === 400 || response.status === 401) {
+      const { error } = ((await response.json().catch(() => undefined)) ?? {}) as { error?: unknown }
+      // Google answers a revoked or expired refresh token with 400 `invalid_grant`. Any other
+      // refusal (401 `invalid_client`, 400 `unauthorized_client`) is about the OAuth client,
+      // which signing in again would not fix.
+      if (response.status === 400 && error === 'invalid_grant') return { kind: 'revoked' }
+      const code = typeof error === 'string' ? error : `HTTP ${response.status}`
+      return {
+        kind: 'misconfigured',
+        error: `Google refused this build's OAuth client (${code}). Check MAIN_VITE_GOOGLE_CLIENT_ID and MAIN_VITE_GOOGLE_CLIENT_SECRET.`
+      }
+    }
+    if (!response.ok) return { kind: 'unavailable' }
     const body = (await response.json().catch(() => undefined)) as
       | { access_token?: unknown; expires_in?: unknown }
       | undefined
-    if (typeof body?.access_token !== 'string') return 'unavailable'
-    keepAccess(body.access_token, typeof body.expires_in === 'number' ? body.expires_in : undefined)
-    return 'refreshed'
+    if (typeof body?.access_token !== 'string') return { kind: 'unavailable' }
+    return {
+      kind: 'refreshed',
+      token: body.access_token,
+      expiresAt: expiresAt(typeof body.expires_in === 'number' ? body.expires_in : undefined)
+    }
+  }
+
+  /** Records a configuration error of the signed-in session, or clears it (`undefined`). */
+  const setError = (session: StoredSession, error: string | undefined): void => {
+    if (state.status === 'signed-in' && state.error !== error) {
+      setState(error === undefined ? { status: 'signed-in', session } : { status: 'signed-in', session, error })
+    }
   }
 
   const accessToken = async (): Promise<string | undefined> => {
     if (state.status !== 'signed-in') return undefined
     if (access && access.expiresAt - EXPIRY_MARGIN_MS > now()) return access.token
     const session = state.session
-    refreshing ??= refresh(session).finally(() => {
-      refreshing = undefined
-    })
-    const result = await refreshing
-    // A sign-out or another sign-in during the refresh wins over its result.
-    if (state.status !== 'signed-in' || state.session !== session) return access?.token
-    if (result === 'revoked') await clearSession()
-    return result === 'refreshed' ? access?.token : undefined
+    if (refreshing?.session !== session) {
+      const current = { session, result: refresh(session) }
+      refreshing = current
+      void current.result.finally(() => {
+        if (refreshing === current) refreshing = undefined
+      })
+    }
+    const result = await refreshing.result
+    // A sign-out or another sign-in during the refresh wins: its token is neither kept nor given.
+    if (state.status !== 'signed-in' || state.session !== session) return undefined
+    switch (result.kind) {
+      case 'refreshed':
+        access = { token: result.token, expiresAt: result.expiresAt }
+        setError(session, undefined)
+        return result.token
+      case 'revoked':
+        await clearSession()
+        return undefined
+      case 'misconfigured':
+        setError(session, result.error)
+        return undefined
+      case 'unavailable':
+        return undefined
+    }
   }
 
   const runSignIn = async (oauthClient: GoogleClient, signal: AbortSignal): Promise<GoogleAccount> => {
@@ -214,11 +285,14 @@ export function registerGoogleSession(
       if (signal.aborted) throw signal.reason
       const session = sessionFrom(tokens)
       await secrets.set(SESSION_KEY, JSON.stringify(session))
-      keepAccess(tokens.accessToken, tokens.expiresIn)
+      access = { token: tokens.accessToken, expiresAt: expiresAt(tokens.expiresIn) }
       setState({ status: 'signed-in', session })
       return account()
     } catch (error) {
-      if (!signal.aborted) setState({ status: 'signed-out' })
+      // Settings shows why, also for a sign-in started from the tray.
+      if (!signal.aborted) {
+        setState({ status: 'signed-out', error: error instanceof Error ? error.message : String(error) })
+      }
       throw error
     }
   }

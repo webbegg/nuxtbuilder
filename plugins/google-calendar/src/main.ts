@@ -36,7 +36,7 @@ export interface GoogleCalendarMainOptions {
    * function is called. Defaults to `watchClockChanges` (see `clock.ts`).
    */
   watchClock?: (onChange: () => void) => () => void
-  /** Where failures to read or save the handled meetings are reported. */
+  /** Where failures (saving handled meetings, syncing, signing in from the tray) are reported. */
   log?: Pick<Console, 'error'>
   /** The Google OAuth client; without one, sign-in is not possible. */
   google?: GoogleClient
@@ -248,6 +248,7 @@ export function createGoogleCalendarMain({
         client: google,
         fetch,
         now,
+        log,
         onChange: ({ status }) => {
           if (status === 'signed-in') sync?.start()
           else if (status !== 'signing-in') sync?.reset()

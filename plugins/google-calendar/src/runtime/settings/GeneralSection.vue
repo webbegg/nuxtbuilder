@@ -33,6 +33,11 @@ async function load(): Promise<void> {
 }
 
 // Pressed again while signing in, it cancels that sign-in and opens a fresh one.
+/** Why the last sign-in failed (also one from the tray), or why Google refuses the session. */
+const accountError = computed(() =>
+  account.value && 'error' in account.value ? account.value.error : undefined
+)
+
 const signIn = () => {
   account.value = { status: 'signing-in' }
   return run(ACCOUNT_CHANNELS.signIn)
@@ -106,10 +111,10 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
     </div>
 
     <p
-      v-if="error"
+      v-if="error ?? accountError"
       class="mt-2 text-sm text-error"
     >
-      {{ error }}
+      {{ error ?? accountError }}
     </p>
   </UCard>
 </template>

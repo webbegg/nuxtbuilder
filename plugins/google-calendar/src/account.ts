@@ -14,7 +14,12 @@ export const ACCOUNT_CHANNELS = {
 export type GoogleAccount =
   /** No OAuth client was configured at build time, so sign-in is not possible. */
   | { status: 'unconfigured' }
-  | { status: 'signed-out' }
+  /** Signed out. `error` says why the last sign-in failed, also one started from the tray. */
+  | { status: 'signed-out'; error?: string }
   /** A browser sign-in is under way. */
   | { status: 'signing-in' }
-  | { status: 'signed-in'; email: string }
+  /**
+   * Signed in. `error` says why Google refuses to refresh the session's access token for a
+   * reason signing in again would not fix, such as a misconfigured OAuth client.
+   */
+  | { status: 'signed-in'; email: string; error?: string }

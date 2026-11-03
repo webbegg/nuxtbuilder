@@ -127,15 +127,24 @@ saved they are kept in memory for this run; both are logged.
   plugin's secret store (`ctx.secrets`), so the plugin stays signed in across restarts. The access
   token is kept in memory only.
 - At start, and on resume once the access token has expired, the plugin refreshes the access token
-  at Google, without holding up the app's start. If Google refuses (HTTP 400 or 401, which is how
-  it answers a revoked or expired refresh token), the session is cleared, from the secret store
-  too, and the tray item reads **"Sign in to Google…"**, which starts sign-in. When Google cannot
-  be reached (offline, a server error), the session is kept.
+  at Google, without holding up the app's start. Each refresh request times out after 30 seconds.
+  If Google answers 400 `invalid_grant` (a revoked or expired refresh token), the session is
+  cleared, from the secret store too, and the tray item reads **"Sign in to Google…"**, which
+  starts sign-in. Any other 400 or 401 (such as 401 `invalid_client`) is about the OAuth client,
+  which signing in again would not fix: the session is kept, the account carries the error, which
+  Settings shows, and the tray shows a disabled "Google sign-in is misconfigured" until a refresh
+  succeeds. When Google cannot be reached (offline, a timeout, a server error), the session is
+  kept.
+- A refresh still under way when the user signs out, or signs out and in again, is dropped: its
+  token is neither kept nor given to its caller, and the new session refreshes with its own
+  refresh token.
 - **Sign out** (`plugin:google-calendar:sign-out`) removes the stored tokens and then asks Google
   to revoke the refresh token, without waiting for it. If the tokens cannot be removed, it stays
   signed in and reports the error.
-- `plugin:google-calendar:account` answers what Settings shows: `signed-in` with the email,
-  `signed-out`, `signing-in`, or `unconfigured`.
+- `plugin:google-calendar:account` answers what Settings shows: `signed-in` with the email (and
+  an `error` while Google refuses the OAuth client), `signed-out` (with the `error` of the last
+  failed sign-in, also one started from the tray, which is logged too), `signing-in`, or
+  `unconfigured`.
 - While signed in, the session has no tray item; the tray shows only the next meeting.
 
 The OAuth client comes from the app's build: `MAIN_VITE_GOOGLE_CLIENT_ID` and
