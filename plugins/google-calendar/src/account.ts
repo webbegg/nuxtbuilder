@@ -21,3 +21,24 @@ export const ACCOUNT_CHANNELS = {
  * reason signing in again would not fix, such as a misconfigured OAuth client.
  */
 export type GoogleAccount = OAuthAccount<{ email: string }>
+
+/**
+ * Calls account `channel` through `invoke` and gives `show` the account it answers. When the
+ * call fails, the account is read again first, since a failed sign-in or sign-out may still have
+ * changed the session (for example, cleared it), and the call's error is rethrown; when that
+ * read fails too, its error is thrown instead. The settings section runs it as its action.
+ */
+export async function requestAccount(
+  invoke: (channel: string) => Promise<GoogleAccount | undefined>,
+  channel: string,
+  show: (account: GoogleAccount | undefined) => void
+): Promise<void> {
+  let next: GoogleAccount | undefined
+  try {
+    next = await invoke(channel)
+  } catch (cause) {
+    show(await invoke(ACCOUNT_CHANNELS.account))
+    throw cause
+  }
+  if (next) show(next)
+}
