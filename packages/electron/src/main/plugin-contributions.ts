@@ -1,4 +1,5 @@
 import type {
+  DesktopAlerts,
   DesktopLifecycleHook,
   DesktopMainContext,
   DesktopMainHandler,
@@ -39,6 +40,10 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   timeoutMs?: number
   /** Where failing stop and resume hooks are reported. */
   log?: Pick<Console, 'error'>
+  /** The alert window of a plugin, by plugin id (see `createAlertWindows`). */
+  alertsFor?: (pluginId: string) => DesktopAlerts
+  /** Opens a URL in the system browser (Electron's `shell.openExternal`). */
+  openExternal?: (url: string) => Promise<void>
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -110,16 +115,19 @@ function withTimeout<T>(message: string, ms: number, run: () => Promise<T>): Pro
  * that fails or times out therefore leaves nothing registered, and a `register` that
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
- * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` is bound
- * to the plugin's own id and works at any time, so a plugin cannot change another
- * plugin's items.
+ * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` and
+ * `alerts` are bound to the plugin's own id and work at any time, so a plugin cannot
+ * change another plugin's items or alert. `openExternal` works at any time and only
+ * opens http(s) URLs.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
   ipcMain,
   guard,
   timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
-  log = console
+  log = console,
+  alertsFor = unavailableAlerts,
+  openExternal = unavailableOpenExternal
 }: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
@@ -173,6 +181,15 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
           state.tray = []
           trayChanged()
         }
+      },
+      alerts: alertsFor(id),
+      openExternal: async (url) => {
+        if (!isWebUrl(url)) {
+          throw new PluginContributionError(
+            `Plugin "${id}": openExternal only opens http(s) URLs, got ${JSON.stringify(url)}.`
+          )
+        }
+        await openExternal(url)
       }
     }
     try {
@@ -259,6 +276,31 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       trayListeners.push(listener)
     }
   }
+}
+
+/** Whether `url` is an absolute `http:` or `https:` URL, the only ones `openExternal` opens. */
+function isWebUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** For hosts without alert windows (the default): every call fails, naming the plugin. */
+function unavailableAlerts(id: string): DesktopAlerts {
+  const fail = (): never => {
+    throw new PluginContributionError(
+      `Plugin "${id}": alert windows are not available in this host.`
+    )
+  }
+  return { open: fail, update: fail, close: fail }
+}
+
+async function unavailableOpenExternal(): Promise<void> {
+  throw new Error('openExternal is not available in this host.')
 }
 
 /** Copies a plugin's item into the host's menu shape, so later mutations do not leak in. */

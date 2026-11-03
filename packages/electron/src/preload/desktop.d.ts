@@ -54,6 +54,12 @@ interface DesktopApi {
    * allowlist (the renderer-side type narrows `channel` to the app's channels).
    */
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
+  /**
+   * Calls `listener` with each new data the host sends to this alert page (a plugin's
+   * `alerts.open` or `alerts.update` while the alert is open). Returns the unsubscribe
+   * function. Other windows never receive anything.
+   */
+  onAlertData(listener: (data: unknown) => void): () => void
 }
 
 interface Window {

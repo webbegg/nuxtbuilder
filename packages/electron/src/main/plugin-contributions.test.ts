@@ -268,7 +268,15 @@ describe('registerPluginContributions', () => {
       ipcMain,
       guard
     })
-    expect(Object.keys(received ?? {})).toEqual(['handle', 'onStart', 'onStop', 'onResume', 'tray'])
+    expect(Object.keys(received ?? {})).toEqual([
+      'handle',
+      'onStart',
+      'onStop',
+      'onResume',
+      'tray',
+      'alerts',
+      'openExternal'
+    ])
   })
 })
 
@@ -716,5 +724,85 @@ describe('registerPluginContributions: tray items', () => {
     plugins.onTrayChange(listener)
     expect(labels(plugins.trayGroups())).toEqual(['a:A'])
     expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerPluginContributions: alerts', () => {
+  const fakeAlerts = () => ({ open: vi.fn(), update: vi.fn(), close: vi.fn() })
+
+  it("hands each plugin the alert window of its own id, usable after registration", async () => {
+    const { ipcMain, guard } = setup()
+    const byId = new Map([
+      ['a', fakeAlerts()],
+      ['b', fakeAlerts()]
+    ])
+    const contexts: DesktopMainContext[] = []
+    await registerPluginContributions({
+      contributions: [
+        plugin('a', [], (ctx) => void contexts.push(ctx)),
+        plugin('b', [], (ctx) => void contexts.push(ctx))
+      ],
+      ipcMain,
+      guard,
+      alertsFor: (id) => byId.get(id)!
+    })
+    contexts[1]?.alerts.open('/b/alert', { n: 1 })
+    contexts[1]?.alerts.update({ n: 2 })
+    contexts[0]?.alerts.close()
+    expect(byId.get('b')?.open).toHaveBeenCalledWith('/b/alert', { n: 1 })
+    expect(byId.get('b')?.update).toHaveBeenCalledWith({ n: 2 })
+    expect(byId.get('a')?.close).toHaveBeenCalledOnce()
+    expect(byId.get('a')?.open).not.toHaveBeenCalled()
+  })
+
+  it('refuses alerts in a host without alert windows, naming the plugin', async () => {
+    let alerts: DesktopMainContext['alerts'] | undefined
+    await registered([plugin('a', [], (ctx) => void (alerts = ctx.alerts))])
+    expect(() => alerts?.open('/a/alert', {})).toThrow(
+      'Plugin "a": alert windows are not available in this host.'
+    )
+  })
+})
+
+describe('registerPluginContributions: openExternal', () => {
+  async function contextWith(openExternal: (url: string) => Promise<void>) {
+    const { ipcMain, guard } = setup()
+    let ctx: DesktopMainContext | undefined
+    await registerPluginContributions({
+      contributions: [plugin('calendar', [], (c) => void (ctx = c))],
+      ipcMain,
+      guard,
+      openExternal
+    })
+    return ctx!
+  }
+
+  it.each(['https://meet.google.com/abc-defg-hij', 'http://example.com/join'])(
+    'opens %s in the system browser, also after registration',
+    async (url) => {
+      const openExternal = vi.fn(async () => {})
+      const ctx = await contextWith(openExternal)
+      await expect(ctx.openExternal(url)).resolves.toBeUndefined()
+      expect(openExternal).toHaveBeenCalledWith(url)
+    }
+  )
+
+  it.each(['file:///etc/passwd', 'javascript:alert(1)', 'not a url', ''])(
+    'rejects %j without opening anything, naming the plugin',
+    async (url) => {
+      const openExternal = vi.fn(async () => {})
+      const ctx = await contextWith(openExternal)
+      await expect(ctx.openExternal(url)).rejects.toThrow(
+        /^Plugin "calendar": openExternal only opens http\(s\) URLs/
+      )
+      expect(openExternal).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects when the browser cannot be opened', async () => {
+    const ctx = await contextWith(async () => {
+      throw new Error('no browser')
+    })
+    await expect(ctx.openExternal('https://example.com')).rejects.toThrow('no browser')
   })
 })

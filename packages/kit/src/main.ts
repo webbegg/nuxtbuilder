@@ -37,6 +37,29 @@ export interface DesktopTray {
   clear(): void
 }
 
+/**
+ * The plugin's own alert window: frameless, above every window (full-screen apps
+ * included), on every workspace, on the display under the cursor, shown without taking
+ * keyboard focus. Each plugin has at most one; it loads a route of the app, so its page
+ * can only call the plugin's declared channels, like any other page.
+ *
+ * `data` must survive structured cloning (plain objects, arrays, strings, numbers...).
+ * A new window's page reads its data through one of the plugin's own channels; an open
+ * page receives later data through `window.desktop.onAlertData` (core: `useAlertData`).
+ */
+export interface DesktopAlerts {
+  /**
+   * Shows the alert on `route` (an app path such as `/my-plugin/alert`) with `data`.
+   * When the plugin's alert is already open it is reused: it navigates if `route`
+   * changed and receives `data`. Throws for a route that is not an app path.
+   */
+  open(route: string, data: unknown): void
+  /** Sends new `data` to the open alert page; does nothing when no alert is open. */
+  update(data: unknown): void
+  /** Closes the alert; does nothing when none is open. */
+  close(): void
+}
+
 /** Handed to a plugin's `main` module by the Electron host. */
 export interface DesktopMainContext {
   /**
@@ -60,11 +83,18 @@ export interface DesktopMainContext {
   onResume(hook: DesktopLifecycleHook): void
   /** The plugin's own items in the tray menu; usable at any time. */
   tray: DesktopTray
+  /** The plugin's own alert window; usable at any time. */
+  alerts: DesktopAlerts
+  /**
+   * Opens an `http:` or `https:` URL in the system browser; rejects for any other URL
+   * and when the browser cannot be opened. Usable at any time.
+   */
+  openExternal(url: string): Promise<void>
 }
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop` and `onResume` may only be called
- * while it runs; `tray` works at any time.
+ * while it runs; `tray`, `alerts` and `openExternal` work at any time.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

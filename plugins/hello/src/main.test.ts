@@ -9,7 +9,9 @@ function fakeContext() {
     onStart: vi.fn(),
     onStop: vi.fn(),
     onResume: vi.fn(),
-    tray: { set: vi.fn(), clear: vi.fn() }
+    tray: { set: vi.fn(), clear: vi.fn() },
+    alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+    openExternal: vi.fn<(url: string) => Promise<void>>()
   }
 }
 
@@ -23,13 +25,15 @@ async function registerHandlers() {
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/hello' } }
 
 describe('hello main module', () => {
-  it('only answers IPC: no lifecycle hooks and no tray items', async () => {
+  it('only answers IPC: no lifecycle hooks, tray items, alerts or browser', async () => {
     const ctx = fakeContext()
     await register(ctx)
     expect(ctx.onStart).not.toHaveBeenCalled()
     expect(ctx.onStop).not.toHaveBeenCalled()
     expect(ctx.onResume).not.toHaveBeenCalled()
     expect(ctx.tray.set).not.toHaveBeenCalled()
+    expect(ctx.alerts.open).not.toHaveBeenCalled()
+    expect(ctx.openExternal).not.toHaveBeenCalled()
   })
 
   it('handles plugin:hello:greet and nothing else', async () => {

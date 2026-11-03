@@ -8,8 +8,10 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
+  screen,
   session,
   Tray,
+  type BrowserWindowConstructorOptions,
   type IpcMainInvokeEvent
 } from 'electron'
 import { join } from 'path'
@@ -23,6 +25,7 @@ import { createAppearanceStore, type Appearance } from './appearance-store'
 import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
 import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
+import { createAlertWindows, type AlertWindows } from './alert-window'
 import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
@@ -74,6 +77,21 @@ function focusMainWindow(): boolean {
   return true
 }
 
+// Created once the Nuxt origin is known (IPC registration); alert windows load routes there.
+let alertWindows: AlertWindows | undefined
+
+function createAlertBrowserWindow(
+  options: BrowserWindowConstructorOptions,
+  nuxtUrl: string
+): BrowserWindow {
+  const window = new BrowserWindow(options)
+  attachWindowGuards(window.webContents, {
+    nuxtUrl,
+    openExternal: (url) => shell.openExternal(url)
+  })
+  return window
+}
+
 // Held at module level: a Tray that is garbage-collected disappears from the menu bar.
 let tray: Tray | undefined
 
@@ -104,10 +122,15 @@ async function registerIpcHandlers(
     }
   }
 
+  // Alert windows paint the latest neutral color before their page loads.
+  let neutral = initial.neutral
   const appearance = createAppearanceHandlers({
     store: appearanceStore,
     guard,
-    onApplied,
+    onApplied: (applied) => {
+      neutral = applied.neutral
+      onApplied(applied)
+    },
     initial
   })
   ipcMain.handle('desktop:get-appearance', (event) => appearance.get(event))
@@ -134,8 +157,25 @@ async function registerIpcHandlers(
     }
   })
 
+  const alerts = createAlertWindows({
+    origin: trustedOrigin,
+    platform: process.platform,
+    preloadPath: join(__dirname, '../preload/index.cjs'),
+    appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, neutral }),
+    cursorWorkArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+    createWindow: (options) => createAlertBrowserWindow(options, trustedOrigin),
+    log: console
+  })
+  alertWindows = alerts
+
   // Plugin handlers go through the same sender guard and may only use their declared channels.
-  return registerPluginContributions({ contributions, ipcMain, guard })
+  return registerPluginContributions({
+    contributions,
+    ipcMain,
+    guard,
+    alertsFor: (id) => alerts.forPlugin(id),
+    openExternal: (url) => shell.openExternal(url)
+  })
 }
 
 function applyContentSecurityPolicy(appOrigin: string): void {
@@ -198,7 +238,8 @@ app.whenReady().then(async () => {
       }),
     app,
     nativeTheme,
-    getWindows: () => BrowserWindow.getAllWindows(),
+    // Alert windows have no title bar overlay to keep in step with the appearance.
+    getWindows: () => BrowserWindow.getAllWindows().filter((window) => !alertWindows?.owns(window)),
     windowCount: () => BrowserWindow.getAllWindows().length,
     showErrorBox: (title, content) => dialog.showErrorBox(title, content),
     registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore),

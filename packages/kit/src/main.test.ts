@@ -14,7 +14,9 @@ describe('defineDesktopMain', () => {
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() }
+      tray: { set: vi.fn(), clear: vi.fn() },
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn()
     }
     const register = defineDesktopMain(({ handle }) => {
       handle('plugin:hello:ping', (_event, name) => `pong ${String(name)}`)
@@ -34,7 +36,9 @@ describe('defineDesktopMain', () => {
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
-      tray
+      tray,
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn()
     }
     const register = defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
       onStart(() => tray.set([{ label: 'Sync now', enabled: false, click: () => {} }]))
@@ -51,5 +55,32 @@ describe('defineDesktopMain', () => {
     expect(tray.set).toHaveBeenCalledWith([
       { label: 'Sync now', enabled: false, click: expect.any(Function) }
     ])
+  })
+
+  it('lets a register function open its alert and a URL in the browser', async () => {
+    const alerts = { open: vi.fn(), update: vi.fn(), close: vi.fn() }
+    const openExternal = vi.fn(async () => {})
+    const ctx: DesktopMainContext = {
+      handle: vi.fn(),
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray: { set: vi.fn(), clear: vi.fn() },
+      alerts,
+      openExternal
+    }
+    const register = defineDesktopMain(async ({ alerts, openExternal }) => {
+      alerts.open('/hello/alert', { greeting: 'hi' })
+      alerts.update({ greeting: 'hello' })
+      await openExternal('https://example.com')
+      alerts.close()
+    })
+
+    await register(ctx)
+
+    expect(alerts.open).toHaveBeenCalledWith('/hello/alert', { greeting: 'hi' })
+    expect(alerts.update).toHaveBeenCalledWith({ greeting: 'hello' })
+    expect(openExternal).toHaveBeenCalledWith('https://example.com')
+    expect(alerts.close).toHaveBeenCalledOnce()
   })
 })

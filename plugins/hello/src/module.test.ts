@@ -115,7 +115,15 @@ describe('hello plugin module', () => {
     await hook.mock.calls[0]![1](list)
     const handle = vi.fn()
     const tray = { set: vi.fn(), clear: vi.fn() }
-    await register({ handle, onStart: vi.fn(), onStop: vi.fn(), onResume: vi.fn(), tray })
+    await register({
+      handle,
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray,
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn()
+    })
 
     const handled = handle.mock.calls.map(([channel]) => channel)
     expect(handled.length).toBeGreaterThan(0)
