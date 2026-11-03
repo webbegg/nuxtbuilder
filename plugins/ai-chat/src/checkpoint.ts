@@ -1,33 +1,17 @@
 // Git checkpoints of a linked folder: a snapshot of its files before and after a turn, the
-// files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js` and
-// `git.js`. Main module only: it runs the `git` program.
-import { execFile } from 'node:child_process'
+// files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js`.
+// Main module only: it runs the `git` program (`git.ts`).
 import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { isObjectId, type ChangedFile, type FilesChangedEvent } from './changes'
+import { git } from './git'
 
 /** A diff longer than this is cut, so one diff cannot flood the page. */
 export const MAX_DIFF_CHARS = 200_000
 
 function assertObjectIds(...ids: string[]): void {
   if (!ids.every(isObjectId)) throw new Error('Invalid snapshot id.')
-}
-
-/**
- * Runs git in `cwd` with `args`, never through a shell, and resolves with its output.
- * Failures reject with git's own message (stderr).
- */
-function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 },
-      (error, stdout, stderr) =>
-        error ? reject(new Error(stderr.toString().trim() || error.message)) : resolve(stdout)
-    )
-  })
 }
 
 /**
@@ -49,8 +33,8 @@ export async function snapshot(cwd: string): Promise<string | null> {
     await copyFile(isAbsolute(indexPath) ? indexPath : join(cwd, indexPath), env.GIT_INDEX_FILE).catch(
       () => {}
     )
-    await git(cwd, ['add', '-A', '--', '.'], env)
-    return (await git(cwd, ['write-tree'], env)).trim()
+    await git(cwd, ['add', '-A', '--', '.'], { env })
+    return (await git(cwd, ['write-tree'], { env })).trim()
   } catch {
     return null
   } finally {
@@ -64,6 +48,7 @@ const DIFF_ARGS = [
   'diff',
   '--no-color',
   '--no-ext-diff',
+  '--no-textconv',
   '--no-renames',
   '--relative'
 ]

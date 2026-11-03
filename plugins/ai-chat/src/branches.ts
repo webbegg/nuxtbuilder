@@ -1,40 +1,8 @@
 // The branches of a linked folder, in the main process: list, switch and create. Ported from
-// cclient's `src/main/branches.js` and `git.js`. Git runs without a shell, with its arguments
-// as a list, and only on names that are listed branches or that git accepts as new ones.
-import { execFile } from 'node:child_process'
+// cclient's `src/main/branches.js`. Git runs through `git.ts`, and only on names that are listed
+// branches or that git accepts as new ones.
+import { git } from './git'
 import { branchNameProblem, type Branch, type BranchList } from './workspace'
-
-/** Settings that keep the repository's own hooks and file-system monitor from running. */
-const SAFE_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false']
-
-/**
- * The environment git runs with: the process's, without the inherited `GIT_*` variables, which
- * could point it at another repository, index or work tree, or change how it reads paths.
- */
-function gitEnvironment(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
-  for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name]
-  return env
-}
-
-/**
- * Runs git in `cwd` without a shell, without the repository's hooks and without inherited
- * `GIT_*` variables, and resolves with its output. A failure rejects with git's own message
- * (its stderr), so it can be shown as is.
- */
-export function git(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      [...SAFE_CONFIG, ...args],
-      { cwd, env: gitEnvironment(), maxBuffer: 16 * 1024 * 1024, timeout: 60_000, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) reject(new Error(String(stderr ?? '').trim() || error.message))
-        else resolve(String(stdout))
-      }
-    )
-  })
-}
 
 /**
  * The branches of the repository `cwd` is in: the current branch first, then the local ones,

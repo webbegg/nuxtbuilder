@@ -4,7 +4,8 @@
 import { randomBytes } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { git, listBranches } from './branches'
+import { listBranches } from './branches'
+import { git } from './git'
 import type { ChatWorktree } from './workspace'
 
 /** The branches the plugin creates for worktrees: `ai-chat/<8 hex digits>`. */
