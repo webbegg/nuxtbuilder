@@ -26,6 +26,12 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2026-06-30',
 
+  // How the Electron host runs the app; see packages/electron/README.md.
+  desktop: {
+    // Applied on first run only; afterwards the user's choice in Settings → General wins.
+    openAtLogin: { default: true }
+  },
+
   eslint: {
     config: {
       stylistic: {
