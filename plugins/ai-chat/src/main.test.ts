@@ -116,9 +116,11 @@ describe('ai-chat API key channels', () => {
     for (const channel of ctx.handlers.keys()) {
       for (const args of [[], [KEY]]) {
         answers.push(
-          await Promise.resolve(call(channel, ...args)).catch((error: unknown) =>
-            error instanceof Error ? error.message : error
-          )
+          await Promise.resolve()
+            .then(() => call(channel, ...args))
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : error
+            )
         )
       }
     }

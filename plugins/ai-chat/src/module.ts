@@ -1,9 +1,11 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { API_KEY_CHANNELS } from './api-key'
+import { CHAT_CHANNELS } from './chat'
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
 // Anthropic API key, which Settings → General sets, replaces and removes. The key is kept
-// in the plugin's encrypted secrets, in the main process only (see `main.ts`).
+// in the plugin's encrypted secrets, in the main process only (see `main.ts`), which runs
+// each turn through the Claude Agent SDK and pushes its events to the chat page.
 export default defineDesktopPlugin({
   meta: {
     id: 'ai-chat',
@@ -12,7 +14,15 @@ export default defineDesktopPlugin({
 
   main: {
     entry: './main.ts',
-    channels: [API_KEY_CHANNELS.status, API_KEY_CHANNELS.set, API_KEY_CHANNELS.remove]
+    channels: [
+      API_KEY_CHANNELS.status,
+      API_KEY_CHANNELS.set,
+      API_KEY_CHANNELS.remove,
+      CHAT_CHANNELS.send,
+      CHAT_CHANNELS.stop,
+      // Pushed on (`ctx.push`), not handled.
+      CHAT_CHANNELS.event
+    ]
   },
 
   setup(_options, _nuxt, ctx) {
