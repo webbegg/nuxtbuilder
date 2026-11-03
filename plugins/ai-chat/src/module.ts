@@ -6,6 +6,7 @@ import { MODEL_CHANNELS } from './models'
 import { LINK_CHANNELS } from './linking'
 import { APPROVAL_CHANNELS } from './approval'
 import { MENTION_CHANNELS } from './mentions'
+import { CHANGES_CHANNELS } from './changes'
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
 // Anthropic API key, which Settings → General sets, replaces and removes. The key is kept
@@ -37,6 +38,7 @@ export default defineDesktopPlugin({
       APPROVAL_CHANNELS.answer,
       MENTION_CHANNELS.search,
       MENTION_CHANNELS.describeDropped,
+      CHANGES_CHANNELS.diff,
       // Pushed on (`ctx.push`), not handled.
       CHAT_CHANNELS.event
     ]

@@ -90,6 +90,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:answer',
           'plugin:ai-chat:search-entries',
           'plugin:ai-chat:describe-dropped',
+          'plugin:ai-chat:diff',
           'plugin:ai-chat:event'
         ]
       }
