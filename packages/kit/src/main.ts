@@ -239,12 +239,20 @@ export interface DesktopMainContext {
   secrets: DesktopSecrets
   /** The plugin's own plain (unencrypted) JSON storage; usable at any time. */
   storage: DesktopStorage
+  /**
+   * Whether the plugin should load its development sample data (its development seed):
+   * `true` when the developer lists the plugin id in the comma-separated
+   * `NUXTBUILDER_DEV_SEED` environment variable, such as
+   * `NUXTBUILDER_DEV_SEED=my-plugin pnpm dev`. Always `false` in a packaged app, whatever
+   * the environment, so sample data never reaches users.
+   */
+  devSeed: boolean
 }
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop` and `onResume` may only be called
  * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets` and `storage` work at
- * any time.
+ * any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

@@ -204,6 +204,13 @@ All three are tested with fakes: a fake browser that follows the redirect agains
 loopback listener and a fake token endpoint, a fake `safeStorage` over an in-memory file system,
 and an in-memory file system for the storage.
 
+### Development seed
+
+`devSeedFor` (`src/main/dev-seed.ts`) reads `NUXTBUILDER_DEV_SEED`, a comma-separated list of
+plugin ids, once at startup, and `registerPluginContributions` hands each plugin `devSeed: true`
+when its id is listed (see the [kit README](../kit/README.md#development-seed)). A packaged app
+(`app.isPackaged`) ignores the variable, so no plugin is seeded there.
+
 ### Alert windows
 
 `createAlertWindows` (`src/main/alert-window.ts`) owns the plugins' alert windows, one per plugin

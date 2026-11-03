@@ -72,10 +72,25 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |
 | `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
+| `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
 `openExternal`, `signIn`, `secrets` and `storage` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
+
+### Development seed
+
+One framework environment variable, `NUXTBUILDER_DEV_SEED`, lists the plugin ids that get their
+development sample data, comma-separated:
+
+```bash
+NUXTBUILDER_DEV_SEED=google-calendar,my-notes pnpm dev
+```
+
+A listed plugin sees `ctx.devSeed === true` and loads its own sample data instead of (or on top
+of) its real data; the data itself stays in the plugin. The host reads the variable once at
+startup and ignores it in a packaged app, so `devSeed` is always `false` there and sample data
+never reaches users. Plugins do not define seed variables of their own.
 
 ### `createTrayParts(tray)` (`@nuxtbuilder/kit/main`)
 
@@ -118,7 +133,8 @@ try {
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the last
 `trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
-unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
+unless given, and `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`).
+`fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
 
 `fakeDesktopMainContext(overrides, options)` also takes `FakeDesktopMainContextOptions`:

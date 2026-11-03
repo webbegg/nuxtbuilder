@@ -26,15 +26,16 @@ Indaface declares `desktop.backgroundMode` in `nuxt.config.ts`, so `up` waits fo
 
 ## Seeing a meeting alert
 
-The `google-calendar` plugin seeds two due meetings in dev when `GOOGLE_CALENDAR_DEV_SEED=1` is in
-the environment of `up` (never in a build). The alert window is then the only window, and `PAGE`
-picks it once the main window is open too:
+The `google-calendar` plugin seeds two due meetings when the framework's development seed variable
+lists it, `NUXTBUILDER_DEV_SEED=google-calendar`, in the environment of `up` (never in a packaged
+build). The alert window is then the only window, and `PAGE` picks it once the main window is
+open too:
 
 ```bash
-GOOGLE_CALENDAR_DEV_SEED=1 dr up        # "running in the tray, 1 window(s)": the alert
+NUXTBUILDER_DEV_SEED=google-calendar dr up   # "running in the tray, 1 window(s)": the alert
 PAGE=/google-calendar/alert dr ss alert
 PAGE=/google-calendar/alert dr eval 'document.querySelector("[data-test=alert-dismiss]").click()'
-dr windows                              # 0 window(s): Dismiss closed it, the tray stays
+dr windows                                   # 0 window(s): Dismiss closed it, the tray stays
 ```
 
 Clicking Join opens the meeting link in the real default browser. The renderer screenshot does not

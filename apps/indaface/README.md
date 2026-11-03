@@ -28,7 +28,7 @@ Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `mod
 ```bash
 pnpm install                  # from the workspace root
 pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
-GOOGLE_CALENDAR_DEV_SEED=1 pnpm --filter indaface dev   # also seeds two due meetings: an alert opens
+NUXTBUILDER_DEV_SEED=google-calendar pnpm --filter indaface dev   # also seeds two due meetings: an alert opens
 ```
 
 ### Google sign-in
