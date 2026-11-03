@@ -10,7 +10,7 @@
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
-import type { ApprovalData, QuestionData, Turn } from '../../conversation'
+import type { ApprovalData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
 import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
@@ -43,6 +43,8 @@ import {
   type SearchEntriesRequest
 } from '../../mentions'
 import ChatMentionMenu from '../components/ChatMentionMenu.vue'
+import ChatToolGroup from '../components/ChatToolGroup.vue'
+import ChatWorkFold from '../components/ChatWorkFold.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -444,6 +446,16 @@ async function addDroppedReferences(files: File[]): Promise<void> {
                   :streaming="part.state === 'streaming'"
                 />
               </UChatReasoning>
+              <ChatWorkFold
+                v-else-if="part.type === 'data-fold'"
+                :fold="part.data as FoldData"
+                class="my-2"
+              />
+              <ChatToolGroup
+                v-else-if="part.type === 'data-tools'"
+                :group="part.data as ToolsData"
+                class="my-1"
+              />
               <UAlert
                 v-else-if="part.type === 'data-error'"
                 color="error"
