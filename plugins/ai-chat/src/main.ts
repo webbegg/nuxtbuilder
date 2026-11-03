@@ -30,6 +30,7 @@ import {
 } from './approval'
 import { LINK_CHANNELS, type ChatLink } from './linking'
 import { createPendingApprovals } from './pending-approvals'
+import { handleMentionChannels } from './mention-channels'
 
 export type { AgentQuery } from './engine'
 
@@ -182,6 +183,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       const { chatId, requestId, replies } = answer as QuestionAnswer
       approvals.answer(chatId, requestId, replies)
     })
+
+    // The @ menu and the files dropped into a linked chat's prompt, from its folder only.
+    handleMentionChannels({ handle, links: history })
 
     handle(MODEL_CHANNELS.list, () => models.list())
 

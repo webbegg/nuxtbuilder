@@ -65,7 +65,7 @@ describe('ai-chat plugin module', () => {
     expect(exists(sections[0]!.component)).toBe(true)
   })
 
-  it('contributes a main module that exists, with the API key, chat, history, link and approval channels', async () => {
+  it('contributes a main module that exists, with the API key, chat, history, link, approval and mention channels', async () => {
     await aiChat({}, nuxt)
 
     expect(await collect('desktop:main-contributions')).toEqual([
@@ -88,6 +88,8 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:set-access',
           'plugin:ai-chat:approve',
           'plugin:ai-chat:answer',
+          'plugin:ai-chat:search-entries',
+          'plugin:ai-chat:describe-dropped',
           'plugin:ai-chat:event'
         ]
       }
