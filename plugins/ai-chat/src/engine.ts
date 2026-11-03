@@ -1,6 +1,6 @@
 // The chat engine: runs each turn of a chat through the Claude Agent SDK and pushes the
 // turn's events to the chat page.
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import type {
   Options,
   Query,
@@ -15,6 +15,9 @@ import type { ModelOptions } from './models'
 import { createTurnErrorExplainer } from './turn-errors'
 import { chatFolder, claudeConfigFolder } from './paths'
 import { toPrompt } from './user-message'
+import { accessOptions } from './access'
+import type { ChatLink } from './linking'
+import type { PendingApprovals } from './pending-approvals'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -72,6 +75,16 @@ export interface ChatEngineDependencies {
   readApiKey: () => Promise<string | undefined>
   /** Where each chat's SDK session is saved (see `chat-history.ts`). */
   sessions: ChatSessions
+  /** The folder linked to each chat, if any (see `chat-history.ts`). */
+  links: ChatLinks
+  /** The approvals and questions the turns of linked chats wait on. */
+  approvals: PendingApprovals
+}
+
+/** The folder linked to each chat, by chat id. */
+export interface ChatLinks {
+  /** The folder linked to `chatId` and its access mode, or `undefined` while it is unlinked. */
+  linkOf(chatId: string): Promise<ChatLink | undefined>
 }
 
 /** The saved SDK session of each chat, by chat id. */
@@ -89,7 +102,9 @@ export function createChatEngine({
   emit,
   dataDirectory,
   readApiKey,
-  sessions
+  sessions,
+  links,
+  approvals
 }: ChatEngineDependencies) {
   /** Where the SDK keeps its local copy of each transcript (`CLAUDE_CONFIG_DIR`). */
   const configDirectory = claudeConfigFolder(dataDirectory)
@@ -110,6 +125,36 @@ export function createChatEngine({
       settingSources: [],
       includePartialMessages: true,
       // Mirrors the transcript to the plugin's storage, so the chat resumes after a restart.
+      sessionStore: sessions.sessionStore
+    }
+  }
+
+  /**
+   * The SDK options of a chat linked to `link.folder`: it runs there with Claude Code's tools,
+   * in the chat's access mode, and `canUseTool` asks the user before each action that mode
+   * doesn't allow. Throws when the folder is gone.
+   */
+  async function linkedOptions(
+    { folder, access }: ChatLink,
+    apiKey: string,
+    canUseTool: NonNullable<Options['canUseTool']>
+  ): Promise<Options> {
+    const isFolder = await stat(folder).then(
+      (info) => info.isDirectory(),
+      () => false
+    )
+    if (!isFolder) throw new Error(`The linked folder ${folder} is not available.`)
+    await mkdir(configDirectory, { recursive: true })
+    return {
+      cwd: folder,
+      tools: { type: 'preset', preset: 'claude_code' },
+      ...accessOptions(access),
+      canUseTool,
+      env: agentEnvironment(apiKey, configDirectory),
+      // Neither the user's nor the folder's Claude settings apply: their allow rules and hooks
+      // would run actions without an approval card.
+      settingSources: [],
+      includePartialMessages: true,
       sessionStore: sessions.sessionStore
     }
   }
@@ -162,7 +207,10 @@ export function createChatEngine({
         emitEvent({ type: 'error', text: 'Add your Anthropic API key in Settings to chat.' })
         return 'error'
       }
-      const options = await unlinkedOptions(chatId, apiKey)
+      const link = await links.linkOf(chatId)
+      const options = link
+        ? await linkedOptions(link, apiKey, approvals.canUseTool(chatId, emitEvent))
+        : await unlinkedOptions(chatId, apiKey)
       if (controller.signal.aborted) return 'stopped'
 
       // The chat's saved session, so the agent keeps its context.
@@ -198,6 +246,8 @@ export function createChatEngine({
       if (!controller.signal.aborted) emitEvent({ type: 'error', text: errorMessage(error) })
     }
     endInput()
+    // Nothing the turn asked can run once it has ended.
+    approvals.denyChat(chatId)
     if (controller.signal.aborted) status = 'stopped'
     session.turn = undefined
     emitEvent({ type: 'turn-end', at: Date.now(), status })
@@ -205,21 +255,27 @@ export function createChatEngine({
     return { status }
   }
 
-  /** Stops the running turn of `chatId`, if any: the turn ends as stopped. */
+  /**
+   * Stops the running turn of `chatId`, if any: its pending approvals are denied and the turn
+   * ends as stopped.
+   */
   function stop(chatId: string): void {
+    approvals.denyChat(chatId)
     chats.get(chatId)?.turn?.abort()
   }
 
   /** Stops the running turn of `chatId`, if any, and resolves once it has ended. */
   async function end(chatId: string): Promise<void> {
+    approvals.denyChat(chatId)
     const session = chats.get(chatId)
     if (!session?.turn) return
     session.turn.abort()
     await session.ended
   }
 
-  /** Stops every running turn. */
+  /** Stops every running turn, denying every pending approval. */
   function stopAll(): void {
+    approvals.denyAll()
     for (const session of chats.values()) session.turn?.abort()
   }
 

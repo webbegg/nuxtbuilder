@@ -1,9 +1,11 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
 import { readdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
+import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
 import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './history'
+import type { ChatLink } from './linking'
 import { chatFolder, claudeConfigFolder } from './paths'
 import { createSessionStore } from './session-store'
 
@@ -17,6 +19,8 @@ const INDEX_KEY = 'chats'
 export interface ChatRecord extends ChatSummary {
   /** The SDK sessions the chat ran in, oldest first: its next turn resumes the last one. */
   sessionIds: string[]
+  /** The folder linked to the chat and its access mode; unset while the chat is unlinked. */
+  link?: ChatLink
 }
 
 /** On-storage shape of the chat index. */
@@ -51,6 +55,11 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
     return stored?.version === 1 ? stored : { version: 1, chats: [] }
   }
   const find = async (chatId: string) => (await readIndex()).chats.find(({ id }) => id === chatId)
+  /**
+   * The links of chats not saved yet (a chat is saved once its first turn starts), by chat id:
+   * the first turn saves the chat with its link.
+   */
+  const unsavedLinks = new Map<string, ChatLink>()
   const summary = ({ id, title, createdAt, updatedAt }: ChatRecord): ChatSummary => ({
     id,
     title,
@@ -77,8 +86,32 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
       const sessionId = record.sessionIds.at(-1)
       const entries =
         sessionId === undefined ? null : await sessionStore.load({ projectKey: '', sessionId })
-      return { chat: summary(record), turns: transcriptTurns(entries ?? []) }
+      const link = storedLink(record.link)
+      return {
+        chat: summary(record),
+        turns: transcriptTurns(entries ?? []),
+        ...(link && { link })
+      }
     },
+
+    /** The folder linked to `chatId` and its access mode, or `undefined` while it is unlinked. */
+    async linkOf(chatId: string): Promise<ChatLink | undefined> {
+      const record = await find(chatId)
+      return record ? storedLink(record.link) : unsavedLinks.get(chatId)
+    },
+
+    /** Links `link.folder` to `chatId`, in `link.access`, replacing its link, if any. */
+    link: (chatId: string, link: ChatLink) =>
+      serialized(async () => {
+        const index = await readIndex()
+        const record = index.chats.find(({ id }) => id === chatId)
+        if (!record) {
+          unsavedLinks.set(chatId, { ...link })
+          return
+        }
+        record.link = { folder: link.folder, access: link.access }
+        await storage.set(INDEX_KEY, index)
+      }),
 
     /** The SDK session the next turn of `chatId` resumes, if it has run one. */
     async sessionOf(chatId: string): Promise<string | undefined> {
@@ -96,11 +129,14 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         let record = index.chats.find(({ id }) => id === chatId)
         if (!record) {
           record = { id: chatId, title: chatTitle(prompt), createdAt: at, updatedAt: at, sessionIds: [] }
+          const link = unsavedLinks.get(chatId)
+          if (link) record.link = link
           index.chats.push(record)
         }
         record.updatedAt = at
         if (record.sessionIds.at(-1) !== sessionId) record.sessionIds.push(sessionId)
         await storage.set(INDEX_KEY, index)
+        unsavedLinks.delete(chatId)
       }),
 
     /**
@@ -109,6 +145,7 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
      */
     remove: (chatId: string) =>
       serialized(async () => {
+        unsavedLinks.delete(chatId)
         const index = await readIndex()
         const record = index.chats.find(({ id }) => id === chatId)
         for (const sessionId of record?.sessionIds ?? []) {
@@ -121,6 +158,17 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         await storage.set(INDEX_KEY, index)
       })
   }
+}
+
+/**
+ * The link a chat's index entry holds, read back from the (unencrypted, editable) storage:
+ * none unless its folder is an absolute path; an unknown access mode reads as the safest one.
+ */
+function storedLink(value: unknown): ChatLink | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { folder, access } = value as Record<string, unknown>
+  if (typeof folder !== 'string' || !isAbsolute(folder)) return undefined
+  return { folder, access: isAccessMode(access) ? access : DEFAULT_ACCESS_MODE }
 }
 
 /**

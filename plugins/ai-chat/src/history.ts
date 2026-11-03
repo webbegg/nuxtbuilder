@@ -1,6 +1,7 @@
 // The chat history's channels and what travels on them, shared by the main module and the
 // chat page, so it stays free of Nuxt, Node and Electron imports.
 import type { Turn, TurnItem } from './conversation'
+import type { ChatLink } from './linking'
 
 export const HISTORY_CHANNELS = {
   /** Answers the saved chats (`ChatSummary[]`), most recently active first. */
@@ -22,10 +23,14 @@ export interface ChatSummary {
   updatedAt: number
 }
 
-/** What `open` answers: the chat and its turns, rebuilt from its saved transcript. */
+/**
+ * What `open` answers: the chat and its turns, rebuilt from its saved transcript, and the
+ * folder linked to it, if any.
+ */
 export interface SavedChat {
   chat: ChatSummary
   turns: Turn[]
+  link?: ChatLink
 }
 
 /** The longest title, in characters. */

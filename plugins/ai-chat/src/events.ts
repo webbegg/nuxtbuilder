@@ -1,6 +1,7 @@
 // Translates Claude Agent SDK messages into the small event contract the chat page consumes.
 // Subagent traffic (`parent_tool_use_id` set) is skipped: only the main conversation is shown.
 // Ported from cclient's `src/main/claudeEvents.js`. Pure: no Node, Nuxt or Electron imports.
+import type { ApprovalEvent } from './approval'
 
 /** Tool output longer than this is cut, so one tool cannot flood the page. */
 export const MAX_OUTPUT_CHARS = 20_000
@@ -34,6 +35,8 @@ export type ChatEvent =
   | { type: 'tool-end'; id: string; status: 'done' | 'error'; output: string }
   | { type: 'error'; text: string }
   | { type: 'turn-end'; at: number; status: TurnStatus }
+  // A linked chat's approvals and questions (`approval.ts`).
+  | ApprovalEvent
 
 /**
  * The parts of an SDK message (`SDKMessage`) the translator reads. Declared structurally so

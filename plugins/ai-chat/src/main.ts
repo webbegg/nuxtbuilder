@@ -20,6 +20,16 @@ import {
   normalizeSettings,
   type ModelSettings
 } from './models'
+import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
+import {
+  APPROVAL_CHANNELS,
+  approvalDecisionProblem,
+  questionAnswerProblem,
+  type ApprovalDecision,
+  type QuestionAnswer
+} from './approval'
+import { LINK_CHANNELS, type ChatLink } from './linking'
+import { createPendingApprovals } from './pending-approvals'
 
 export type { AgentQuery } from './engine'
 
@@ -41,7 +51,7 @@ export interface AiChatMainDependencies {
  * chat's turns through the Claude Agent SDK and pushes their events to the chat page.
  */
 export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStop, secrets, storage, push, dataDirectory }) => {
+  defineDesktopMain(({ handle, onStop, secrets, storage, push, dataDirectory, pickFolder }) => {
     const readApiKey = () => secrets.get(API_KEY_SECRET)
     // The models the key can use: listed again once the key changes.
     const models = createModelCatalog({ query, dataDirectory, readApiKey })
@@ -72,10 +82,15 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     // Every chat is saved in the plugin's storage (see `chat-history.ts`).
     const history = createChatHistory({ storage, dataDirectory })
 
+    // The approvals and questions the turns of linked chats wait on.
+    const approvals = createPendingApprovals()
+
     const engine = createChatEngine({
       query,
       dataDirectory,
       sessions: history,
+      links: history,
+      approvals,
       readApiKey,
       emit: (chatId, event) => push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)
     })
@@ -122,6 +137,50 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       // A running turn would keep writing the chat's transcript.
       await engine.end(id)
       await history.remove(id)
+    })
+
+    // A folder is linked only from the folder picker: the page never names a folder.
+    handle(LINK_CHANNELS.link, async (_event, chatId) => {
+      const id = checkedChatId(chatId, 'link a folder')
+      const folder = await pickFolder({ title: 'Link a folder' })
+      if (folder === undefined) return null
+      const access = (await history.linkOf(id))?.access ?? DEFAULT_ACCESS_MODE
+      const link: ChatLink = { folder, access }
+      await history.link(id, link)
+      return link
+    })
+
+    handle(LINK_CHANNELS.setAccess, async (_event, request) => {
+      const { chatId, access } = (request ?? {}) as Partial<Record<string, unknown>>
+      const id = checkedChatId(chatId, 'set the access mode')
+      if (!isAccessMode(access)) {
+        throw new Error('Plugin "ai-chat" cannot set the access mode: the access mode is unknown.')
+      }
+      const linked = await history.linkOf(id)
+      if (!linked) {
+        throw new Error('Plugin "ai-chat" cannot set the access mode: Link a folder to the chat first.')
+      }
+      const link: ChatLink = { folder: linked.folder, access }
+      await history.link(id, link)
+      return link
+    })
+
+    handle(APPROVAL_CHANNELS.approve, (_event, decision) => {
+      const problem = approvalDecisionProblem(decision)
+      if (problem !== undefined) {
+        throw new Error(`Plugin "ai-chat" cannot settle the approval: ${problem}`)
+      }
+      const { chatId, requestId, allow } = decision as ApprovalDecision
+      approvals.decide(chatId, requestId, allow)
+    })
+
+    handle(APPROVAL_CHANNELS.answer, (_event, answer) => {
+      const problem = questionAnswerProblem(answer)
+      if (problem !== undefined) {
+        throw new Error(`Plugin "ai-chat" cannot answer the question: ${problem}`)
+      }
+      const { chatId, requestId, replies } = answer as QuestionAnswer
+      approvals.answer(chatId, requestId, replies)
     })
 
     handle(MODEL_CHANNELS.list, () => models.list())

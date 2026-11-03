@@ -99,3 +99,74 @@ describe('conversation', () => {
     expect(conversation.status()).toBe('ready')
   })
 })
+
+describe('approvals and questions in the conversation', () => {
+  const approval = {
+    type: 'approval-request' as const,
+    requestId: 'r1',
+    toolUseId: 't1',
+    toolName: 'Bash',
+    input: { command: 'ls' }
+  }
+  const question = {
+    type: 'question-request' as const,
+    requestId: 'r2',
+    toolUseId: 't2',
+    questions: [
+      {
+        question: 'Which?',
+        header: '',
+        multiSelect: false,
+        options: [{ label: 'A', description: '' }]
+      }
+    ]
+  }
+
+  it('shows a pending approval and question as parts of the reply', () => {
+    const conversation = createConversation()
+    conversation.send('Clean up')
+
+    conversation.apply(approval)
+    conversation.apply(question)
+
+    expect(conversation.messages()[1]).toEqual({
+      id: 'turn-1-assistant',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'data-approval',
+          data: { requestId: 'r1', toolUseId: 't1', toolName: 'Bash', input: { command: 'ls' } }
+        },
+        {
+          type: 'data-question',
+          data: { requestId: 'r2', toolUseId: 't2', questions: question.questions }
+        }
+      ]
+    })
+    expect(conversation.status()).toBe('streaming')
+  })
+
+  it('removes an approval once it is settled', () => {
+    const conversation = createConversation()
+    conversation.send('Clean up')
+    conversation.apply(approval)
+    conversation.apply(question)
+
+    conversation.apply({ type: 'approval-resolved', requestId: 'r1', allow: true })
+
+    expect(conversation.messages()[1]!.parts.map(({ type }) => type)).toEqual(['data-question'])
+  })
+
+  it('removes the approvals still shown once the turn ends', () => {
+    const conversation = createConversation()
+    conversation.send('Clean up')
+    conversation.apply(approval)
+    conversation.apply({ type: 'item-start', item: { id: 'm:0', kind: 'text', text: 'Ok' } })
+
+    conversation.apply({ type: 'turn-end', at: AT, status: 'stopped' })
+
+    expect(conversation.messages()[1]!.parts).toEqual([
+      { type: 'text', text: 'Ok', state: 'done' }
+    ])
+  })
+})
