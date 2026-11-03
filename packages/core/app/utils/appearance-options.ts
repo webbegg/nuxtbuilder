@@ -1,5 +1,5 @@
 import type { ColorModePreference } from './appearance'
-import { THEME_PRESETS, type ThemeId } from './theme'
+import { THEME_PRESETS, themeSwatch, type SwatchMode, type ThemeId, type ThemeSwatch } from './theme'
 
 export interface AppearanceOption<T extends string> {
   label: string
@@ -12,9 +12,20 @@ export const COLOR_MODE_OPTIONS: AppearanceOption<ColorModePreference>[] = [
   { label: 'Dark', value: 'dark' }
 ]
 
-export const THEME_OPTIONS: (AppearanceOption<ThemeId> & { description: string })[] = THEME_PRESETS.map(
-  preset => ({ label: preset.name, value: preset.id, description: preset.description })
-)
+export interface ThemeCard extends AppearanceOption<ThemeId> {
+  description: string
+  swatch: ThemeSwatch
+}
+
+/** One card per theme, in catalog order, previewed in the colour mode the app shows. */
+export function themeCards(mode: SwatchMode): ThemeCard[] {
+  return THEME_PRESETS.map(preset => ({
+    label: preset.name,
+    value: preset.id,
+    description: preset.description,
+    swatch: themeSwatch(preset.doc, mode)
+  }))
+}
 
 /**
  * Toast payload shown when saving appearance fails (the previous value was restored).

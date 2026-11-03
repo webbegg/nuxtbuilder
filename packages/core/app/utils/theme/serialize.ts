@@ -19,6 +19,23 @@ export interface ThemeUiConfig {
   [component: string]: Record<string, unknown>
 }
 
+/**
+ * The `--ui-*` tokens a doc overrides per mode: style expansion and explicit
+ * token overrides merged, explicit last. Black-as-primary sets the light
+ * primary on `:root` and the dark one here.
+ */
+export function themeTokens(doc: ThemeDoc): { light: Record<string, string>, dark: Record<string, string> } {
+  const style = styleTokens(doc.style || {})
+  return {
+    light: { ...style.light, ...doc.tokens?.light },
+    dark: {
+      ...style.dark,
+      ...(doc.blackAsPrimary ? { '--ui-primary': 'white' } : {}),
+      ...doc.tokens?.dark
+    }
+  }
+}
+
 /** The runtime stylesheet for a doc, empty for the stock theme. */
 export function themeCSS(doc: ThemeDoc): string {
   const lines: string[] = []
@@ -78,14 +95,7 @@ export function themeCSS(doc: ThemeDoc): string {
     lines.push('', ':root {', ...rootLines, '}')
   }
 
-  // Style expansion and explicit token overrides merge, explicit last.
-  const style = styleTokens(doc.style || {})
-  const light = { ...style.light, ...doc.tokens?.light }
-  const dark: Record<string, string> = {
-    ...style.dark,
-    ...(doc.blackAsPrimary ? { '--ui-primary': 'white' } : {}),
-    ...doc.tokens?.dark
-  }
+  const { light, dark } = themeTokens(doc)
   // `:root, .light` matches `<html class="dark">` too and lands after the
   // library's `.dark` block, so a light-only override would win in dark mode.
   // Restate the library's dark value so the `.dark` block wins it back.
