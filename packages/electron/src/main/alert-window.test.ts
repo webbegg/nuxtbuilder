@@ -327,6 +327,21 @@ describe('createAlertWindows', () => {
     })
   })
 
+  it('keeps the size of an open alert that opens again with another size', () => {
+    const { alerts, windows } = setup()
+    const calendar = alerts.forPlugin('calendar')
+    calendar.open('/calendar/alert', { n: 1 }, { width: 520, height: 300 })
+    calendar.open('/calendar/alert', { n: 2 }, { width: 800, height: 600 })
+    expect(windows).toHaveLength(1)
+    expect(windows[0]?.options).toMatchObject({ width: 520, height: 300 })
+    expect(windows[0]?.send).toHaveBeenCalledWith(ALERT_DATA_CHANNEL, { n: 2 })
+
+    windows[0]?.emit('closed')
+    calendar.open('/calendar/alert', { n: 3 }, { width: 800, height: 600 })
+    expect(windows).toHaveLength(2)
+    expect(windows[1]?.options).toMatchObject({ width: 800, height: 600 })
+  })
+
   it('keeps the default for the dimension the plugin leaves out', () => {
     const { alerts, windows } = setup()
     alerts.forPlugin('calendar').open('/calendar/alert', {}, { height: 480 })
