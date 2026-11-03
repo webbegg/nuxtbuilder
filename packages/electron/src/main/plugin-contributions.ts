@@ -9,7 +9,7 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
 

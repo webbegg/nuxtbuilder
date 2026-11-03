@@ -1,7 +1,7 @@
 import type { DesktopMainContext, DesktopSignInProvider, DesktopSignInTokens } from '@nuxtbuilder/kit/main'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
 import type { RuntimeDeps } from './deps'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 import { GoogleUnreachable } from './unreachable'
 
 /** A Google Cloud "Desktop app" OAuth client. Its secret is not confidential and may ship. */
