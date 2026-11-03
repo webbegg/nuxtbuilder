@@ -8,7 +8,9 @@ import {
   type ChatPush,
   type SendRequest
 } from './chat'
+import { createChatHistory } from './chat-history'
 import { createChatEngine, type AgentQuery } from './engine'
+import { HISTORY_CHANNELS } from './history'
 import { agentProgramPath, withAgentProgram } from './agent-program'
 import { createModelCatalog } from './model-catalog'
 import {
@@ -67,9 +69,13 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       return status()
     })
 
+    // Every chat is saved in the plugin's storage (see `chat-history.ts`).
+    const history = createChatHistory({ storage, dataDirectory })
+
     const engine = createChatEngine({
       query,
       dataDirectory,
+      sessions: history,
       readApiKey,
       emit: (chatId, event) => push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)
     })
@@ -95,6 +101,27 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
         throw new Error('Plugin "ai-chat" cannot stop the reply: the chat id is invalid.')
       }
       engine.stop(chatId)
+    })
+
+    /** `chatId`, checked to be a chat id, or an error saying `action` is refused. */
+    const checkedChatId = (chatId: unknown, action: string): string => {
+      if (!isChatId(chatId)) {
+        throw new Error(`Plugin "ai-chat" cannot ${action}: the chat id is invalid.`)
+      }
+      return chatId
+    }
+
+    handle(HISTORY_CHANNELS.list, () => history.list())
+
+    handle(HISTORY_CHANNELS.open, (_event, chatId) =>
+      history.open(checkedChatId(chatId, 'open the chat'))
+    )
+
+    handle(HISTORY_CHANNELS.delete, async (_event, chatId) => {
+      const id = checkedChatId(chatId, 'delete the chat')
+      // A running turn would keep writing the chat's transcript.
+      await engine.end(id)
+      await history.remove(id)
     })
 
     handle(MODEL_CHANNELS.list, () => models.list())

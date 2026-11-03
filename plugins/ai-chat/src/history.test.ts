@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+import { chatTitle, transcriptTurns } from './history'
+
+describe('chat title', () => {
+  it("is the chat's first message", () => {
+    expect(chatTitle('What is a monad?')).toBe('What is a monad?')
+  })
+
+  it('keeps the first line only, with its spaces collapsed', () => {
+    expect(chatTitle('  Fix   this\tbug  \nThe stack trace follows')).toBe('Fix this bug')
+  })
+
+  it('is cut at 60 characters, with an ellipsis', () => {
+    const title = chatTitle('word '.repeat(30))
+    expect(title).toHaveLength(60)
+    expect(title.endsWith('…')).toBe(true)
+  })
+
+  it('is "New chat" for a message with no text on its first line', () => {
+    expect(chatTitle('   ')).toBe('New chat')
+  })
+})
+
+const user = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) => ({
+  type: 'user',
+  uuid,
+  message: { role: 'user', content },
+  ...extra
+})
+const assistant = (uuid: string, content: unknown[], extra: Record<string, unknown> = {}) => ({
+  type: 'assistant',
+  uuid,
+  message: { role: 'assistant', content },
+  ...extra
+})
+
+describe('transcript turns', () => {
+  it('rebuilds each turn: the user message, then the reply text and thinking, ended', () => {
+    const turns = transcriptTurns([
+      { type: 'queue-operation', operation: 'enqueue' },
+      user('u1', 'Hi'),
+      assistant('a1', [{ type: 'thinking', thinking: 'A greeting.' }]),
+      assistant('a2', [{ type: 'text', text: 'Hello!' }]),
+      user('u2', [{ type: 'text', text: 'And then?' }]),
+      assistant('a3', [{ type: 'text', text: 'Then ' }, { type: 'text', text: 'more.' }])
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'turn-1',
+        prompt: 'Hi',
+        status: 'completed',
+        items: [
+          { id: 'a1:0', kind: 'thinking', text: 'A greeting.', streaming: false },
+          { id: 'a2:0', kind: 'text', text: 'Hello!', streaming: false }
+        ]
+      },
+      {
+        id: 'turn-2',
+        prompt: 'And then?',
+        status: 'completed',
+        items: [
+          { id: 'a3:0', kind: 'text', text: 'Then ', streaming: false },
+          { id: 'a3:1', kind: 'text', text: 'more.', streaming: false }
+        ]
+      }
+    ])
+  })
+
+  it("skips tool results, meta and sidechain messages: they are no user's turn", () => {
+    const turns = transcriptTurns([
+      user('u1', 'Hi'),
+      user('m1', 'Caveat: local command', { isMeta: true }),
+      user('t1', [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }]),
+      user('s1', 'Subagent prompt', { isSidechain: true }),
+      assistant('s2', [{ type: 'text', text: 'Subagent reply' }], { isSidechain: true }),
+      assistant('a1', [{ type: 'tool_use', id: 't', name: 'Read', input: {} }]),
+      assistant('a2', [{ type: 'text', text: 'Done.' }])
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'turn-1',
+        prompt: 'Hi',
+        status: 'completed',
+        items: [{ id: 'a2:0', kind: 'text', text: 'Done.', streaming: false }]
+      }
+    ])
+  })
+
+  it('keeps the images sent with a message, even with no text, as data URLs', () => {
+    const image = (data: string) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data }
+    })
+    const turns = transcriptTurns([
+      user('u1', [image('AAAA'), { type: 'text', text: 'What is this?' }]),
+      assistant('a1', [{ type: 'text', text: 'A square.' }]),
+      user('u2', [image('BBBB')]),
+      assistant('a2', [{ type: 'text', text: 'A circle.' }])
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'turn-1',
+        prompt: 'What is this?',
+        images: ['data:image/png;base64,AAAA'],
+        status: 'completed',
+        items: [{ id: 'a1:0', kind: 'text', text: 'A square.', streaming: false }]
+      },
+      {
+        id: 'turn-2',
+        prompt: '',
+        images: ['data:image/png;base64,BBBB'],
+        status: 'completed',
+        items: [{ id: 'a2:0', kind: 'text', text: 'A circle.', streaming: false }]
+      }
+    ])
+  })
+
+  it('ignores entries it cannot read', () => {
+    expect(
+      transcriptTurns([
+        { type: 'user' },
+        { type: 'assistant', message: 'oops' },
+        assistant('a0', [{ type: 'text', text: 'Before any user message' }]),
+        user('u1', 42)
+      ])
+    ).toEqual([])
+  })
+})

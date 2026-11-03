@@ -1,13 +1,19 @@
 // The chat engine: runs each turn of a chat through the Claude Agent SDK and pushes the
 // turn's events to the chat page.
 import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  Options,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+  SessionStore
+} from '@anthropic-ai/claude-agent-sdk'
 import { createTranslator, type AgentMessage, type ChatEvent, type TurnStatus } from './events'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
 import type { ModelOptions } from './models'
 import { createTurnErrorExplainer } from './turn-errors'
+import { chatFolder, claudeConfigFolder } from './paths'
 import { toPrompt } from './user-message'
 
 /**
@@ -64,23 +70,36 @@ export interface ChatEngineDependencies {
   dataDirectory: string
   /** Reads the user's Anthropic API key; `undefined` when none is set. */
   readApiKey: () => Promise<string | undefined>
+  /** Where each chat's SDK session is saved (see `chat-history.ts`). */
+  sessions: ChatSessions
+}
+
+/** The saved SDK session of each chat, by chat id. */
+export interface ChatSessions {
+  /** The store the SDK mirrors each session's transcript to, and resumes it from. */
+  sessionStore: SessionStore
+  /** The session the next turn of `chatId` resumes, if it has run one. */
+  sessionOf(chatId: string): Promise<string | undefined>
+  /** Saves that a turn of `chatId`, sent with `prompt`, started in session `sessionId`. */
+  saveTurn(chatId: string, sessionId: string, prompt: string): Promise<void>
 }
 
 export function createChatEngine({
   query,
   emit,
   dataDirectory,
-  readApiKey
+  readApiKey,
+  sessions
 }: ChatEngineDependencies) {
   /** Where the SDK keeps its local copy of each transcript (`CLAUDE_CONFIG_DIR`). */
-  const configDirectory = join(dataDirectory, 'claude')
+  const configDirectory = claudeConfigFolder(dataDirectory)
 
   /**
    * The SDK options of an unlinked chat: no tools, and an empty folder of its own as the
    * working directory, so it never runs in the app's working directory.
    */
   async function unlinkedOptions(chatId: string, apiKey: string): Promise<Options> {
-    const cwd = join(dataDirectory, 'chats', chatId)
+    const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
     return {
@@ -89,14 +108,13 @@ export function createChatEngine({
       env: agentEnvironment(apiKey, configDirectory),
       // Neither the user's nor a folder's Claude settings apply.
       settingSources: [],
-      includePartialMessages: true
+      includePartialMessages: true,
+      // Mirrors the transcript to the plugin's storage, so the chat resumes after a restart.
+      sessionStore: sessions.sessionStore
     }
   }
 
-  /**
-   * The chats the engine knows, by chat id: each one's running turn, if any, and the SDK
-   * session its next turn resumes.
-   */
+  /** The chats the engine knows, by chat id: each one's running turn, if any. */
   const chats = new Map<string, ChatSession>()
   const chat = (chatId: string): ChatSession => {
     let session = chats.get(chatId)
@@ -120,6 +138,8 @@ export function createChatEngine({
     if (session.turn) throw new Error('A reply is already running in this chat.')
     const controller = new AbortController()
     session.turn = controller
+    let ended!: () => void
+    session.ended = new Promise<void>((resolve) => (ended = resolve))
     // With images, the message is a stream the SDK reads until the turn is over.
     let endInput = () => {}
     const turnOver = new Promise<void>((resolve) => (endInput = resolve))
@@ -145,16 +165,19 @@ export function createChatEngine({
       const options = await unlinkedOptions(chatId, apiKey)
       if (controller.signal.aborted) return 'stopped'
 
-      const resume = session.sessionId === undefined ? {} : { resume: session.sessionId }
+      // The chat's saved session, so the agent keeps its context.
+      const sessionId = await sessions.sessionOf(chatId)
+      if (controller.signal.aborted) return 'stopped'
+      const resume = sessionId === undefined ? {} : { resume: sessionId }
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
       for await (const message of query({
         prompt: toPrompt(prompt, images, turnOver),
         options: { ...options, ...model, ...resume, abortController: controller }
       })) {
-        // The session the next turn of this chat resumes.
+        // Saves the chat, and the session its next turn resumes.
         if (message.type === 'system' && message.subtype === 'init') {
-          session.sessionId = message.session_id
+          await sessions.saveTurn(chatId, message.session_id, prompt)
         }
         errors.observe(message)
         for (const event of translate(message as AgentMessage)) {
@@ -178,6 +201,7 @@ export function createChatEngine({
     if (controller.signal.aborted) status = 'stopped'
     session.turn = undefined
     emitEvent({ type: 'turn-end', at: Date.now(), status })
+    ended()
     return { status }
   }
 
@@ -186,12 +210,20 @@ export function createChatEngine({
     chats.get(chatId)?.turn?.abort()
   }
 
+  /** Stops the running turn of `chatId`, if any, and resolves once it has ended. */
+  async function end(chatId: string): Promise<void> {
+    const session = chats.get(chatId)
+    if (!session?.turn) return
+    session.turn.abort()
+    await session.ended
+  }
+
   /** Stops every running turn. */
   function stopAll(): void {
     for (const session of chats.values()) session.turn?.abort()
   }
 
-  return { send, stop, stopAll }
+  return { send, stop, end, stopAll }
 }
 
 /** `text` with every occurrence of `secret` replaced. */
@@ -201,6 +233,6 @@ export const redact = (text: string, secret: string): string => text.split(secre
 interface ChatSession {
   /** Aborts the running turn; unset when no turn runs. */
   turn?: AbortController
-  /** The SDK session the chat's next turn resumes, once a turn has started one. */
-  sessionId?: string
+  /** Resolves once the latest turn has ended. */
+  ended?: Promise<void>
 }

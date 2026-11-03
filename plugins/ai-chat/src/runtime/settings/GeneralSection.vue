@@ -112,6 +112,12 @@ onMounted(load)
       <p class="text-xs text-muted">
         The key is stored encrypted on this device and is only sent to Anthropic.
       </p>
+      <p
+        class="text-xs text-muted"
+        data-test="ai-chat-history-unencrypted"
+      >
+        Your chat history is saved on this device unencrypted, in the app's data folder.
+      </p>
     </div>
 
     <p

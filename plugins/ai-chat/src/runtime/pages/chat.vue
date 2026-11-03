@@ -2,11 +2,15 @@
 // Added at /ai-chat by `ctx.addPage` in module.ts. The chat signs in with the user's own
 // Anthropic API key: without one, the page asks for it and links to Settings → General.
 // With one, it shows a new, unlinked chat: each message runs a turn in the main module,
-// whose events stream back on the push channel.
+// whose events stream back on the push channel. Every chat is saved: the history controls
+// reopen or delete a saved chat, or start a new one.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
-import { createConversation, type Turn } from '../../conversation'
+import type { Turn } from '../../conversation'
+import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
+import { createOpenChats } from '../../open-chats'
+import ChatHistory from '../components/ChatHistory.vue'
 import { finalReplyText } from '../../reply'
 import ChatCopyButton from '../components/ChatCopyButton.vue'
 import ChatMarkdown from '../components/ChatMarkdown.vue'
@@ -21,10 +25,15 @@ const desktop = useDesktop()
 const state = ref<ApiKeyState>()
 const error = ref<string>()
 
-const chatId = newChatId()
-const conversation = createConversation(reactive<Turn[]>([]))
-const messages = computed(() => conversation.messages())
-const status = computed(() => conversation.status())
+const toast = useToast()
+
+// Each open chat keeps its own conversation: a chat that is still replying keeps streaming
+// while another one is shown.
+const openChats = createOpenChats(turns => reactive(turns) as Turn[])
+const chatId = ref(newChatId())
+const conversation = computed(() => openChats.open(chatId.value))
+const messages = computed(() => conversation.value.messages())
+const status = computed(() => conversation.value.status())
 const input = ref('')
 // The images attached to the next message: picked, pasted or dropped.
 const attachments = createAttachments(
@@ -38,6 +47,8 @@ const turnStartedAt = ref(Date.now())
 
 /** Whether `id` is the reply of the running turn. */
 const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
+
+const chats = ref<ChatSummary[]>([])
 
 // The model and effort the user picked, saved by the main module across restarts.
 const models = ref<ModelEntry[]>([])
@@ -67,39 +78,85 @@ async function pick(next: ModelSettings): Promise<void> {
 let unsubscribe: (() => void) | undefined
 
 onMounted(async () => {
-  // Every chat's events arrive on one channel: keep this chat's only.
-  unsubscribe = desktop?.onPush(CHAT_CHANNELS.event, (data) => {
-    const push = data as ChatPush
-    if (push.chatId === chatId) conversation.apply(push.event)
-  })
+  // Every chat's events arrive on one channel: each goes to its own chat.
+  unsubscribe = desktop?.onPush(CHAT_CHANNELS.event, data => openChats.apply(data as ChatPush))
   try {
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
     if (state.value === 'set') await loadModels()
   } catch (cause) {
     error.value = errorMessage(cause)
   }
+  if (state.value === 'set') await refreshChats()
 })
 
 onBeforeUnmount(() => unsubscribe?.())
+
+/**
+ * Runs a history channel: resolves with its answer as `{ value }`, or with `undefined` once a
+ * toast has said why it failed.
+ */
+async function history<T>(
+  failure: string,
+  channel: (typeof HISTORY_CHANNELS)[keyof typeof HISTORY_CHANNELS],
+  ...args: unknown[]
+): Promise<{ value: T } | undefined> {
+  if (!desktop) return undefined
+  try {
+    return { value: (await desktop.invoke(channel, ...args)) as T }
+  } catch (cause) {
+    toast.add({ title: failure, description: errorMessage(cause), color: 'error', icon: 'i-lucide-circle-alert' })
+    return undefined
+  }
+}
+
+async function refreshChats(): Promise<void> {
+  const answer = await history<ChatSummary[]>('Cannot list the chats', HISTORY_CHANNELS.list)
+  if (answer) chats.value = answer.value
+}
+
+function newChat(): void {
+  chatId.value = newChatId()
+}
+
+/** Shows saved chat `id`, loading its turns unless it is open already. */
+async function openChat(id: string): Promise<void> {
+  if (!openChats.isOpen(id)) {
+    const answer = await history<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
+    if (!answer) return
+    openChats.open(id, answer.value?.turns ?? [])
+  }
+  chatId.value = id
+}
+
+async function deleteChat(id: string): Promise<void> {
+  if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
+  openChats.close(id)
+  if (id === chatId.value) newChat()
+  await refreshChats()
+}
 
 async function send(): Promise<void> {
   const prompt = input.value.trim()
   if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
+  const id = chatId.value
+  const chat = openChats.open(id)
   const images = attachments.take()
   turnStartedAt.value = Date.now()
-  conversation.send(prompt, images)
+  chat.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
-    const request: SendRequest = { chatId, prompt, images }
+    const request: SendRequest = { chatId: id, prompt, images }
     // A plain copy: a reactive object cannot cross IPC.
     if (settings.value) request.settings = { ...settings.value }
     await desktop.invoke(CHAT_CHANNELS.send, request)
   } catch (cause) {
     // The message was refused before the turn started: end it here.
-    conversation.apply({ type: 'error', text: errorMessage(cause) })
-    conversation.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
+    chat.apply({ type: 'error', text: errorMessage(cause) })
+    chat.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
   }
+  // The chat is saved once its turn has started.
+  await refreshChats()
 }
 
 /** The prompt sends text itself; a message of images only is sent from here. */
@@ -126,14 +183,27 @@ function onFilesPicked(event: Event): void {
 }
 
 async function stop(): Promise<void> {
-  await desktop?.invoke(CHAT_CHANNELS.stop, chatId)
+  await desktop?.invoke(CHAT_CHANNELS.stop, chatId.value)
 }
 </script>
 
 <template>
   <UDashboardPanel id="ai-chat">
     <template #header>
-      <AppNavbar title="Chat" />
+      <AppNavbar title="Chat">
+        <template
+          v-if="state === 'set'"
+          #right
+        >
+          <ChatHistory
+            :chats="chats"
+            :current="chatId"
+            @new="newChat"
+            @open="openChat"
+            @delete="deleteChat"
+          />
+        </template>
+      </AppNavbar>
     </template>
 
     <template #body>

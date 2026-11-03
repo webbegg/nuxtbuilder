@@ -1,6 +1,7 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { API_KEY_CHANNELS } from './api-key'
 import { CHAT_CHANNELS } from './chat'
+import { HISTORY_CHANNELS } from './history'
 import { MODEL_CHANNELS } from './models'
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
@@ -21,6 +22,9 @@ export default defineDesktopPlugin({
       API_KEY_CHANNELS.remove,
       CHAT_CHANNELS.send,
       CHAT_CHANNELS.stop,
+      HISTORY_CHANNELS.list,
+      HISTORY_CHANNELS.open,
+      HISTORY_CHANNELS.delete,
       MODEL_CHANNELS.list,
       MODEL_CHANNELS.settings,
       MODEL_CHANNELS.setSettings,

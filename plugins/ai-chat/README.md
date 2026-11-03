@@ -8,6 +8,10 @@ key, set in Settings → General.
 | Main module: the API key and chat channels, built on the SDK's `query` | `src/main.ts` |
 | The key's channels, its validation and the state the renderer sees | `src/api-key.ts` |
 | Engine: runs each turn through the Claude Agent SDK, one running turn per chat | `src/engine.ts` |
+| Chat history: the chat index, transcripts and local copies | `src/chat-history.ts` |
+| SDK session-store adapter over the plugin's storage | `src/session-store.ts` |
+| History channels, chat titles, and saved transcripts → turns | `src/history.ts` |
+| The page's open chats: one conversation per chat id | `src/open-chats.ts` |
 | Event translator: SDK messages → chat events (ported from cclient) | `src/events.ts` |
 | Chat channels, their requests and the pushed events | `src/chat.ts` |
 | Models and effort: their channels, checks and query options (ported from cclient) | `src/models.ts` |
@@ -23,6 +27,7 @@ key, set in Settings → General.
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
+| History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
 | The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
 
@@ -33,7 +38,9 @@ The page sends each message on `plugin:ai-chat:send` (`{ chatId, prompt }`), whi
 pushes the turn's events on `plugin:ai-chat:event` as `{ chatId, event }`, from `turn-start` to
 `turn-end`, and the page keeps its own chat's. `plugin:ai-chat:stop` (the chat id) stops the
 running turn, which then ends as `stopped`. A chat runs one turn at a time, and the next turn of a
-chat resumes its agent session while the app runs. Stopping the app stops every turn.
+chat resumes its saved agent session, even after a restart (see History). Several chats can run at
+once: each event carries its chat id, and the page keeps one conversation per open chat. Stopping
+the app stops every turn.
 
 Each turn runs the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned to an exact version)
 in a child process:
@@ -47,6 +54,7 @@ in a child process:
   `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
 - The SDK keeps its local transcripts in `<dataDirectory>/claude` (`CLAUDE_CONFIG_DIR`), never in
   `~/.claude`.
+- The SDK mirrors each transcript to the plugin's storage through `sessionStore` (see History).
 
 A turn that fails pushes an `error` event, then ends as `error`. The error starts with why it
 failed, then the agent's own text: Anthropic refused the API key, the rate limit was reached, the
@@ -117,6 +125,31 @@ failure or a key change.
 
 `set-model-settings` and `send` reject a model the list does not hold and an effort that model
 does not take.
+
+## History
+
+Every chat is saved in the plugin's storage, which is plain JSON, **unencrypted**, in the app's
+user data folder (Settings → General says so):
+
+- The chat index, storage key `chats`: per chat, its id, title, `createdAt` and `updatedAt` (when
+  its first and latest turns started) and the SDK sessions it ran in. A chat is saved once its
+  first turn starts, titled from its first message (first line, at most 60 characters; no model
+  call). Settings saved with a chat later go there as optional fields.
+- Each session's transcript, keys `transcript:<session id>[:<subpath>]`, with an index under
+  `transcripts`. They arrive through an SDK session-store adapter (`append`, `load`,
+  `listSessions`, `listSubkeys`, `delete`), so a resumed chat keeps the agent's own context.
+  `sessionStore` is `@alpha` in the SDK: the SDK is pinned to an exact version. Transcripts are
+  keyed by session id, not by the SDK's project key, which follows the chat's working folder.
+- The SDK's local copy stays under `<dataDirectory>/claude/projects/`.
+
+Channels:
+
+- `plugin:ai-chat:chats` answers the saved chats (`{ id, title, createdAt, updatedAt }`), most
+  recently active first.
+- `plugin:ai-chat:open-chat` (a chat id) answers `{ chat, turns }`, the turns rebuilt from the
+  saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
+- `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
+  entry, its transcripts, its local copy and its folder.
 
 ## The API key
 
