@@ -10,6 +10,7 @@ all through `defineDesktopPlugin` from `@nuxtbuilder/kit`:
 | Composable `useHello()` | `src/runtime/composables/useHello.ts` | `addImportsDir` (plain `nuxt/kit`) |
 | Route `GET /api/_hello/greeting` | `src/runtime/server/greeting.get.ts` | `ctx.addServerRoute` enforces the `/api/_hello/` prefix |
 | IPC handler `plugin:hello:greet` | `src/main.ts` | `main: { entry, channels }` + `defineDesktopMain` |
+| Section in Settings → General | `src/runtime/settings/GeneralSection.vue` | `ctx.addGeneralSettingsSection` |
 
 `src/module.ts` wires it together. The page shows the API result and the IPC result;
 the IPC call goes through `window.desktop.invoke` and falls back to a message when the
