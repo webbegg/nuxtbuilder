@@ -378,12 +378,26 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   routes, component prefix, page, and that every referenced file exists on disk. Invoke the
   captured `desktop:main-contributions` hook with an array to check the contribution (`id`,
   absolute `entry`, `channels`).
-- Main test: call the default export with a fake context (`handle`, `onStart`, `onStop`,
-  `onResume` and `signIn` as `vi.fn()`, `tray: { set: vi.fn(), clear: vi.fn() }`, and `secrets`
-  and `storage` with `get`, `set` and `delete`, for example over a `Map`), collect the registered
-  channel/handler pairs, and call the handlers directly, including with untrusted arguments.
-  Check that the channels it handles match the ones the module declares. Call the recorded hooks
-  to drive start, stop and resume, and read `tray.set` calls for the items shown.
+- Main test: call the default export with `fakeDesktopMainContext()` from
+  `@nuxtbuilder/kit/testing`, then call the handlers it recorded directly, including with
+  untrusted arguments. Check that the channels it handles match the ones the module declares.
+
+  ```ts
+  import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+  import register from './main'
+
+  const ctx = fakeDesktopMainContext({ signIn: async () => ({ accessToken: 'token' }) })
+  await register(ctx)
+  for (const hook of ctx.hooks.start) await hook()
+  await ctx.handlers.get('plugin:hello:greet')!(event, 'Ada')
+  ```
+
+  The fake works in memory with no test runner or Electron, and records what the plugin did:
+  `handlers` by channel, `hooks` (`start`, `stop`, `resume`), the last `trayItems`, the open
+  `alert` (`route` and latest `data`, `undefined` once closed), `openedUrls`, and what `secrets`
+  and `storage` hold (`secretValues`, `storedValues`; storage keeps JSON copies like the host).
+  `signIn` rejects unless given. Pass any member in the overrides, such as a `vi.fn()` to assert
+  on its calls or to make it fail; an overridden member records nothing.
 
 Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
 plugin (`pnpm typecheck` in `apps/quickstart`).

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 // `@nuxtbuilder/kit/main` is bundled into the Electron main process, so its
 // module graph must not reach Nuxt (or Electron, which it describes structurally).
-const GRAPH = ['main.ts', 'types.ts']
+// `@nuxtbuilder/kit/testing` builds on it and must not reach a test runner either.
+const GRAPH = ['main.ts', 'types.ts', 'testing.ts']
 
 function importSpecifiers(file: string): string[] {
   const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')

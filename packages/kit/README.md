@@ -68,3 +68,11 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
 `openExternal`, `signIn`, `secrets` and `storage` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
+
+## `fakeDesktopMainContext` (`@nuxtbuilder/kit/testing`)
+
+A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
+dependency. It works in memory and records the registered `handlers` and `hooks`, the last
+`trayItems`, the open `alert`, `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
+[Writing a plugin](../../docs/writing-a-plugin.md#testing).

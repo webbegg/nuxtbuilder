@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { defineDesktopMain, type DesktopMainContext } from './main'
+import { defineDesktopMain } from './main'
+import { fakeDesktopMainContext } from './testing'
 
 describe('defineDesktopMain', () => {
   it('returns the register function unchanged', () => {
@@ -8,44 +9,19 @@ describe('defineDesktopMain', () => {
   })
 
   it('lets a register function declare handlers through the context', async () => {
-    const handle = vi.fn()
-    const ctx: DesktopMainContext = {
-      handle,
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() },
-      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn(),
-      signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
-    }
+    const ctx = fakeDesktopMainContext()
     const register = defineDesktopMain(({ handle }) => {
       handle('plugin:hello:ping', (_event, name) => `pong ${String(name)}`)
     })
 
     await register(ctx)
 
-    expect(handle).toHaveBeenCalledWith('plugin:hello:ping', expect.any(Function))
-    const handler = handle.mock.calls[0]![1] as (event: unknown, ...args: unknown[]) => unknown
-    expect(handler({ senderFrame: null }, 'x')).toBe('pong x')
+    expect([...ctx.handlers.keys()]).toEqual(['plugin:hello:ping'])
+    expect(ctx.handlers.get('plugin:hello:ping')!({ senderFrame: null }, 'x')).toBe('pong x')
   })
 
   it('lets a register function use the lifecycle hooks and its tray items', async () => {
-    const tray = { set: vi.fn(), clear: vi.fn() }
-    const ctx: DesktopMainContext = {
-      handle: vi.fn(),
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      tray,
-      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn(),
-      signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
-    }
+    const ctx = fakeDesktopMainContext()
     const register = defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
       onStart(() => tray.set([{ label: 'Sync now', enabled: false, click: () => {} }]))
       onStop(() => tray.clear())
@@ -53,34 +29,17 @@ describe('defineDesktopMain', () => {
     })
 
     await register(ctx)
-    const start = vi.mocked(ctx.onStart).mock.calls[0]![0]
-    await start()
+    for (const hook of ctx.hooks.start) await hook()
 
-    expect(ctx.onStop).toHaveBeenCalledWith(expect.any(Function))
-    expect(ctx.onResume).toHaveBeenCalledWith(expect.any(Function))
-    expect(tray.set).toHaveBeenCalledWith([
-      { label: 'Sync now', enabled: false, click: expect.any(Function) }
-    ])
+    expect(ctx.hooks.stop).toHaveLength(1)
+    expect(ctx.hooks.resume).toHaveLength(1)
+    expect(ctx.trayItems).toEqual([{ label: 'Sync now', enabled: false, click: expect.any(Function) }])
   })
 
   it('lets a register function sign in and keep the tokens in its secrets', async () => {
-    const values = new Map<string, string>()
-    const ctx: DesktopMainContext = {
-      handle: vi.fn(),
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() },
-      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn(),
-      signIn: vi.fn(async () => ({ accessToken: 'access', refreshToken: 'refresh' })),
-      secrets: {
-        get: async (key) => values.get(key),
-        set: async (key, value) => void values.set(key, value),
-        delete: async (key) => void values.delete(key)
-      },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
-    }
+    const ctx = fakeDesktopMainContext({
+      signIn: async () => ({ accessToken: 'access', refreshToken: 'refresh' })
+    })
     const register = defineDesktopMain(async ({ signIn, secrets }) => {
       const tokens = await signIn({
         authorizationEndpoint: 'https://accounts.example.com/auth',
@@ -93,24 +52,12 @@ describe('defineDesktopMain', () => {
 
     await register(ctx)
 
-    expect(values.get('refresh-token')).toBe('refresh')
+    expect(ctx.secretValues.get('refresh-token')).toBe('refresh')
   })
 
   it('lets a register function open its alert and a URL in the browser', async () => {
     const alerts = { open: vi.fn(), update: vi.fn(), close: vi.fn() }
-    const openExternal = vi.fn(async () => {})
-    const ctx: DesktopMainContext = {
-      handle: vi.fn(),
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() },
-      alerts,
-      openExternal,
-      signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
-    }
+    const ctx = fakeDesktopMainContext({ alerts })
     const register = defineDesktopMain(async ({ alerts, openExternal }) => {
       alerts.open('/hello/alert', { greeting: 'hi' })
       alerts.update({ greeting: 'hello' })
@@ -122,7 +69,7 @@ describe('defineDesktopMain', () => {
 
     expect(alerts.open).toHaveBeenCalledWith('/hello/alert', { greeting: 'hi' })
     expect(alerts.update).toHaveBeenCalledWith({ greeting: 'hello' })
-    expect(openExternal).toHaveBeenCalledWith('https://example.com')
+    expect(ctx.openedUrls).toEqual(['https://example.com'])
     expect(alerts.close).toHaveBeenCalledOnce()
   })
 })
