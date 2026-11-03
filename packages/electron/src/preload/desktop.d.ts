@@ -55,9 +55,10 @@ interface DesktopApi {
    */
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
   /**
-   * Calls `listener` with each new data the host sends to this alert page (a plugin's
-   * `alerts.open` or `alerts.update` while the alert is open). Returns the unsubscribe
-   * function. Other windows never receive anything.
+   * Calls `listener` with each data the host sends to this alert page (a plugin's
+   * `alerts.open` and `alerts.update`), starting with the last data sent before it
+   * subscribed, if any. Returns the unsubscribe function. Other windows never receive
+   * anything.
    */
   onAlertData(listener: (data: unknown) => void): () => void
 }

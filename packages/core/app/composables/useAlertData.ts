@@ -3,8 +3,9 @@ import { watchAlertData } from '../utils/alert-data'
 
 /**
  * The data of the plugin's alert page, kept current: read once through `channel` (one
- * of the plugin's own channels, which returns the data the alert was opened with), then
- * replaced by each data the host sends with `alerts.open` or `alerts.update`. Outside
+ * of the plugin's own channels, which returns the alert's current data), and replaced by
+ * each data the host sends with `alerts.open` or `alerts.update` (the host's data wins
+ * over the read, including data sent before the page subscribed). Outside
  * the desktop shell both stay `undefined`. Ordering logic lives in `watchAlertData`.
  */
 export function useAlertData<T>(channel: DesktopChannel) {

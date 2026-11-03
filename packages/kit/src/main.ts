@@ -44,8 +44,11 @@ export interface DesktopTray {
  * can only call the plugin's declared channels, like any other page.
  *
  * `data` must survive structured cloning (plain objects, arrays, strings, numbers...).
- * A new window's page reads its data through one of the plugin's own channels; an open
- * page receives later data through `window.desktop.onAlertData` (core: `useAlertData`).
+ * The page receives the data of `open` and of every later `update` through
+ * `window.desktop.onAlertData`, including the data sent before it subscribed: the host
+ * sends the latest data once the page has loaded, and a late subscriber gets it right
+ * away. The page may also read its data through one of the plugin's own channels (core:
+ * `useAlertData` does both).
  */
 export interface DesktopAlerts {
   /**

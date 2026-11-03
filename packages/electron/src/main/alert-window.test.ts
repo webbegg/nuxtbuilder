@@ -81,8 +81,8 @@ interface FakeWindow {
   setAlwaysOnTop: Mock<(flag: boolean, level: string) => void>
   setVisibleOnAllWorkspaces: Mock<(visible: boolean, options: object) => void>
   send: Mock<(channel: string, data: unknown) => void>
-  /** Simulates Electron events on the window. */
-  emit(event: 'ready-to-show' | 'closed'): void
+  /** Simulates Electron events on the window, and `did-finish-load` on its page. */
+  emit(event: 'ready-to-show' | 'closed' | 'did-finish-load'): void
   isDestroyed(): boolean
 }
 
@@ -121,7 +121,11 @@ function setup(): {
         void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
       once: (event, listener) =>
         void listeners.set(event, [...(listeners.get(event) ?? []), listener]),
-      webContents: { send: window.send }
+      webContents: {
+        send: window.send,
+        on: (event, listener) =>
+          void listeners.set(event, [...(listeners.get(event) ?? []), listener])
+      }
     }
   })
   const alerts = createAlertWindows({
@@ -169,6 +173,33 @@ describe('createAlertWindows', () => {
     expect(windows[0]?.showInactive).not.toHaveBeenCalled()
     windows[0]?.emit('ready-to-show')
     expect(windows[0]?.showInactive).toHaveBeenCalledOnce()
+  })
+
+  it('sends the data it was opened with to the page once the page has loaded', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', { n: 1 })
+    expect(windows[0]?.send).not.toHaveBeenCalled()
+    windows[0]?.emit('did-finish-load')
+    expect(windows[0]?.send).toHaveBeenCalledExactlyOnceWith(ALERT_DATA_CHANNEL, { n: 1 })
+  })
+
+  it('sends a loading page the latest data, not the data it was opened with', () => {
+    const { alerts, windows } = setup()
+    const calendar = alerts.forPlugin('calendar')
+    calendar.open('/calendar/alert', { n: 1 })
+    calendar.update({ n: 2 })
+    windows[0]?.emit('did-finish-load')
+    expect(windows[0]?.send).toHaveBeenLastCalledWith(ALERT_DATA_CHANNEL, { n: 2 })
+  })
+
+  it('sends the data again once a navigated window loaded its new route', () => {
+    const { alerts, windows } = setup()
+    const calendar = alerts.forPlugin('calendar')
+    calendar.open('/calendar/alert', { n: 1 })
+    windows[0]?.emit('did-finish-load')
+    calendar.open('/calendar/other', { n: 2 })
+    windows[0]?.emit('did-finish-load')
+    expect(windows[0]?.send).toHaveBeenLastCalledWith(ALERT_DATA_CHANNEL, { n: 2 })
   })
 
   it('reuses the open window when the same plugin opens again, sending it the new data', () => {

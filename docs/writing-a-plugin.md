@@ -255,9 +255,10 @@ extendPages((pages) => {
 })
 ```
 
-`data` must survive structured cloning (plain objects, arrays, strings, numbers). A newly opened
-or reloaded page has missed the data `open` sent, so it reads the current data through one of the
-plugin's own channels; later `open` and `update` calls reach it through `window.desktop.onAlertData`.
+`data` must survive structured cloning (plain objects, arrays, strings, numbers). The page gets the
+data of `open` and of every later `update` through `window.desktop.onAlertData`: the host sends the
+latest data once the page has loaded, and a listener that subscribes after that gets it right away.
+A page may also read the current data through one of the plugin's own channels.
 `useAlertData(channel)` from the core layer does both, and keeps pushed data over an older read:
 
 ```ts

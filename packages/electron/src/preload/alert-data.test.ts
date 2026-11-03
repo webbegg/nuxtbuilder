@@ -11,9 +11,6 @@ function fakeIpcRenderer(): {
   const ipcRenderer: IpcRendererLike = {
     on: (channel, listener) => {
       listeners.set(channel, (listeners.get(channel) ?? new Set()).add(listener))
-    },
-    removeListener: (channel, listener) => {
-      listeners.get(channel)?.delete(listener)
     }
   }
   const emit = (channel: string, ...args: unknown[]): void =>
@@ -38,13 +35,32 @@ describe('onAlertData', () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
-  it('stops listening once unsubscribed', () => {
-    const { ipcRenderer, emit, count } = fakeIpcRenderer()
+  it('stops calling a listener once it unsubscribed', () => {
+    const { ipcRenderer, emit } = fakeIpcRenderer()
     const listener = vi.fn()
     const unsubscribe = createOnAlertData(ipcRenderer)(listener)
     unsubscribe()
     emit(ALERT_DATA_CHANNEL, {})
     expect(listener).not.toHaveBeenCalled()
-    expect(count(ALERT_DATA_CHANNEL)).toBe(0)
+  })
+
+  it('hands a page that subscribes late the last data the host sent before', () => {
+    const { ipcRenderer, emit } = fakeIpcRenderer()
+    const onAlertData = createOnAlertData(ipcRenderer)
+    emit(ALERT_DATA_CHANNEL, { n: 1 })
+    emit(ALERT_DATA_CHANNEL, { n: 2 })
+    const listener = vi.fn()
+    onAlertData(listener)
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ n: 2 })
+    emit(ALERT_DATA_CHANNEL, { n: 3 })
+    expect(listener).toHaveBeenLastCalledWith({ n: 3 })
+  })
+
+  it('listens on the channel once, however many listeners subscribe', () => {
+    const { ipcRenderer, count } = fakeIpcRenderer()
+    const onAlertData = createOnAlertData(ipcRenderer)
+    onAlertData(vi.fn())
+    onAlertData(vi.fn())
+    expect(count(ALERT_DATA_CHANNEL)).toBe(1)
   })
 })

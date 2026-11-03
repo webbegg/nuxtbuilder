@@ -8,20 +8,30 @@ type Listener = (event: unknown, ...args: unknown[]) => void
 /** The slice of Electron's `ipcRenderer` the subscription needs. */
 export interface IpcRendererLike {
   on(channel: string, listener: Listener): void
-  removeListener(channel: string, listener: Listener): void
 }
 
 /**
  * Builds `window.desktop.onAlertData`: calls `listener` with each data the host sends
- * to this alert page, and returns the unsubscribe function. Receive-only: it adds no
- * channel the page can call, and the raw IPC event never reaches the page.
+ * to this alert page, and returns the unsubscribe function. It listens from the moment
+ * the preload runs and keeps the last data, which a listener gets right away when it
+ * subscribes: the host sends the data once the page has loaded, which may be before the
+ * page subscribed. Receive-only: it adds no channel the page can call, and the raw IPC
+ * event never reaches the page.
  */
 export function createOnAlertData(
   ipcRenderer: IpcRendererLike
 ): (listener: (data: unknown) => void) => () => void {
+  const listeners = new Set<(data: unknown) => void>()
+  let last: { data: unknown } | undefined
+  ipcRenderer.on(CHANNEL, (_event, data) => {
+    last = { data }
+    for (const listener of [...listeners]) listener(data)
+  })
   return (listener) => {
-    const forward: Listener = (_event, data) => listener(data)
-    ipcRenderer.on(CHANNEL, forward)
-    return () => ipcRenderer.removeListener(CHANNEL, forward)
+    // A function of its own, so the same listener subscribed twice unsubscribes once each.
+    const forward = (data: unknown): void => listener(data)
+    listeners.add(forward)
+    if (last) forward(last.data)
+    return () => void listeners.delete(forward)
   }
 }

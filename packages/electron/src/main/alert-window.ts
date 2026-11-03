@@ -76,7 +76,11 @@ export interface AlertWindowLike {
   ): void
   once(event: 'ready-to-show', listener: () => void): void
   on(event: 'closed', listener: () => void): void
-  webContents: { send(channel: string, data: unknown): void }
+  webContents: {
+    send(channel: string, data: unknown): void
+    /** `did-finish-load`: the page (and the preload before it) finished loading. */
+    on(event: 'did-finish-load', listener: () => void): void
+  }
 }
 
 export interface AlertWindowsOptions {
@@ -119,17 +123,26 @@ function appUrl(origin: string, route: unknown, pluginId: string): string {
   return url.href
 }
 
+/** An open alert: its window, the URL it shows and the latest data the plugin gave it. */
+interface OpenAlert {
+  window: AlertWindowLike
+  url: string
+  data: unknown
+}
+
 /**
  * The host's alert windows, keyed by plugin id: opening an open alert again reuses its
  * window (navigating when the route changed, sending it the new data) instead of
- * creating another one.
+ * creating another one. Data sent before a page can receive it is not lost: every time
+ * the window's page finishes loading, it is sent the latest data (the preload keeps it
+ * until the page subscribes with `onAlertData`).
  */
 export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
   const { origin, log } = options
-  const open = new Map<string, { window: AlertWindowLike; url: string }>()
+  const open = new Map<string, OpenAlert>()
   const windows = new WeakSet<object>()
 
-  const current = (id: string): { window: AlertWindowLike; url: string } | undefined => {
+  const current = (id: string): OpenAlert | undefined => {
     const entry = open.get(id)
     return entry && !entry.window.isDestroyed() ? entry : undefined
   }
@@ -140,7 +153,7 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
     })
   }
 
-  const create = (id: string, url: string): void => {
+  const create = (id: string, url: string, data: unknown): void => {
     const window = options.createWindow(
       buildAlertWindowOptions({
         ...options.appearance(),
@@ -150,9 +163,13 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
       })
     )
     windows.add(window)
-    open.set(id, { window, url })
+    const entry: OpenAlert = { window, url, data }
+    open.set(id, entry)
     window.on('closed', () => {
-      if (open.get(id)?.window === window) open.delete(id)
+      if (open.get(id) === entry) open.delete(id)
+    })
+    window.webContents.on('did-finish-load', () => {
+      if (!window.isDestroyed()) window.webContents.send(ALERT_DATA_CHANNEL, entry.data)
     })
     // The constructor options cannot set the level or full-screen spaces.
     window.setAlwaysOnTop(true, 'screen-saver')
@@ -170,15 +187,21 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
       open(route, data) {
         const url = appUrl(origin, route, id)
         const entry = current(id)
-        if (!entry) return create(id, url)
+        if (!entry) return create(id, url, data)
+        entry.data = data
         if (entry.url !== url) {
+          // The new page gets the data once it has loaded.
           entry.url = url
           load(id, entry.window, url)
+        } else {
+          entry.window.webContents.send(ALERT_DATA_CHANNEL, data)
         }
-        entry.window.webContents.send(ALERT_DATA_CHANNEL, data)
       },
       update(data) {
-        current(id)?.window.webContents.send(ALERT_DATA_CHANNEL, data)
+        const entry = current(id)
+        if (!entry) return
+        entry.data = data
+        entry.window.webContents.send(ALERT_DATA_CHANNEL, data)
       },
       close() {
         current(id)?.window.close()

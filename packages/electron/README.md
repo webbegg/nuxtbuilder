@@ -220,8 +220,12 @@ id; `registerPluginContributions` hands each plugin `alerts` bound to its id, an
 - `open(route, data)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
   refused), creates the window or reuses the open one (loading the route again only if it
   changed), and sends `data` on `desktop:alert-data`; the preload exposes it as
-  `window.desktop.onAlertData`, receive-only. `update` sends to the open alert only; `close` closes
-  it, and the next `open` creates a new window.
+  `window.desktop.onAlertData`, receive-only. The host keeps the latest data of each open alert
+  and sends it again whenever the alert's page finishes loading (`did-finish-load`), so the data
+  of the `open` that created the window, or that changed its route, reaches the new page. The
+  preload listens from the start and hands the last data to a listener that subscribes later.
+  `update` sends to the open alert only; `close` closes it, and the next `open` creates a new
+  window.
 - The window gets the same guards as the main window (`attachWindowGuards`). It is left out of the
   windows whose title bar overlay follows the appearance, and out of the count `activate` checks,
   so clicking the Dock icon still opens the main window while only an alert is open.
