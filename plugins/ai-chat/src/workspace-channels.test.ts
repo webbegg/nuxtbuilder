@@ -226,6 +226,17 @@ describe('a chat in its own worktree', () => {
     expect(await readFile(join(repo.dir, 'a.txt'), 'utf8')).toBe('main\n')
   })
 
+  it('offers the files of the worktree after @', async () => {
+    const { link, setMode, call } = await setup()
+    await link()
+    const { worktree } = await setMode('worktree')
+    await writeFile(join(worktree!.cwd, 'only-in-worktree.txt'), 'x\n')
+
+    const found = (await call('plugin:ai-chat:search-entries', { chatId: CHAT, query: 'only-in' })) as { path: string }[]
+
+    expect(found.map(({ path }) => path)).toEqual(['only-in-worktree.txt'])
+  })
+
   it('maps a linked subfolder to the same subfolder of the worktree', async () => {
     const { link, setMode, send, options } = await setup()
     await link(join(repo.dir, 'pkg'))
