@@ -3,6 +3,7 @@
 Authoring API for NuxtBuilder desktop plugins. A plugin is a Nuxt module; this
 package wraps `defineNuxtModule` with id validation, namespaces and a typed
 Electron main-process contribution. Consumed from source (`workspace:*`), no build step.
+The terms used here are defined in the [kit glossary](GLOSSARY.md).
 
 ## `defineDesktopPlugin` (`@nuxtbuilder/kit`)
 

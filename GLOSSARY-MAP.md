@@ -5,7 +5,7 @@ decisions live in `<package>/docs/adr/`, system-wide ones in `docs/adr/`.
 
 | Context | Glossary | Covers |
 | --- | --- | --- |
-| kit | `packages/kit/GLOSSARY.md` | Plugin API: plugin, contribution, channel, main module |
+| kit | [`packages/kit/GLOSSARY.md`](packages/kit/GLOSSARY.md) | Plugin API: plugin, contribution, channel, main module, main context, plugin options, plugin page, alert page, development seed, timer seam, clock change, OAuth session, tray part |
 | core | `packages/core/GLOSSARY.md` | Nuxt layer: shell, appearance, settings |
 | electron | `packages/electron/GLOSSARY.md` | Host: main process, preload, trusted sender, embedded Nitro |
 | hello | `plugins/hello/GLOSSARY.md` | Example plugin |

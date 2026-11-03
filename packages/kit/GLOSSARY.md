@@ -1,0 +1,78 @@
+# Kit
+
+The plugin authoring API every NuxtBuilder plugin builds on. The framework terms that plugins,
+the Nuxt layer and the host share are defined here once; other glossaries link here instead of
+redefining them. API details live in the [kit README](README.md).
+
+## Language
+
+### Plugins
+
+**Plugin**:
+A Nuxt module created with `defineDesktopPlugin` that owns one namespace derived from its id:
+pages under `/<id>/`, routes under `/api/_<id>/`, channels `plugin:<id>:<name>`.
+_Avoid_: Extension, add-on, feature module
+
+**Contribution**:
+What a plugin hands the framework at build time through a hook, such as its main contribution
+(id, main entry, channels and plugin options) or a Settings section.
+_Avoid_: Registration, manifest entry
+
+**Channel**:
+A named IPC message, `plugin:<id>:<name>`, that the plugin declares and the renderer may invoke.
+_Avoid_: Event, topic, IPC route
+
+**Main module**:
+The plugin's Electron main-process half: a register function, typed by `defineDesktopMain`, that
+receives the main context.
+_Avoid_: Backend, main plugin, server half
+
+**Main context**:
+The `DesktopMainContext` the host passes to a main module: handlers, hooks, tray, alerts,
+secrets, storage, sign-in, plugin options and the development seed.
+_Avoid_: Host API, plugin API
+
+**Plugin options**:
+The plugin's `defaults` merged under the app's `nuxt.config` entry for it, JSON-serializable, and
+given to the main module as `ctx.options` in the main bundle only.
+_Avoid_: Plugin config, plugin settings (settings are what the user changes at runtime)
+
+**Plugin page**:
+A page a plugin adds with `ctx.addPage`, under its `/<id>/` prefix.
+_Avoid_: Plugin route, plugin view
+
+**Alert page**:
+A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
+app shell.
+_Avoid_: Popup page, notification page
+
+**Development seed**:
+Sample data a plugin loads instead of its real data when its id is listed in
+`NUXTBUILDER_DEV_SEED`, reported as `ctx.devSeed`, never in a packaged app.
+_Avoid_: Fixture data, mock mode, demo mode
+
+### Time
+
+**Timer seam**:
+The `DesktopTimers` interface a main module schedules through, with `nodeTimers` as the real
+implementation and the fake clock's timers in tests.
+_Avoid_: Scheduler, timer wrapper
+
+**Clock change**:
+A jump of the wall clock or a change of the time zone, which the host reports through
+`onClockChange`; ordinary time passing and sleep are not clock changes.
+_Avoid_: Time change, clock drift
+
+### Accounts
+
+**OAuth session**:
+A plugin's lasting sign-in to an OAuth provider, kept by `createOAuthSession` on top of
+`ctx.signIn`: the stored refresh token, the current access token and the account state.
+_Avoid_: Login, auth, token store
+
+### Tray
+
+**Tray part**:
+One slice of a plugin's single tray group, made by `createTrayParts`, that sets and clears only
+its own items, in creation order.
+_Avoid_: Tray section, sub-group
