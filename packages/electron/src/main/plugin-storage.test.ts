@@ -7,11 +7,14 @@ const DIR = '/data/plugin-storage'
 interface FakeFs {
   fs: PluginStorageFs
   files: Map<string, string>
+  /** The mode each file was created with. */
+  modes: Map<string, number | undefined>
   calls: string[]
 }
 
 function createFakeFs(files = new Map<string, string>()): FakeFs {
   const calls: string[] = []
+  const modes = new Map<string, number | undefined>()
   const enoent = (): Error => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
   const fs: PluginStorageFs = {
     async readFile(path) {
@@ -20,9 +23,10 @@ function createFakeFs(files = new Map<string, string>()): FakeFs {
       if (content === undefined) throw enoent()
       return content
     },
-    async writeFile(path, data) {
+    async writeFile(path, data, { mode }) {
       calls.push(`writeFile:${path}`)
       files.set(path, data)
+      modes.set(path, mode)
     },
     async rename(from, to) {
       calls.push(`rename:${from}->${to}`)
@@ -30,6 +34,8 @@ function createFakeFs(files = new Map<string, string>()): FakeFs {
       if (content === undefined) throw enoent()
       files.delete(from)
       files.set(to, content)
+      modes.set(to, modes.get(from))
+      modes.delete(from)
     },
     async mkdir(path) {
       calls.push(`mkdir:${path}`)
@@ -39,7 +45,7 @@ function createFakeFs(files = new Map<string, string>()): FakeFs {
       files.delete(path)
     }
   }
-  return { fs, files, calls }
+  return { fs, files, modes, calls }
 }
 
 function setup(): FakeFs & { store: PluginStorage; open: () => PluginStorage } {
@@ -75,6 +81,12 @@ describe('createPluginStorage', () => {
       `writeFile:${DIR}/hello.json.tmp`,
       `rename:${DIR}/hello.json.tmp->${DIR}/hello.json`
     ])
+  })
+
+  it('creates the file readable and writable by the user only (mode 0o600)', async () => {
+    const { store, modes } = setup()
+    await store.forPlugin('hello').set('count', 1)
+    expect(modes.get(`${DIR}/hello.json`)).toBe(0o600)
   })
 
   it('returns a fresh copy, so changing it does not change what is stored', async () => {

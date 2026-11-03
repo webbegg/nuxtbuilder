@@ -192,12 +192,12 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
   `code: 'cancelled'` and closes the same way. Failures are `SignInError`s with a `code`.
 - **`secrets`**: `createSecretStore` (`src/main/secret-store.ts`) over `safeStorage`, in
   `<userData>/secrets/<plugin id>.bin` (one encrypted JSON document per plugin, written through a
-  temporary file and a rename; writes per plugin are serialized). `forPlugin(id)` binds the
+  temporary file and a rename with mode `0o600`; writes per plugin are serialized). `forPlugin(id)` binds the
   plugin's namespace. When `safeStorage.isEncryptionAvailable()` is false, or on Linux when the
   backend is `basic_text` or `unknown`, writing is refused; nothing is stored in plaintext.
 - **`storage`**: `createPluginStorage` (`src/main/plugin-storage.ts`), plain JSON for state that
   is not secret, in `<userData>/plugin-storage/<plugin id>.json` (one document per plugin, written
-  through a temporary file and a rename; calls per plugin are serialized). `forPlugin(id)` binds
+  through a temporary file and a rename with mode `0o600`; calls per plugin are serialized). `forPlugin(id)` binds
   the plugin's namespace. A file that is not valid JSON makes calls reject, naming the plugin.
 
 All three are tested with fakes: a fake browser that follows the redirect against the real

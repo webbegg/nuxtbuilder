@@ -13,11 +13,14 @@ const DIR = '/data/secrets'
 interface FakeFs {
   fs: SecretStoreFs
   files: Map<string, Buffer>
+  /** The mode each file was created with. */
+  modes: Map<string, number | undefined>
   calls: string[]
 }
 
 function createFakeFs(files = new Map<string, Buffer>()): FakeFs {
   const calls: string[] = []
+  const modes = new Map<string, number | undefined>()
   const enoent = (): Error => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
   const fs: SecretStoreFs = {
     async readFile(path) {
@@ -26,9 +29,10 @@ function createFakeFs(files = new Map<string, Buffer>()): FakeFs {
       if (content === undefined) throw enoent()
       return content
     },
-    async writeFile(path, data) {
+    async writeFile(path, data, { mode }) {
       calls.push(`writeFile:${path}`)
       files.set(path, Buffer.from(data))
+      modes.set(path, mode)
     },
     async rename(from, to) {
       calls.push(`rename:${from}->${to}`)
@@ -36,6 +40,8 @@ function createFakeFs(files = new Map<string, Buffer>()): FakeFs {
       if (content === undefined) throw enoent()
       files.delete(from)
       files.set(to, content)
+      modes.set(to, modes.get(from))
+      modes.delete(from)
     },
     async mkdir(path) {
       calls.push(`mkdir:${path}`)
@@ -45,7 +51,7 @@ function createFakeFs(files = new Map<string, Buffer>()): FakeFs {
       files.delete(path)
     }
   }
-  return { fs, files, calls }
+  return { fs, files, modes, calls }
 }
 
 /**
@@ -138,6 +144,12 @@ describe('secret store', () => {
 
       await expect(store.forPlugin('google-calendar').get('session')).resolves.toBeUndefined()
     })
+  })
+
+  it('creates the file readable and writable by the user only (mode 0o600)', async () => {
+    const { store, modes } = setup()
+    await store.forPlugin('hello').set('token', 'abc')
+    expect(modes.get(`${DIR}/hello.bin`)).toBe(0o600)
   })
 
   it('keeps each plugin in its own namespace and file', async () => {

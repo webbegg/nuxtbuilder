@@ -4,7 +4,7 @@ import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 /** The file operations the storage needs, injected so tests can use an in-memory fake. */
 export interface PluginStorageFs {
   readFile(path: string, encoding: 'utf8'): Promise<string>
-  writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>
+  writeFile(path: string, data: string, options: { encoding: 'utf8'; mode: number }): Promise<void>
   rename(from: string, to: string): Promise<void>
   mkdir(path: string, options: { recursive: true }): Promise<unknown>
   rm(path: string, options: { force: true }): Promise<void>
@@ -70,7 +70,8 @@ export function createPluginStorage({ directory, fs }: PluginStorageOptions): Pl
     async function write(values: Map<string, unknown>): Promise<void> {
       const file: StorageFile = { version: 1, values: Object.fromEntries(values) }
       await fs.mkdir(directory, { recursive: true })
-      await fs.writeFile(tmpPath, JSON.stringify(file), 'utf8')
+      // Only the user may read it: plugins keep account data here too.
+      await fs.writeFile(tmpPath, JSON.stringify(file), { encoding: 'utf8', mode: 0o600 })
       await fs.rename(tmpPath, filePath)
     }
 

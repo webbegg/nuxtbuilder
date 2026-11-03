@@ -13,7 +13,7 @@ export interface SafeStorageLike {
 /** The file operations the store needs, injected so tests can use an in-memory fake. */
 export interface SecretStoreFs {
   readFile(path: string): Promise<Buffer>
-  writeFile(path: string, data: Buffer): Promise<void>
+  writeFile(path: string, data: Buffer, options: { mode: number }): Promise<void>
   rename(from: string, to: string): Promise<void>
   mkdir(path: string, options: { recursive: true }): Promise<unknown>
   rm(path: string, options: { force: true }): Promise<void>
@@ -104,7 +104,8 @@ export function createSecretStore({
       }
       const file: SecretFile = { version: 1, values: Object.fromEntries(values) }
       await fs.mkdir(directory, { recursive: true })
-      await fs.writeFile(tmpPath, safeStorage.encryptString(JSON.stringify(file)))
+      // Only the user may read it, even though it is encrypted.
+      await fs.writeFile(tmpPath, safeStorage.encryptString(JSON.stringify(file)), { mode: 0o600 })
       await fs.rename(tmpPath, filePath)
     }
 

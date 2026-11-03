@@ -227,8 +227,8 @@ when the provider refuses the refresh, and offers sign-in again from the tray an
 
 `storage` keeps JSON values under keys, in the plugin's own namespace, for state that is not
 secret and must survive a restart (which meetings were dismissed, the last sync time...). It is one
-plain JSON file per plugin, `<userData>/plugin-storage/<plugin id>.json`, written through a
-temporary file and a rename; calls are serialized per plugin. `set` takes anything
+plain JSON file per plugin, `<userData>/plugin-storage/<plugin id>.json`, readable by the user only
+(mode `0o600`) and written through a temporary file and a rename; calls are serialized per plugin. `set` takes anything
 `JSON.stringify` keeps, `get` resolves with a fresh copy (or `undefined` for a missing key), and
 deleting the last key removes the file. Nothing is encrypted: keep tokens in `secrets`. A file that
 is not valid JSON makes `get` and `set` reject, naming the plugin; validate what `get` returns,
