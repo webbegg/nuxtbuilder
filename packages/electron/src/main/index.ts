@@ -50,7 +50,7 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
     buildMainWindowOptions({
       platform: process.platform,
       dark: nativeTheme.shouldUseDarkColors,
-      neutral: appearance.neutral,
+      theme: appearance.theme,
       icon,
       preloadPath: join(__dirname, '../preload/index.cjs')
     })
@@ -128,13 +128,13 @@ async function registerIpcHandlers(
     }
   }
 
-  // Alert windows paint the latest neutral color before their page loads.
-  let neutral = initial.neutral
+  // Alert windows paint the latest theme background before their page loads.
+  let theme = initial.theme
   const appearance = createAppearanceHandlers({
     store: appearanceStore,
     guard,
     onApplied: (applied) => {
-      neutral = applied.neutral
+      theme = applied.theme
       onApplied(applied)
     },
     initial
@@ -167,7 +167,7 @@ async function registerIpcHandlers(
     origin: trustedOrigin,
     platform: process.platform,
     preloadPath: join(__dirname, '../preload/index.cjs'),
-    appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, neutral }),
+    appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, theme }),
     cursorWorkArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
     createWindow: (options) => createAlertBrowserWindow(options, trustedOrigin),
     log: console

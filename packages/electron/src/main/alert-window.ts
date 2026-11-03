@@ -1,5 +1,5 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
-import type { NeutralColor } from './appearance-store'
+import type { ThemeId } from './appearance-store'
 import { resolveWindowColors } from './window-chrome'
 
 /** The alert's fixed size; the page scrolls when it lists more meetings than fit. */
@@ -8,7 +8,7 @@ export const ALERT_WINDOW_SIZE = { width: 420, height: 360 } as const
 export interface AlertWindowOptionsInput {
   platform: NodeJS.Platform
   dark: boolean
-  neutral: NeutralColor
+  theme: ThemeId
   /** Work area of the display the alert appears on (the one under the cursor). */
   workArea: Rectangle
   preloadPath: string
@@ -34,7 +34,7 @@ function centerOn(
 export function buildAlertWindowOptions({
   platform,
   dark,
-  neutral,
+  theme,
   workArea,
   preloadPath
 }: AlertWindowOptionsInput): BrowserWindowConstructorOptions {
@@ -50,7 +50,7 @@ export function buildAlertWindowOptions({
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    backgroundColor: resolveWindowColors({ dark, neutral }).background,
+    backgroundColor: resolveWindowColors({ dark, theme }).background,
     webPreferences: {
       preload: preloadPath,
       sandbox: true,
@@ -89,7 +89,7 @@ export interface AlertWindowsOptions {
   platform: NodeJS.Platform
   preloadPath: string
   /** The current appearance, for the background painted before the page loads. */
-  appearance: () => { dark: boolean; neutral: NeutralColor }
+  appearance: () => { dark: boolean; theme: ThemeId }
   /** Work area of the display under the cursor (Electron's `screen`). */
   cursorWorkArea: () => Rectangle
   /** Creates the `BrowserWindow` (and attaches the window guards). */

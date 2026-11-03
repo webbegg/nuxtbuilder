@@ -7,31 +7,12 @@ interface DesktopVersions {
 }
 
 type ColorModePreference = 'light' | 'dark' | 'system'
-type PrimaryColor
-  = | 'red'
-    | 'orange'
-    | 'amber'
-    | 'yellow'
-    | 'lime'
-    | 'green'
-    | 'emerald'
-    | 'teal'
-    | 'cyan'
-    | 'sky'
-    | 'blue'
-    | 'indigo'
-    | 'violet'
-    | 'purple'
-    | 'fuchsia'
-    | 'pink'
-    | 'rose'
-type NeutralColor
-  = 'slate' | 'gray' | 'zinc' | 'neutral' | 'stone' | 'taupe' | 'mauve' | 'mist' | 'olive'
+/** The framework's theme presets (`THEME_IDS` in app/utils/theme). */
+type ThemeId = import('../utils/theme').ThemeId
 
 interface DesktopAppearance {
   colorMode: ColorModePreference
-  primary: PrimaryColor
-  neutral: NeutralColor
+  theme: ThemeId
 }
 
 /**

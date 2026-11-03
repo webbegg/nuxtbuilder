@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_APPEARANCE,
-  NEUTRAL_COLORS,
-  PRIMARY_COLORS,
+  THEME_IDS,
   createAppearanceStore,
   parseAppearance,
   validateAppearance,
@@ -60,46 +59,27 @@ function createFakeFs(options: FakeFsOptions = {}): {
   return { fs, files, calls }
 }
 
-const valid = { colorMode: 'dark', primary: 'emerald', neutral: 'zinc' } as const
+const valid = { colorMode: 'dark', theme: 'parchment' } as const
 
 describe('appearance model', () => {
-  it('defaults to system / green / slate', () => {
-    expect(DEFAULT_APPEARANCE).toEqual({ colorMode: 'system', primary: 'green', neutral: 'slate' })
+  it('defaults to system / the Default theme', () => {
+    expect(DEFAULT_APPEARANCE).toEqual({ colorMode: 'system', theme: 'default' })
   })
 
-  it('pins the 17 chromatic primary names', () => {
-    expect([...PRIMARY_COLORS]).toEqual([
-      'red',
-      'orange',
-      'amber',
-      'yellow',
-      'lime',
-      'green',
-      'emerald',
-      'teal',
-      'cyan',
+  it('pins the 12 theme ids (mirrored from packages/core/app/utils/theme)', () => {
+    expect([...THEME_IDS]).toEqual([
+      'default',
+      'mono',
+      'cobalt',
       'sky',
-      'blue',
-      'indigo',
-      'violet',
-      'purple',
-      'fuchsia',
-      'pink',
-      'rose'
-    ])
-  })
-
-  it('pins the 9 neutral names', () => {
-    expect([...NEUTRAL_COLORS]).toEqual([
-      'slate',
-      'gray',
-      'zinc',
-      'neutral',
-      'stone',
-      'taupe',
-      'mauve',
-      'mist',
-      'olive'
+      'mint',
+      'iris',
+      'crimson',
+      'coral',
+      'sunset',
+      'carbon',
+      'bubblegum',
+      'parchment'
     ])
   })
 })
@@ -112,7 +92,7 @@ describe('parseAppearance (lenient)', () => {
   it('drops unknown extra keys', () => {
     const parsed = parseAppearance({ ...valid, x: 1 })
     expect(parsed).toEqual(valid)
-    expect(Object.keys(parsed).sort()).toEqual(['colorMode', 'neutral', 'primary'])
+    expect(Object.keys(parsed).sort()).toEqual(['colorMode', 'theme'])
   })
 
   it.each([[[]], ['text'], [null], [42], [undefined]])(
@@ -123,22 +103,30 @@ describe('parseAppearance (lenient)', () => {
   )
 
   it('keeps valid fields and defaults invalid ones', () => {
-    expect(parseAppearance({ colorMode: 'dark', primary: 'bogus', neutral: 'zinc' })).toEqual({
+    expect(parseAppearance({ colorMode: 'dark', theme: 'bogus' })).toEqual({
       colorMode: 'dark',
-      primary: 'green',
-      neutral: 'zinc'
+      theme: 'default'
+    })
+    expect(parseAppearance({ colorMode: 'bogus', theme: 'mint' })).toEqual({
+      colorMode: 'system',
+      theme: 'mint'
     })
   })
 
   it('defaults missing fields', () => {
-    expect(parseAppearance({ primary: 'rose' })).toEqual({
-      colorMode: 'system',
-      primary: 'rose',
-      neutral: 'slate'
+    expect(parseAppearance({ theme: 'coral' })).toEqual({ colorMode: 'system', theme: 'coral' })
+  })
+
+  it('reads an earlier primary/neutral file as the Default theme, keeping its colour mode', () => {
+    expect(
+      parseAppearance({ version: 1, colorMode: 'dark', primary: 'rose', neutral: 'zinc' })
+    ).toEqual({
+      colorMode: 'dark',
+      theme: 'default'
     })
   })
 
-  it('treats an unknown version as the v1 shape', () => {
+  it('treats an unknown version as the current shape', () => {
     expect(parseAppearance({ version: 99, ...valid })).toEqual(valid)
   })
 })
@@ -152,15 +140,13 @@ describe('validateAppearance (strict)', () => {
 
   it.each([
     ['bad colorMode', { ...valid, colorMode: 'purple' }],
-    ['bad primary', { ...valid, primary: 'not-a-color' }],
-    ['neutral used as primary', { ...valid, primary: 'zinc' }],
-    ['bad neutral', { ...valid, neutral: 'nope' }],
+    ['bad theme', { ...valid, theme: 'not-a-theme' }],
+    ['the earlier primary/neutral shape', { colorMode: 'dark', primary: 'rose', neutral: 'zinc' }],
     ['null', null],
     ['string', 'dark'],
     ['array', [valid]],
-    ['missing colorMode', { primary: 'rose', neutral: 'zinc' }],
-    ['missing primary', { colorMode: 'dark', neutral: 'zinc' }],
-    ['missing neutral', { colorMode: 'dark', primary: 'rose' }]
+    ['missing colorMode', { theme: 'mint' }],
+    ['missing theme', { colorMode: 'dark' }]
   ])('rejects %s without coercion', (_label, raw) => {
     expect(validateAppearance(raw)).toEqual({ ok: false })
   })
@@ -196,11 +182,22 @@ describe('createAppearanceStore.load', () => {
   it('applies lenient parsing to the stored file and never writes', async () => {
     const { fs, calls } = createFakeFs({
       files: {
-        [FILE]: JSON.stringify({ version: 1, colorMode: 'dark', primary: 'bogus', neutral: 'zinc' })
+        [FILE]: JSON.stringify({ version: 1, colorMode: 'dark', theme: 'bogus' })
       }
     })
     const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
-    expect(await store.load()).toEqual({ colorMode: 'dark', primary: 'green', neutral: 'zinc' })
+    expect(await store.load()).toEqual({ colorMode: 'dark', theme: 'default' })
+    expect(calls.some((c) => c.startsWith('writeFile') || c.startsWith('rename'))).toBe(false)
+  })
+
+  it('loads a file saved before themes as the Default theme, keeping its colour mode', async () => {
+    const { fs, calls } = createFakeFs({
+      files: {
+        [FILE]: JSON.stringify({ version: 1, colorMode: 'light', primary: 'rose', neutral: 'zinc' })
+      }
+    })
+    const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
+    expect(await store.load()).toEqual({ colorMode: 'light', theme: 'default' })
     expect(calls.some((c) => c.startsWith('writeFile') || c.startsWith('rename'))).toBe(false)
   })
 
@@ -237,12 +234,12 @@ describe('createAppearanceStore.save', () => {
 
   it.each([
     ['bad colorMode', { ...valid, colorMode: 'purple' }],
-    ['bad primary', { ...valid, primary: 'not-a-color' }],
-    ['bad neutral', { ...valid, neutral: 'nope' }],
+    ['bad theme', { ...valid, theme: 'nope' }],
+    ['the earlier primary/neutral shape', { colorMode: 'dark', primary: 'rose', neutral: 'zinc' }],
     ['null', null],
     ['string', 'dark'],
     ['array', [valid]],
-    ['missing field', { colorMode: 'dark', primary: 'rose' }]
+    ['missing field', { colorMode: 'dark' }]
   ])('rejects invalid input (%s) without touching the fs', async (_label, raw) => {
     const { fs, calls } = createFakeFs()
     const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
@@ -253,8 +250,8 @@ describe('createAppearanceStore.save', () => {
   it('serializes concurrent saves so the last call wins without interleaving', async () => {
     const { fs, files, calls } = createFakeFs({ writeDelays: [30, 0] })
     const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
-    const first = { colorMode: 'light', primary: 'rose', neutral: 'stone' }
-    const second = { colorMode: 'dark', primary: 'sky', neutral: 'olive' }
+    const first = { colorMode: 'light', theme: 'coral' }
+    const second = { colorMode: 'dark', theme: 'sky' }
     await Promise.all([store.save(first), store.save(second)])
     expect(JSON.parse(files.get(FILE) ?? '')).toEqual({ version: 1, ...second })
     const writes = calls.filter((c) => c.startsWith('writeFile') || c.startsWith('rename'))
@@ -273,9 +270,7 @@ describe('createAppearanceStore.save', () => {
       writeError: new Error('ENOSPC')
     })
     const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
-    await expect(
-      store.save({ colorMode: 'light', primary: 'red', neutral: 'gray' })
-    ).rejects.toThrow('ENOSPC')
+    await expect(store.save({ colorMode: 'light', theme: 'crimson' })).rejects.toThrow('ENOSPC')
     expect(calls.some((c) => c.startsWith('rename'))).toBe(false)
     expect(files.get(FILE)).toBe(previous)
     expect(await store.load()).toEqual(valid)
@@ -288,9 +283,7 @@ describe('createAppearanceStore.save', () => {
       renameError: new Error('EXDEV')
     })
     const store = createAppearanceStore({ filePath: FILE, fs, log: { warn: vi.fn() } })
-    await expect(
-      store.save({ colorMode: 'light', primary: 'red', neutral: 'gray' })
-    ).rejects.toThrow('EXDEV')
+    await expect(store.save({ colorMode: 'light', theme: 'crimson' })).rejects.toThrow('EXDEV')
     expect(files.get(FILE)).toBe(previous)
     expect(await store.load()).toEqual(valid)
   })

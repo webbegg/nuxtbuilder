@@ -47,7 +47,7 @@ export function createNativeAppearance({
   }
 
   const sync = (): void => {
-    const chrome = { platform, dark: nativeTheme.shouldUseDarkColors, neutral: current.neutral }
+    const chrome = { platform, dark: nativeTheme.shouldUseDarkColors, theme: current.theme }
     const overlay = overlayFor(chrome)
     const { background } = resolveWindowColors(chrome)
     for (const window of getWindows()) {

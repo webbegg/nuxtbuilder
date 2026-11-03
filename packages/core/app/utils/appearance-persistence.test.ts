@@ -11,8 +11,8 @@ import {
   type AppearancePersistence
 } from './appearance-persistence'
 
-const stored: Appearance = { colorMode: 'dark', primary: 'emerald', neutral: 'zinc' }
-const other: Appearance = { colorMode: 'light', primary: 'rose', neutral: 'stone' }
+const stored: Appearance = { colorMode: 'dark', theme: 'parchment' }
+const other: Appearance = { colorMode: 'light', theme: 'coral' }
 
 function createFakeDesktop(initial: Appearance = stored) {
   let current = initial
@@ -139,12 +139,11 @@ describe('localStorage adapter', () => {
 
   it('keeps valid fields and defaults invalid ones', async () => {
     const storage = createFakeStorage({
-      [APPEARANCE_STORAGE_KEY]: JSON.stringify({ colorMode: 'dark', primary: 'bogus', neutral: 'zinc' })
+      [APPEARANCE_STORAGE_KEY]: JSON.stringify({ colorMode: 'dark', theme: 'bogus' })
     })
     expect(await createLocalStoragePersistence(storage).load()).toEqual({
       colorMode: 'dark',
-      primary: 'green',
-      neutral: 'zinc'
+      theme: 'default'
     })
   })
 

@@ -1,16 +1,9 @@
-import { NEUTRAL_COLORS, PRIMARY_COLORS, type ColorModePreference } from './appearance'
+import type { ColorModePreference } from './appearance'
+import { THEME_PRESETS, type ThemeId } from './theme'
 
 export interface AppearanceOption<T extends string> {
   label: string
   value: T
-}
-
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
-function toOptions<T extends string>(values: readonly T[]): AppearanceOption<T>[] {
-  return values.map(value => ({ label: capitalize(value), value }))
 }
 
 export const COLOR_MODE_OPTIONS: AppearanceOption<ColorModePreference>[] = [
@@ -19,8 +12,9 @@ export const COLOR_MODE_OPTIONS: AppearanceOption<ColorModePreference>[] = [
   { label: 'Dark', value: 'dark' }
 ]
 
-export const PRIMARY_OPTIONS = toOptions(PRIMARY_COLORS)
-export const NEUTRAL_OPTIONS = toOptions(NEUTRAL_COLORS)
+export const THEME_OPTIONS: (AppearanceOption<ThemeId> & { description: string })[] = THEME_PRESETS.map(
+  preset => ({ label: preset.name, value: preset.id, description: preset.description })
+)
 
 /**
  * Toast payload shown when saving appearance fails (the previous value was restored).

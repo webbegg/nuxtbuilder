@@ -5,31 +5,24 @@ interface DesktopVersions {
 }
 
 type ColorModePreference = 'light' | 'dark' | 'system'
-type PrimaryColor =
-  | 'red'
-  | 'orange'
-  | 'amber'
-  | 'yellow'
-  | 'lime'
-  | 'green'
-  | 'emerald'
-  | 'teal'
-  | 'cyan'
+/** The framework's theme presets (mirrors `THEME_IDS` in main/appearance-store.ts). */
+type ThemeId =
+  | 'default'
+  | 'mono'
+  | 'cobalt'
   | 'sky'
-  | 'blue'
-  | 'indigo'
-  | 'violet'
-  | 'purple'
-  | 'fuchsia'
-  | 'pink'
-  | 'rose'
-type NeutralColor =
-  'slate' | 'gray' | 'zinc' | 'neutral' | 'stone' | 'taupe' | 'mauve' | 'mist' | 'olive'
+  | 'mint'
+  | 'iris'
+  | 'crimson'
+  | 'coral'
+  | 'sunset'
+  | 'carbon'
+  | 'bubblegum'
+  | 'parchment'
 
 interface DesktopAppearance {
   colorMode: ColorModePreference
-  primary: PrimaryColor
-  neutral: NeutralColor
+  theme: ThemeId
 }
 
 /**

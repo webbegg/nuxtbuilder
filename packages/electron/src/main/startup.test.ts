@@ -15,7 +15,7 @@ import {
   type RegisteredPlugins
 } from './plugin-contributions'
 
-const STORED: Appearance = { colorMode: 'dark', primary: 'violet', neutral: 'zinc' }
+const STORED: Appearance = { colorMode: 'dark', theme: 'mono' }
 const URL_ = 'http://127.0.0.1:4000'
 const APP_ID = 'com.acme.notes'
 
@@ -409,7 +409,7 @@ describe('startup: wiring', () => {
     ctx.windows.push(win)
     const { onApplied } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
     ctx.nativeTheme.shouldUseDarkColors = false
-    onApplied({ colorMode: 'light', primary: 'violet', neutral: 'zinc' })
+    onApplied({ colorMode: 'light', theme: 'mono' })
     expect(ctx.nativeTheme.themeSource).toBe('light')
     expect(win.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
   })
@@ -480,7 +480,7 @@ describe('startup: activate', () => {
 
   it('creates the new window with the latest applied appearance', async () => {
     const ctx = await started()
-    const light: Appearance = { colorMode: 'light', primary: 'violet', neutral: 'stone' }
+    const light: Appearance = { colorMode: 'light', theme: 'coral' }
     vi.mocked(ctx.deps.registerIpc).mock.calls[0][0].onApplied(light)
     ctx.setWindowTotal(0)
     ;(ctx.listeners['app:activate'] as () => void)()
@@ -728,7 +728,7 @@ describe('startup: tray', () => {
 
   it('Open creates the main window when there is none, with the latest appearance', async () => {
     const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
-    const light: Appearance = { colorMode: 'light', primary: 'violet', neutral: 'stone' }
+    const light: Appearance = { colorMode: 'light', theme: 'coral' }
     vi.mocked(ctx.deps.registerIpc).mock.calls[0][0].onApplied(light)
     ctx.clickTray('Open')
     expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, light)

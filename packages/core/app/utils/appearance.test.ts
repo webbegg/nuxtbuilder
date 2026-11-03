@@ -1,67 +1,48 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_APPEARANCE,
-  NEUTRAL_COLORS,
-  PRIMARY_COLORS,
   applyAppearance,
   isAppearance,
   parseAppearance,
   updateAppearance
 } from './appearance'
 import type { Appearance } from './appearance'
+import { THEME_IDS, themePreset, themeUiConfig } from './theme'
 
-const valid = { colorMode: 'dark', primary: 'emerald', neutral: 'zinc' } as const
+const valid = { colorMode: 'dark', theme: 'parchment' } as const
 
 describe('appearance model', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('defaults to system / green / slate', () => {
-    expect(DEFAULT_APPEARANCE).toEqual({ colorMode: 'system', primary: 'green', neutral: 'slate' })
+  it('defaults to system / the Default theme', () => {
+    expect(DEFAULT_APPEARANCE).toEqual({ colorMode: 'system', theme: 'default' })
   })
 
-  it('matches the primary/neutral defaults declared in app.config.ts', async () => {
+  it('matches the Default theme\'s colors to the defaults declared in app.config.ts', async () => {
     vi.stubGlobal('defineAppConfig', (config: unknown) => config)
     const module = await import('../app.config')
     const colors = (module.default as unknown as { ui: { colors: Record<string, string> } }).ui.colors
-    expect(colors.primary).toBe(DEFAULT_APPEARANCE.primary)
-    expect(colors.neutral).toBe(DEFAULT_APPEARANCE.neutral)
+    const defaults = themeUiConfig(themePreset(DEFAULT_APPEARANCE.theme).doc).colors
+    expect(colors.primary).toBe(defaults.primary)
+    expect(colors.neutral).toBe(defaults.neutral)
   })
 
-  it('pins the same 17 primary names as packages/electron', () => {
-    expect([...PRIMARY_COLORS]).toEqual([
-      'red',
-      'orange',
-      'amber',
-      'yellow',
-      'lime',
-      'green',
-      'emerald',
-      'teal',
-      'cyan',
+  it('pins the same 12 theme ids as packages/electron', () => {
+    expect([...THEME_IDS]).toEqual([
+      'default',
+      'mono',
+      'cobalt',
       'sky',
-      'blue',
-      'indigo',
-      'violet',
-      'purple',
-      'fuchsia',
-      'pink',
-      'rose'
-    ])
-  })
-
-  it('pins the same 9 neutral names as packages/electron', () => {
-    expect([...NEUTRAL_COLORS]).toEqual([
-      'slate',
-      'gray',
-      'zinc',
-      'neutral',
-      'stone',
-      'taupe',
-      'mauve',
-      'mist',
-      'olive'
+      'mint',
+      'iris',
+      'crimson',
+      'coral',
+      'sunset',
+      'carbon',
+      'bubblegum',
+      'parchment'
     ])
   })
 })
@@ -74,7 +55,7 @@ describe('parseAppearance (lenient)', () => {
   it('drops unknown extra keys', () => {
     const parsed = parseAppearance({ ...valid, x: 1 })
     expect(parsed).toEqual(valid)
-    expect(Object.keys(parsed).sort()).toEqual(['colorMode', 'neutral', 'primary'])
+    expect(Object.keys(parsed).sort()).toEqual(['colorMode', 'theme'])
   })
 
   it.each([[[]], ['text'], [null], [42], [undefined]])(
@@ -85,14 +66,17 @@ describe('parseAppearance (lenient)', () => {
   )
 
   it('keeps valid fields and defaults invalid ones', () => {
-    expect(parseAppearance({ colorMode: 'dark', primary: 'bogus', neutral: 'zinc' })).toEqual({
+    expect(parseAppearance({ colorMode: 'dark', theme: 'bogus' })).toEqual({ colorMode: 'dark', theme: 'default' })
+  })
+
+  it('reads an earlier primary/neutral value as the Default theme, keeping its color mode', () => {
+    expect(parseAppearance({ colorMode: 'dark', primary: 'rose', neutral: 'zinc' })).toEqual({
       colorMode: 'dark',
-      primary: 'green',
-      neutral: 'zinc'
+      theme: 'default'
     })
   })
 
-  it('treats an unknown version as the v1 shape', () => {
+  it('treats an unknown version as the current shape', () => {
     expect(parseAppearance({ version: 99, ...valid })).toEqual(valid)
   })
 
@@ -108,15 +92,13 @@ describe('isAppearance (strict)', () => {
 
   it.each([
     ['bad colorMode', { ...valid, colorMode: 'purple' }],
-    ['bad primary', { ...valid, primary: 'not-a-color' }],
-    ['neutral used as primary', { ...valid, primary: 'zinc' }],
-    ['bad neutral', { ...valid, neutral: 'nope' }],
+    ['bad theme', { ...valid, theme: 'not-a-theme' }],
+    ['the earlier primary/neutral shape', { colorMode: 'dark', primary: 'rose', neutral: 'zinc' }],
     ['null', null],
     ['string', 'dark'],
     ['array', [valid]],
-    ['missing colorMode', { primary: 'rose', neutral: 'zinc' }],
-    ['missing primary', { colorMode: 'dark', neutral: 'zinc' }],
-    ['missing neutral', { colorMode: 'dark', primary: 'rose' }]
+    ['missing colorMode', { theme: 'mint' }],
+    ['missing theme', { colorMode: 'dark' }]
   ])('rejects %s', (_label, raw) => {
     expect(isAppearance(raw)).toBe(false)
   })
@@ -126,15 +108,18 @@ describe('applyAppearance', () => {
   function targets() {
     return {
       colorMode: { preference: 'system' },
-      appConfig: { ui: { colors: { primary: 'green', neutral: 'slate' } } }
+      appConfig: { ui: { colors: { primary: 'green', neutral: 'slate' } as Record<string, string> } }
     }
   }
 
-  it('sets the color mode preference and the ui colors', () => {
+  const colorsOf = (theme: Appearance['theme']) => themeUiConfig(themePreset(theme).doc).colors
+
+  it('sets the color mode preference and the theme\'s ui colors', () => {
     const t = targets()
     applyAppearance(valid, t)
     expect(t.colorMode.preference).toBe('dark')
-    expect(t.appConfig.ui.colors).toEqual({ primary: 'emerald', neutral: 'zinc' })
+    expect(t.appConfig.ui.colors).toEqual(colorsOf('parchment'))
+    expect(t.appConfig.ui.colors.primary).toBe('clay')
   })
 
   it('clears colorMode.unknown so the module mount hook cannot restore its own preference', () => {
@@ -148,20 +133,21 @@ describe('applyAppearance', () => {
     applyAppearance(valid, t)
     applyAppearance(valid, t)
     expect(t.colorMode.preference).toBe('dark')
-    expect(t.appConfig.ui.colors).toEqual({ primary: 'emerald', neutral: 'zinc' })
+    expect(t.appConfig.ui.colors).toEqual(colorsOf('parchment'))
   })
 
-  it('overwrites a previous application', () => {
+  it('overwrites a previous theme with every color alias of the next one', () => {
     const t = targets()
     applyAppearance(valid, t)
-    applyAppearance({ colorMode: 'light', primary: 'rose', neutral: 'stone' }, t)
+    applyAppearance({ colorMode: 'light', theme: 'default' }, t)
     expect(t.colorMode.preference).toBe('light')
-    expect(t.appConfig.ui.colors).toEqual({ primary: 'rose', neutral: 'stone' })
+    expect(t.appConfig.ui.colors).toEqual(colorsOf('default'))
+    expect(t.appConfig.ui.colors).toMatchObject({ primary: 'green', neutral: 'slate' })
   })
 })
 
 describe('updateAppearance', () => {
-  const current: Appearance = { colorMode: 'light', primary: 'green', neutral: 'slate' }
+  const current: Appearance = { colorMode: 'light', theme: 'default' }
 
   it('merges the patch, applies it optimistically, saves and returns the saved value', async () => {
     const order: string[] = []
@@ -172,8 +158,8 @@ describe('updateAppearance', () => {
       order.push('save')
       return prefs
     })
-    const result = await updateAppearance({ current, patch: { primary: 'rose' }, apply, save })
-    const expected = { colorMode: 'light', primary: 'rose', neutral: 'slate' }
+    const result = await updateAppearance({ current, patch: { theme: 'coral' }, apply, save })
+    const expected = { colorMode: 'light', theme: 'coral' }
     expect(result).toEqual(expected)
     expect(apply).toHaveBeenCalledTimes(1)
     expect(apply).toHaveBeenCalledWith(expected)
@@ -189,15 +175,14 @@ describe('updateAppearance', () => {
     })
     await expect(updateAppearance({ current, patch: { colorMode: 'dark' }, apply, save })).rejects.toBe(failure)
     expect(apply).toHaveBeenCalledTimes(2)
-    expect(apply).toHaveBeenNthCalledWith(1, { colorMode: 'dark', primary: 'green', neutral: 'slate' })
+    expect(apply).toHaveBeenNthCalledWith(1, { colorMode: 'dark', theme: 'default' })
     expect(apply).toHaveBeenNthCalledWith(2, current)
   })
 
   it.each([
     ['colorMode', { colorMode: 'purple' }],
-    ['primary', { primary: 'not-a-color' }],
-    ['neutral', { neutral: 'nope' }],
-    ['undefined value', { primary: undefined }]
+    ['theme', { theme: 'not-a-theme' }],
+    ['undefined value', { theme: undefined }]
   ])('rejects an invalid merged %s before applying or saving', async (_label, patch) => {
     const apply = vi.fn()
     const save = vi.fn(async (prefs: Appearance) => prefs)

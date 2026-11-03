@@ -6,7 +6,7 @@ const ORIGIN = 'http://127.0.0.1:4000'
 const BASE = {
   platform: 'linux' as NodeJS.Platform,
   dark: true,
-  neutral: 'zinc' as const,
+  theme: 'mono' as const,
   icon: '/res/icon.png',
   preloadPath: '/app/out/preload/index.js'
 }
@@ -29,10 +29,10 @@ describe('buildMainWindowOptions', () => {
     expect(buildMainWindowOptions({ ...BASE, platform: 'darwin' })).not.toHaveProperty('icon')
   })
 
-  it('applies the chrome options for the platform, theme and neutral color', () => {
+  it('applies the chrome options for the platform, colour mode and theme', () => {
     expect(buildMainWindowOptions(BASE)).toMatchObject({
       titleBarStyle: 'hidden',
-      backgroundColor: '#18181b',
+      backgroundColor: '#0a0a0a',
       titleBarOverlay: { symbolColor: '#f8fafc' }
     })
     expect(buildMainWindowOptions({ ...BASE, platform: 'darwin', dark: false })).toMatchObject({

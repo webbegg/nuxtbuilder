@@ -1,37 +1,41 @@
 import type { BrowserWindowConstructorOptions, TitleBarOverlay } from 'electron'
-import type { NeutralColor } from './appearance-store'
+import type { ThemeId } from './appearance-store'
 
 /** Equals Nuxt UI `--ui-header-height` (4rem). */
 export const TITLEBAR_HEIGHT = 64
 
 /** Not fully transparent: a fully transparent overlay misbehaves on Linux. */
 const OVERLAY_COLOR = '#01000000'
-const LIGHT_BACKGROUND = '#ffffff'
 const LIGHT_SYMBOL = '#1f2937'
 const DARK_SYMBOL = '#f8fafc'
 /** Vertical center of the title bar minus half the traffic light height. */
 const TRAFFIC_LIGHT_POSITION = { x: 16, y: TITLEBAR_HEIGHT / 2 - 7 }
 
 /**
- * Tailwind v4 `<neutral>-900` converted from oklch to sRGB hex and pinned:
- * Electron color APIs do not accept oklch. Nuxt UI dark `--ui-bg` is neutral-900.
+ * Each theme's page background (`--ui-bg`) in light and dark mode, resolved through its
+ * neutral palette and converted from oklch to sRGB hex: Electron colour APIs do not take
+ * oklch or CSS variables. Painted before the page loads, so no other colour flashes.
+ * Regenerate when a preset's neutral, palettes or `--ui-bg` tokens change.
  */
-export const NEUTRAL_900_HEX: Record<NeutralColor, string> = {
-  slate: '#0f172b',
-  gray: '#101828',
-  zinc: '#18181b',
-  neutral: '#171717',
-  stone: '#1c1917',
-  taupe: '#1d1816',
-  mauve: '#1d161e',
-  mist: '#161b1d',
-  olive: '#1d1d16'
+export const THEME_BACKGROUND_HEX: Record<ThemeId, { light: string; dark: string }> = {
+  default: { light: '#ffffff', dark: '#0f172b' },
+  mono: { light: '#ffffff', dark: '#0a0a0a' },
+  cobalt: { light: '#f8f9fa', dark: '#212529' },
+  sky: { light: '#f9fbfb', dark: '#161b1d' },
+  mint: { light: '#fbfbf9', dark: '#1d1d16' },
+  iris: { light: '#fafafa', dark: '#1d161e' },
+  crimson: { light: '#fafafa', dark: '#0a0a0a' },
+  coral: { light: '#fafaf9', dark: '#1c1917' },
+  sunset: { light: '#fbfaf9', dark: '#1d1816' },
+  carbon: { light: '#fffaee', dark: '#292929' },
+  bubblegum: { light: '#faeefa', dark: '#1c151d' },
+  parchment: { light: '#f5f4eb', dark: '#1a1a19' }
 }
 
 export interface ChromeInput {
   platform: NodeJS.Platform
   dark: boolean
-  neutral: NeutralColor
+  theme: ThemeId
 }
 
 export interface WindowColors {
@@ -41,17 +45,18 @@ export interface WindowColors {
 
 export function resolveWindowColors({
   dark,
-  neutral
-}: Pick<ChromeInput, 'dark' | 'neutral'>): WindowColors {
+  theme
+}: Pick<ChromeInput, 'dark' | 'theme'>): WindowColors {
+  const background = THEME_BACKGROUND_HEX[theme]
   return dark
-    ? { background: NEUTRAL_900_HEX[neutral], symbol: DARK_SYMBOL }
-    : { background: LIGHT_BACKGROUND, symbol: LIGHT_SYMBOL }
+    ? { background: background.dark, symbol: DARK_SYMBOL }
+    : { background: background.light, symbol: LIGHT_SYMBOL }
 }
 
 /** Title bar overlay for Windows/Linux; null on macOS (native traffic lights). */
-export function overlayFor({ platform, dark, neutral }: ChromeInput): TitleBarOverlay | null {
+export function overlayFor({ platform, dark, theme }: ChromeInput): TitleBarOverlay | null {
   if (platform === 'darwin') return null
-  const { symbol } = resolveWindowColors({ dark, neutral })
+  const { symbol } = resolveWindowColors({ dark, theme })
   return { color: OVERLAY_COLOR, symbolColor: symbol, height: TITLEBAR_HEIGHT }
 }
 

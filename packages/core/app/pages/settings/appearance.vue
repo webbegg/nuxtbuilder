@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Appearance } from '../../utils/appearance'
-import { COLOR_MODE_OPTIONS, NEUTRAL_OPTIONS, PRIMARY_OPTIONS, saveErrorToast } from '../../utils/appearance-options'
+import { COLOR_MODE_OPTIONS, THEME_OPTIONS, saveErrorToast } from '../../utils/appearance-options'
 
 const { appearance, update } = useAppearance()
 const toast = useToast()
@@ -26,6 +26,18 @@ async function change(patch: Partial<Appearance>) {
       <div class="flex max-w-xl flex-col gap-6">
         <UFormField
           label="Theme"
+          description="Colors, fonts, icons and shapes used across the app."
+        >
+          <USelect
+            :model-value="appearance.theme"
+            :items="THEME_OPTIONS"
+            class="w-full"
+            @update:model-value="change({ theme: $event })"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Color mode"
           description="Choose light, dark, or follow your system."
         >
           <URadioGroup
@@ -33,30 +45,6 @@ async function change(patch: Partial<Appearance>) {
             :items="COLOR_MODE_OPTIONS"
             orientation="horizontal"
             @update:model-value="change({ colorMode: $event })"
-          />
-        </UFormField>
-
-        <UFormField
-          label="Primary color"
-          description="Accent color used for buttons and highlights."
-        >
-          <USelect
-            :model-value="appearance.primary"
-            :items="PRIMARY_OPTIONS"
-            class="w-full"
-            @update:model-value="change({ primary: $event })"
-          />
-        </UFormField>
-
-        <UFormField
-          label="Neutral color"
-          description="Gray scale used for text, borders and backgrounds."
-        >
-          <USelect
-            :model-value="appearance.neutral"
-            :items="NEUTRAL_OPTIONS"
-            class="w-full"
-            @update:model-value="change({ neutral: $event })"
           />
         </UFormField>
       </div>

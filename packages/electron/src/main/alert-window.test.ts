@@ -12,7 +12,7 @@ import {
 const BASE = {
   platform: 'darwin' as NodeJS.Platform,
   dark: false,
-  neutral: 'zinc' as const,
+  theme: 'mono' as const,
   workArea: { x: 1440, y: 25, width: 1920, height: 1055 },
   preloadPath: '/app/out/preload/index.cjs'
 }
@@ -60,7 +60,7 @@ describe('buildAlertWindowOptions', () => {
 
   it('paints the background of the current appearance before the page loads', () => {
     expect(buildAlertWindowOptions(BASE).backgroundColor).toBe('#ffffff')
-    expect(buildAlertWindowOptions({ ...BASE, dark: true }).backgroundColor).toBe('#18181b')
+    expect(buildAlertWindowOptions({ ...BASE, dark: true }).backgroundColor).toBe('#0a0a0a')
   })
 
   it('uses the same sandboxed preload as the main window', () => {
@@ -132,7 +132,7 @@ function setup(): {
     origin: ORIGIN,
     platform: 'darwin',
     preloadPath: '/app/out/preload/index.cjs',
-    appearance: () => ({ dark: true, neutral: 'zinc' }),
+    appearance: () => ({ dark: true, theme: 'mono' }),
     cursorWorkArea: () => CURSOR_AREA,
     createWindow,
     log
@@ -149,7 +149,7 @@ describe('createAlertWindows', () => {
       buildAlertWindowOptions({
         platform: 'darwin',
         dark: true,
-        neutral: 'zinc',
+        theme: 'mono',
         workArea: CURSOR_AREA,
         preloadPath: '/app/out/preload/index.cjs'
       })

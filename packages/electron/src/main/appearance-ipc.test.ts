@@ -2,7 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest'
 import { DEFAULT_APPEARANCE, type Appearance, type AppearanceStore } from './appearance-store'
 import { createAppearanceHandlers } from './appearance-ipc'
 
-const DARK: Appearance = { colorMode: 'dark', primary: 'emerald', neutral: 'zinc' }
+const DARK: Appearance = { colorMode: 'dark', theme: 'mono' }
 const EVENT = { id: 'event' }
 
 function setup(options: { trusted?: boolean; saveError?: Error } = {}): {
@@ -56,7 +56,7 @@ describe('set', () => {
     ['null', null],
     ['a string', 'dark'],
     ['an array', []],
-    ['invalid values', { colorMode: 'purple', primary: 'not-a-color', neutral: 'slate' }]
+    ['invalid values', { colorMode: 'purple', theme: 'not-a-theme' }]
   ])('rejects %s without saving or applying', async (_label, payload) => {
     const { handlers, save, onApplied } = setup()
     await expect(handlers.set(EVENT, payload)).rejects.toThrow('Invalid appearance')

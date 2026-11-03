@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { COLOR_MODES, NEUTRAL_COLORS, PRIMARY_COLORS } from './appearance'
-import {
-  COLOR_MODE_OPTIONS,
-  NEUTRAL_OPTIONS,
-  PRIMARY_OPTIONS,
-  saveErrorToast
-} from './appearance-options'
+import { COLOR_MODES } from './appearance'
+import { COLOR_MODE_OPTIONS, THEME_OPTIONS, saveErrorToast } from './appearance-options'
+import { THEME_IDS } from './theme'
 
 describe('appearance options', () => {
   it('offers exactly System, Light and Dark, in that order', () => {
@@ -13,14 +9,14 @@ describe('appearance options', () => {
     expect(COLOR_MODE_OPTIONS.map(o => o.value).toSorted()).toEqual([...COLOR_MODES].toSorted())
   })
 
-  it('builds primary options only from the allow-list with capitalized labels', () => {
-    expect(PRIMARY_OPTIONS.map(o => o.value)).toEqual([...PRIMARY_COLORS])
-    expect(PRIMARY_OPTIONS.find(o => o.value === 'emerald')?.label).toBe('Emerald')
-  })
-
-  it('builds neutral options only from the allow-list with capitalized labels', () => {
-    expect(NEUTRAL_OPTIONS.map(o => o.value)).toEqual([...NEUTRAL_COLORS])
-    expect(NEUTRAL_OPTIONS.find(o => o.value === 'slate')?.label).toBe('Slate')
+  it('offers every theme, in catalog order, labelled with the preset\'s name and description', () => {
+    expect(THEME_OPTIONS.map(o => o.value)).toEqual([...THEME_IDS])
+    expect(THEME_OPTIONS[0]).toEqual({
+      label: 'Default',
+      value: 'default',
+      description: 'The stock theme, everything inherited.'
+    })
+    expect(THEME_OPTIONS.find(o => o.value === 'parchment')?.label).toBe('Parchment')
   })
 })
 
