@@ -1,6 +1,7 @@
 // The chat's channels and what travels on them, shared by the main module and the chat page,
 // so it stays free of Nuxt, Node and Electron imports.
 import type { ChatEvent, TurnStatus } from './events'
+import { imagesProblem } from './user-message'
 
 export const CHAT_CHANNELS = {
   /** Runs one turn of a chat (`SendRequest`); answers the `TurnResult` once the turn ends. */
@@ -11,10 +12,14 @@ export const CHAT_CHANNELS = {
   event: 'plugin:ai-chat:event'
 } as const
 
-/** What `send` takes: the chat the turn belongs to and the user's message. */
+/**
+ * What `send` takes: the chat the turn belongs to and the user's message, with the images
+ * attached to it as base64 data URLs.
+ */
 export interface SendRequest {
   chatId: string
   prompt: string
+  images?: string[]
 }
 
 /** What `send` answers once the turn has ended. */
@@ -46,14 +51,19 @@ export const newChatId = (): string =>
 
 /**
  * Why `value` is not a `SendRequest`, or `undefined` when it is: an object holding a chat id
- * (`isChatId`) and a prompt that is not blank, at most `MAX_PROMPT_LENGTH` long.
+ * (`isChatId`), a prompt at most `MAX_PROMPT_LENGTH` long and images `imagesProblem`
+ * accepts; the prompt may be blank only when images are attached.
  */
 export function sendRequestProblem(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) return 'The request must be an object.'
-  const { chatId, prompt } = value as Partial<Record<keyof SendRequest, unknown>>
+  const { chatId, prompt, images } = value as Partial<Record<keyof SendRequest, unknown>>
   if (!isChatId(chatId)) return 'The chat id is invalid.'
   if (typeof prompt !== 'string') return 'The message must be text.'
-  if (prompt.trim() === '') return 'The message is empty.'
+  const problem = imagesProblem(images)
+  if (problem !== undefined) return problem
+  if (prompt.trim() === '' && !(Array.isArray(images) && images.length > 0)) {
+    return 'The message is empty.'
+  }
   if (prompt.length > MAX_PROMPT_LENGTH) {
     return `The message is too long (at most ${MAX_PROMPT_LENGTH} characters).`
   }

@@ -7,6 +7,13 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import { createConversation, type Turn } from '../../conversation'
+import { finalReplyText } from '../../reply'
+import ChatCopyButton from '../components/ChatCopyButton.vue'
+import ChatMarkdown from '../components/ChatMarkdown.vue'
+import ChatWorking from '../components/ChatWorking.vue'
+import { createAttachments, IMAGE_TYPES, type AttachmentsState } from '../../attachments'
+import { browserImageReader } from '../image-reader'
+import ChatAttachments from '../components/ChatAttachments.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -17,6 +24,18 @@ const conversation = createConversation(reactive<Turn[]>([]))
 const messages = computed(() => conversation.messages())
 const status = computed(() => conversation.status())
 const input = ref('')
+// The images attached to the next message: picked, pasted or dropped.
+const attachments = createAttachments(
+  browserImageReader,
+  reactive<AttachmentsState>({ images: [], errors: [] })
+)
+const fileInput = ref<HTMLInputElement>()
+const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
+// When the running turn was sent, for the working indicator's elapsed time.
+const turnStartedAt = ref(Date.now())
+
+/** Whether `id` is the reply of the running turn. */
+const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
 
 let unsubscribe: (() => void) | undefined
 
@@ -37,17 +56,42 @@ onBeforeUnmount(() => unsubscribe?.())
 
 async function send(): Promise<void> {
   const prompt = input.value.trim()
-  if (!desktop || prompt === '' || status.value !== 'ready') return
+  if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
-  conversation.send(prompt)
+  const images = attachments.take()
+  turnStartedAt.value = Date.now()
+  conversation.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
-    await desktop.invoke(CHAT_CHANNELS.send, { chatId, prompt } satisfies SendRequest)
+    await desktop.invoke(CHAT_CHANNELS.send, { chatId, prompt, images } satisfies SendRequest)
   } catch (cause) {
     // The message was refused before the turn started: end it here.
     conversation.apply({ type: 'error', text: errorMessage(cause) })
     conversation.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
   }
+}
+
+/** The prompt sends text itself; a message of images only is sent from here. */
+function sendImagesOnly(): void {
+  if (input.value.trim() === '') void send()
+}
+
+function onPaste(event: ClipboardEvent): void {
+  const files = [...(event.clipboardData?.files ?? [])]
+  if (files.length === 0) return
+  event.preventDefault()
+  void attachments.add(files)
+}
+
+function onDrop(event: DragEvent): void {
+  const files = [...(event.dataTransfer?.files ?? [])]
+  if (files.length > 0) void attachments.add(files)
+}
+
+function onFilesPicked(event: Event): void {
+  const element = event.target as HTMLInputElement
+  void attachments.add([...(element.files ?? [])])
+  element.value = ''
 }
 
 async function stop(): Promise<void> {
@@ -100,18 +144,46 @@ async function stop(): Promise<void> {
           :assistant="{ side: 'left', variant: 'naked' }"
           :user="{ side: 'right', variant: 'soft' }"
         >
-          <!-- Plain text for now; errors as alerts. -->
+          <!-- The images sent with a message. -->
+          <template #files="{ parts }">
+            <img
+              v-for="(part, index) in parts"
+              :key="index"
+              :src="part.url"
+              alt="Attached image"
+              class="max-h-48 max-w-64 rounded-md object-contain"
+              data-test="ai-chat-sent-image"
+            >
+          </template>
+
+          <!-- The user's text as is; the reply as markdown, thinking and errors. -->
           <template #content="{ message }">
             <template
               v-for="(part, index) in message.parts"
               :key="`${message.id}-${index}`"
             >
               <p
-                v-if="part.type === 'text'"
+                v-if="part.type === 'text' && message.role === 'user'"
                 class="whitespace-pre-wrap"
               >
                 {{ part.text }}
               </p>
+              <ChatMarkdown
+                v-else-if="part.type === 'text'"
+                :text="part.text"
+                :streaming="part.state === 'streaming'"
+              />
+              <UChatReasoning
+                v-else-if="part.type === 'reasoning'"
+                :text="part.text"
+                :streaming="part.state === 'streaming'"
+                data-test="ai-chat-thinking"
+              >
+                <ChatMarkdown
+                  :text="part.text"
+                  :streaming="part.state === 'streaming'"
+                />
+              </UChatReasoning>
               <UAlert
                 v-else-if="part.type === 'data-error'"
                 color="error"
@@ -121,6 +193,25 @@ async function stop(): Promise<void> {
                 :description="String(part.data)"
               />
             </template>
+            <ChatWorking
+              v-if="isRunningReply(message.id)"
+              :started-at="turnStartedAt"
+              class="mt-2"
+            />
+          </template>
+
+          <!-- Before the reply's first part. -->
+          <template #indicator>
+            <ChatWorking :started-at="turnStartedAt" />
+          </template>
+
+          <!-- Copy the final reply once its turn has ended. -->
+          <template #actions="{ message }">
+            <ChatCopyButton
+              v-if="message.role === 'assistant' && !isRunningReply(message.id) && finalReplyText(message)"
+              :text="finalReplyText(message)!"
+              label="Copy reply"
+            />
           </template>
         </UChatMessages>
 
@@ -138,19 +229,54 @@ async function stop(): Promise<void> {
       v-if="state === 'set'"
       #footer
     >
-      <UContainer class="pb-4">
+      <UContainer
+        class="pb-4"
+        @submit="sendImagesOnly"
+        @dragover.prevent
+        @drop.prevent="onDrop"
+      >
         <UChatPrompt
           v-model="input"
           placeholder="Message Claude"
           autofocus
           data-test="ai-chat-prompt"
           @submit="send"
+          @keydown.enter.exact="sendImagesOnly"
+          @paste="onPaste"
         >
+          <template
+            v-if="attachments.images.length > 0 || attachments.errors.length > 0"
+            #header
+          >
+            <ChatAttachments
+              :images="attachments.images"
+              :errors="attachments.errors"
+              @remove="attachments.remove"
+            />
+          </template>
+
           <template #footer>
+            <input
+              ref="fileInput"
+              type="file"
+              multiple
+              :accept="IMAGE_TYPES.join(',')"
+              class="hidden"
+              data-test="ai-chat-file-input"
+              @change="onFilesPicked"
+            >
+            <UButton
+              icon="i-lucide-paperclip"
+              color="neutral"
+              variant="ghost"
+              aria-label="Attach images"
+              data-test="ai-chat-attach"
+              @click="fileInput?.click()"
+            />
             <span class="text-xs text-dimmed">Enter to send, Shift+Enter for a new line</span>
             <UChatPromptSubmit
               :status="status"
-              :disabled="input.trim() === ''"
+              :disabled="!canSend"
               class="ms-auto"
               @stop="stop"
             />
