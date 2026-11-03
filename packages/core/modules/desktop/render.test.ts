@@ -188,12 +188,12 @@ describe('renderAppConfig', () => {
   it('exports the declared desktop section, frozen', async () => {
     const config = await evaluate(renderAppConfig({
       backgroundMode: true,
-      tray: { icon: 'build/tray "Template".png', tooltip: 'Indaface' },
+      tray: { icon: 'build/tray "Template".png', tooltip: 'Example App' },
       openAtLogin: { default: true }
     }))
     expect(config).toEqual({
       backgroundMode: true,
-      tray: { icon: 'build/tray "Template".png', tooltip: 'Indaface' },
+      tray: { icon: 'build/tray "Template".png', tooltip: 'Example App' },
       openAtLogin: { default: true }
     })
     expect(Object.isFrozen(config)).toBe(true)

@@ -154,7 +154,7 @@ describe('desktop collector module', () => {
   it('writes the app\'s desktop section to app-config.mjs', async () => {
     const desktop: DesktopAppConfig = {
       backgroundMode: true,
-      tray: { icon: 'build/trayTemplate.png', tooltip: 'Indaface' },
+      tray: { icon: 'build/trayTemplate.png', tooltip: 'Example App' },
       openAtLogin: { default: true }
     }
     const read = await generateWith({ desktop })
