@@ -52,7 +52,7 @@ interface TranscriptEntry {
 
 /**
  * The turns of a saved transcript (the SDK's JSONL entries), for the chat page: each user
- * message starts a turn, and the text and thinking blocks of the replies that follow are its
+ * message (its text and images) starts a turn, and the text and thinking blocks of the replies that follow are its
  * items. Tool results, meta and subagent (sidechain) messages, and unreadable entries are
  * skipped.
  */
@@ -66,8 +66,15 @@ export function transcriptTurns(entries: readonly unknown[]): Turn[] {
 
     if (entry.type === 'user') {
       const prompt = userText(content)
-      if (prompt !== undefined) {
-        turns.push({ id: `turn-${turns.length + 1}`, prompt, status: 'completed', items: [] })
+      const images = userImages(content)
+      if (prompt !== undefined || images.length > 0) {
+        turns.push({
+          id: `turn-${turns.length + 1}`,
+          prompt: prompt ?? '',
+          ...(images.length > 0 && { images }),
+          status: 'completed',
+          items: []
+        })
       }
     } else if (entry.type === 'assistant' && Array.isArray(content)) {
       const turn = turns.at(-1)
@@ -90,6 +97,18 @@ function userText(content: unknown): string | undefined {
     return type === 'text' && typeof text === 'string' ? [text] : []
   })
   return texts.length === 0 ? undefined : texts.join('\n')
+}
+
+/** The images of a user message, as base64 data URLs. */
+function userImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  return content.flatMap((block: unknown) => {
+    const { type, source } = (block ?? {}) as { type?: unknown; source?: unknown }
+    const { type: kind, media_type: mediaType, data } = (source ?? {}) as Record<string, unknown>
+    return type === 'image' && kind === 'base64' && typeof mediaType === 'string' && typeof data === 'string'
+      ? [`data:${mediaType};base64,${data}`]
+      : []
+  })
 }
 
 /** The item a reply's content block shows as: text or thinking, or `undefined`. */

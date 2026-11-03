@@ -88,6 +88,36 @@ describe('transcript turns', () => {
     ])
   })
 
+  it('keeps the images sent with a message, even with no text, as data URLs', () => {
+    const image = (data: string) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data }
+    })
+    const turns = transcriptTurns([
+      user('u1', [image('AAAA'), { type: 'text', text: 'What is this?' }]),
+      assistant('a1', [{ type: 'text', text: 'A square.' }]),
+      user('u2', [image('BBBB')]),
+      assistant('a2', [{ type: 'text', text: 'A circle.' }])
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'turn-1',
+        prompt: 'What is this?',
+        images: ['data:image/png;base64,AAAA'],
+        status: 'completed',
+        items: [{ id: 'a1:0', kind: 'text', text: 'A square.', streaming: false }]
+      },
+      {
+        id: 'turn-2',
+        prompt: '',
+        images: ['data:image/png;base64,BBBB'],
+        status: 'completed',
+        items: [{ id: 'a2:0', kind: 'text', text: 'A circle.', streaming: false }]
+      }
+    ])
+  })
+
   it('ignores entries it cannot read', () => {
     expect(
       transcriptTurns([

@@ -84,7 +84,7 @@ Channels:
 - `plugin:ai-chat:chats` answers the saved chats (`{ id, title, createdAt, updatedAt }`), most
   recently active first.
 - `plugin:ai-chat:open-chat` (a chat id) answers `{ chat, turns }`, the turns rebuilt from the
-  saved transcript (user messages, reply text and thinking), or `null` for an unknown chat.
+  saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
   entry, its transcripts, its local copy and its folder.
 
