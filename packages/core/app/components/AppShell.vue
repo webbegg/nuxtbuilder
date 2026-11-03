@@ -1,7 +1,13 @@
 <template>
   <UApp>
-    <UDashboardGroup>
-      <UDashboardSidebar>
+    <!-- A fixed width, not a share of the window: on macOS the header loses 5rem to the traffic
+         lights, and a narrow window would push the logo into the navbar. -->
+    <UDashboardGroup unit="rem">
+      <UDashboardSidebar
+        :default-size="16"
+        :min-size="16"
+        :max-size="20"
+      >
         <template #header>
           <div class="drag-region app-sidebar-header flex w-full items-center">
             <NuxtLink
