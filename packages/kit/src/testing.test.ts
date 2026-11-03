@@ -44,6 +44,13 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('keeps the size the alert was opened with, when one was given', () => {
+    const ctx = fakeDesktopMainContext()
+    ctx.alerts.open('/hello/alert', { n: 1 }, { width: 500 })
+    ctx.alerts.update({ n: 2 })
+    expect(ctx.alert).toEqual({ route: '/hello/alert', data: { n: 2 }, size: { width: 500 } })
+  })
+
   it('keeps secrets and stored values in memory, storing copies', async () => {
     const ctx = fakeDesktopMainContext()
     const value = { ids: ['a'] }

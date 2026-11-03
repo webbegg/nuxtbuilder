@@ -210,7 +210,7 @@ and an in-memory file system for the storage.
 id; `registerPluginContributions` hands each plugin `alerts` bound to its id, and `openExternal`
 (`shell.openExternal`, `http:` and `https:` only).
 
-- **Options** (`buildAlertWindowOptions`): 420 × 360, centered on the work area of the display
+- **Options** (`buildAlertWindowOptions`): 420 × 360 by default (`ALERT_WINDOW_SIZE`), centered on the work area of the display
   under the cursor (`screen.getDisplayNearestPoint(screen.getCursorScreenPoint())`), frameless,
   not resizable, minimizable or full-screenable, skipped in the taskbar, created hidden with the
   appearance's background color and the same sandboxed preload as the main window. On macOS it is
@@ -218,8 +218,12 @@ id; `registerPluginContributions` hands each plugin `alerts` bound to its id, an
 - After creation: `setAlwaysOnTop(true, 'screen-saver')` and `setVisibleOnAllWorkspaces(true,
   { visibleOnFullScreen: true, skipTransformProcessType: true })` (the last keeps a background
   app's Dock icon hidden), then `showInactive()` on `ready-to-show`, so it never takes focus.
-- `open(route, data)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
-  refused), creates the window or reuses the open one (loading the route again only if it
+- `open(route, data, size?)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
+  refused) inside the plugin's own pages (`/<id>` and below, checked after `..` segments resolve), so a
+  plugin cannot open another plugin's page. `size` (`resolveAlertSize`) takes the default for each
+  dimension left out, rounds the others and keeps them within `ALERT_WINDOW_BOUNDS` (280–960 ×
+  160–800); a dimension that is not a finite number throws. It applies when the window is created; a
+  reused window keeps its size. `open` creates the window or reuses the open one (loading the route again only if it
   changed), and sends `data` on `desktop:alert-data`; the preload exposes it as
   `window.desktop.onAlertData`, receive-only. The host keeps the latest data of each open alert
   and sends it again whenever the alert's page finishes loading (`did-finish-load`), so the data

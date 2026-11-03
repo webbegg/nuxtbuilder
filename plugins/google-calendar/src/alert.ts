@@ -1,6 +1,6 @@
 // Shared by the main module and the alert page: keep it free of `nuxt` and Electron imports.
 
-/** The page the alert window shows (added by module.ts). */
+/** The page the alert window shows (added by module.ts with `ctx.addAlertPage('alert', ...)`). */
 export const ALERT_ROUTE = '/google-calendar/alert'
 
 /** The plugin's IPC channels, all declared in module.ts. */

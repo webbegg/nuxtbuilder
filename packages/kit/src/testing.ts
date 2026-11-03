@@ -2,6 +2,7 @@
 // tests. Like `@nuxtbuilder/kit/main`, it depends on neither a test runner nor Electron.
 
 import type {
+  DesktopAlertSize,
   DesktopLifecycleHook,
   DesktopMainContext,
   DesktopMainHandler,
@@ -16,8 +17,11 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
   hooks: { start: DesktopLifecycleHook[]; stop: DesktopLifecycleHook[]; resume: DesktopLifecycleHook[] }
   /** The tray items as last set (none once cleared). */
   trayItems: readonly DesktopTrayItem[]
-  /** The open alert's route and latest data, or `undefined` when it is closed. */
-  alert: { route: string; data: unknown } | undefined
+  /**
+   * The open alert's route, latest data and the size it was opened with (only when
+   * given), or `undefined` when it is closed.
+   */
+  alert: { route: string; data: unknown; size?: DesktopAlertSize } | undefined
   /** The URLs given to `openExternal`, in order. */
   openedUrls: string[]
   /** What `secrets` holds. */
@@ -90,7 +94,8 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       clear: () => void (ctx.trayItems = [])
     },
     alerts: {
-      open: (route, data) => void (ctx.alert = { route, data }),
+      open: (route, data, size) =>
+        void (ctx.alert = size === undefined ? { route, data } : { route, data, size }),
       update: (data) => void (ctx.alert &&= { ...ctx.alert, data }),
       close: () => void (ctx.alert = undefined)
     },

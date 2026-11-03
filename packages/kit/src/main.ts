@@ -91,13 +91,25 @@ export interface DesktopAlerts {
   /**
    * Shows the alert on `route` (an app path such as `/my-plugin/alert`) with `data`.
    * When the plugin's alert is already open it is reused: it navigates if `route`
-   * changed and receives `data`. Throws for a route that is not an app path.
+   * changed and receives `data`. Throws for a route that is not an app path or that is
+   * outside the plugin's own pages (`/<id>` and below).
+   *
+   * `size` sets the window's size in pixels when the alert opens (an open alert keeps
+   * its size). Each dimension left out takes the default, 420 × 360; the host keeps it
+   * within 280–960 wide and 160–800 high. Throws for a dimension that is not a finite
+   * number.
    */
-  open(route: string, data: unknown): void
+  open(route: string, data: unknown, size?: DesktopAlertSize): void
   /** Sends new `data` to the open alert page; does nothing when no alert is open. */
   update(data: unknown): void
   /** Closes the alert; does nothing when none is open. */
   close(): void
+}
+
+/** The size an alert opens at, in pixels; see `DesktopAlerts.open`. */
+export interface DesktopAlertSize {
+  width?: number
+  height?: number
 }
 
 /** Where and how to sign in, for `signIn`: an OAuth 2.0 provider with a loopback redirect. */

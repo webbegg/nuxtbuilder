@@ -7,10 +7,14 @@
     ".": "./src/index.ts",
     "./main": "./src/main.ts",
     "./shared": "./src/shared.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./eslint": "./presets/eslint.mjs",
+    "./tsconfig.plugin.json": "./presets/tsconfig.plugin.json",
+    "./vitest": "./presets/vitest.mjs"
   },
   "files": [
-    "src"
+    "src",
+    "presets"
   ],
   "scripts": {
     "lint": "eslint .",
@@ -18,8 +22,22 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@eslint/js": "^10.0.1",
     "@nuxt/schema": "^4.1.0",
-    "nuxt": "^4.1.0"
+    "nuxt": "^4.1.0",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  },
+  "peerDependenciesMeta": {
+    "@eslint/js": {
+      "optional": true
+    },
+    "typescript-eslint": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,9 +1,39 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
+import type { DesktopAlertSize } from '@nuxtbuilder/kit/main'
 import type { ThemeId } from './appearance-store'
 import { resolveWindowColors } from './window-chrome'
 
-/** The alert's fixed size; the page scrolls when it lists more meetings than fit. */
+/** The alert's default size; the page scrolls when its content does not fit. */
 export const ALERT_WINDOW_SIZE = { width: 420, height: 360 } as const
+
+/** The bounds the host keeps a plugin's alert size within. */
+export const ALERT_WINDOW_BOUNDS = {
+  min: { width: 280, height: 160 },
+  max: { width: 960, height: 800 }
+} as const
+
+/**
+ * The size an alert opens at: each dimension `size` gives, rounded and kept within
+ * `ALERT_WINDOW_BOUNDS`, and the default for the others. Throws, naming the plugin, for a
+ * dimension that is not a finite number.
+ */
+export function resolveAlertSize(
+  pluginId: string,
+  size: DesktopAlertSize = {}
+): { width: number; height: number } {
+  const dimension = (name: 'width' | 'height'): number => {
+    const value: unknown = size[name]
+    if (value === undefined) return ALERT_WINDOW_SIZE[name]
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error(
+        `Plugin "${pluginId}": the alert ${name} must be a finite number of pixels, got ${JSON.stringify(value) ?? String(value)}.`
+      )
+    }
+    const { min, max } = ALERT_WINDOW_BOUNDS
+    return Math.min(max[name], Math.max(min[name], Math.round(value)))
+  }
+  return { width: dimension('width'), height: dimension('height') }
+}
 
 export interface AlertWindowOptionsInput {
   platform: NodeJS.Platform
@@ -12,6 +42,8 @@ export interface AlertWindowOptionsInput {
   /** Work area of the display the alert appears on (the one under the cursor). */
   workArea: Rectangle
   preloadPath: string
+  /** The window's size; `ALERT_WINDOW_SIZE` when omitted. */
+  size?: { width: number; height: number }
 }
 
 /** Centers `size` on `area`, never starting left of or above it. */
@@ -26,7 +58,7 @@ function centerOn(
 }
 
 /**
- * BrowserWindow options for an alert: frameless, fixed, above everything and on every
+ * BrowserWindow options for an alert: frameless, fixed-size, above everything and on every
  * workspace. It is created hidden and shown with `showInactive()`, so it never takes
  * keyboard focus from what the user is typing. On macOS it is a non-activating panel,
  * which also lets it float over full-screen apps.
@@ -36,11 +68,13 @@ export function buildAlertWindowOptions({
   dark,
   theme,
   workArea,
-  preloadPath
+  preloadPath,
+  size = ALERT_WINDOW_SIZE
 }: AlertWindowOptionsInput): BrowserWindowConstructorOptions {
   return {
-    ...ALERT_WINDOW_SIZE,
-    ...centerOn(workArea, ALERT_WINDOW_SIZE),
+    width: size.width,
+    height: size.height,
+    ...centerOn(workArea, size),
     ...(platform === 'darwin' ? { type: 'panel' } : {}),
     frame: false,
     show: false,
@@ -99,7 +133,7 @@ export interface AlertWindowsOptions {
 
 /** One plugin's alert window, as the main-module context exposes it. */
 export interface PluginAlerts {
-  open(route: string, data: unknown): void
+  open(route: string, data: unknown, size?: DesktopAlertSize): void
   update(data: unknown): void
   close(): void
 }
@@ -111,13 +145,23 @@ export interface AlertWindows {
   owns(window: unknown): boolean
 }
 
-/** Resolves `route` on `origin`, refusing anything that is not a path of the app. */
+/**
+ * Resolves `route` on `origin`, refusing anything that is not a path of the app or that
+ * leaves the plugin's own page namespace (`/<id>` and below), so one plugin cannot open
+ * another plugin's page. The check runs on the resolved path, after `..` segments.
+ */
 function appUrl(origin: string, route: unknown, pluginId: string): string {
   const url =
     typeof route === 'string' && route.startsWith('/') ? new URL(route, origin) : undefined
   if (!url || url.origin !== origin) {
     throw new Error(
       `Plugin "${pluginId}": the alert route must be an app path such as "/${pluginId}/alert", got ${JSON.stringify(route)}.`
+    )
+  }
+  const prefix = `/${pluginId}/`
+  if (url.pathname !== `/${pluginId}` && !url.pathname.startsWith(prefix)) {
+    throw new Error(
+      `Plugin "${pluginId}": the alert route must live under "${prefix}", got ${JSON.stringify(route)}.`
     )
   }
   return url.href
@@ -153,13 +197,19 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
     })
   }
 
-  const create = (id: string, url: string, data: unknown): void => {
+  const create = (
+    id: string,
+    url: string,
+    data: unknown,
+    size: { width: number; height: number }
+  ): void => {
     const window = options.createWindow(
       buildAlertWindowOptions({
         ...options.appearance(),
         platform: options.platform,
         workArea: options.cursorWorkArea(),
-        preloadPath: options.preloadPath
+        preloadPath: options.preloadPath,
+        size
       })
     )
     windows.add(window)
@@ -184,10 +234,12 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
 
   return {
     forPlugin: (id) => ({
-      open(route, data) {
+      open(route, data, size) {
         const url = appUrl(origin, route, id)
+        const windowSize = resolveAlertSize(id, size)
         const entry = current(id)
-        if (!entry) return create(id, url, data)
+        // The size applies when the window is created: an open alert keeps its own.
+        if (!entry) return create(id, url, data, windowSize)
         entry.data = data
         if (entry.url !== url) {
           // The new page gets the data once it has loaded.
