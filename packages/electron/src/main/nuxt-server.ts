@@ -153,23 +153,56 @@ interface ErrorLog {
   error(...args: unknown[]): void
 }
 
-/** Runs `close`, but never waits longer than `ms` and never throws. */
+/** One thing to close on the way out, named for the log (such as "the Nuxt server"). */
+export interface ShutdownPart {
+  name: string
+  close: () => Promise<void>
+}
+
+/**
+ * Closes every part side by side, but never waits longer than `ms` and never throws. A part
+ * that fails is logged by name; on a timeout, the log names the parts still closing.
+ */
 export async function closeWithTimeout(
-  close: () => Promise<void>,
+  parts: readonly ShutdownPart[],
   ms: number,
   log: ErrorLog = console
 ): Promise<'closed' | 'timeout' | 'error'> {
-  try {
-    await withTimeout(close(), ms, `Timed out after ${ms}ms closing the Nuxt server`)
-    return 'closed'
-  } catch (error) {
-    log.error('[nuxt] failed to close cleanly', error)
-    return error instanceof TimeoutError ? 'timeout' : 'error'
+  const closing = new Set<string>()
+  let failed = false
+  const all = Promise.all(
+    parts.map(async ({ name, close }) => {
+      closing.add(name)
+      try {
+        await close()
+      } catch (error) {
+        failed = true
+        log.error(`[shutdown] ${name} failed to close`, error)
+      } finally {
+        closing.delete(name)
+      }
+    })
+  )
+  let timer: NodeJS.Timeout | undefined
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), ms)
+  })
+  const outcome = await Promise.race([all.then(() => 'done' as const), timedOut])
+  clearTimeout(timer)
+  if (outcome === 'timeout') {
+    const names = [...closing].join(' and ')
+    log.error(
+      '[shutdown] did not close cleanly',
+      new TimeoutError(`Timed out after ${ms}ms waiting for ${names} to close`)
+    )
+    return 'timeout'
   }
+  return failed ? 'error' : 'closed'
 }
 
 export interface QuitHandlerOptions {
-  close: () => Promise<void>
+  /** What to close before quitting. */
+  close: readonly ShutdownPart[]
   quit: () => void
   timeoutMs: number
   log?: ErrorLog

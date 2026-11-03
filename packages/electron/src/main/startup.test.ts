@@ -920,6 +920,25 @@ describe('startup: plugin stop hooks', () => {
     expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
     // The hung hook does not keep the server from closing.
     expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[shutdown] did not close cleanly',
+      expect.objectContaining({ message: 'Timed out after 5000ms waiting for the plugin stop hooks to close' })
+    )
+  })
+
+  it('names the Nuxt server, not the plugins, when the server is what does not close', async () => {
+    const ctx = await started({
+      plugins: [plugin('a', ({ onStop }) => onStop(() => {}))]
+    })
+    vi.mocked(ctx.nuxt.close).mockImplementation(() => new Promise(() => {}))
+    vi.useFakeTimers()
+    quitNow(ctx)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[shutdown] did not close cleanly',
+      expect.objectContaining({ message: 'Timed out after 5000ms waiting for the Nuxt server to close' })
+    )
   })
 })
 

@@ -6,7 +6,8 @@ import {
   closeWithTimeout,
   createQuitHandler,
   describeStartupError,
-  type NuxtServer
+  type NuxtServer,
+  type ShutdownPart
 } from './nuxt-server'
 import type { RegisteredPlugins } from './plugin-contributions'
 import { buildTrayMenu, type TrayHandle, type TrayOptions } from './tray-menu'
@@ -157,16 +158,18 @@ export async function startMain(deps: StartupDeps): Promise<void> {
 
   // Set once the plugins registered; until then there are no stop hooks to run.
   let plugins: RegisteredPlugins | undefined
+  const server: ShutdownPart = { name: 'the Nuxt server', close: () => nuxt.close() }
   // Stops the plugins and closes the server (Nitro `close` hooks) side by side, so a stop
-  // hook that hangs cannot keep the server from closing; the caller bounds the whole.
-  const shutdown = async (): Promise<void> => {
-    await Promise.all([plugins?.stop(), nuxt.close()])
-  }
+  // hook that hangs cannot keep the server from closing; a timeout names what still runs.
+  const shutdown: ShutdownPart[] = [
+    { name: 'the plugin stop hooks', close: async () => plugins?.stop() },
+    server
+  ]
 
   // Electron owns the server and the plugins: shut them down before quitting.
   app.on(
     'before-quit',
-    createQuitHandler({ close: shutdown, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS })
+    createQuitHandler({ close: shutdown, quit: () => app.quit(), timeoutMs: SHUTDOWN_TIMEOUT_MS, log })
   )
 
   const origin = new URL(nuxtUrl).origin
@@ -183,7 +186,7 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     const { title, content } = describeIpcRegistrationError(error)
     deps.showErrorBox(title, content)
     // exit() skips before-quit, so stop the server here to run its Nitro close hooks.
-    await closeWithTimeout(nuxt.close, SHUTDOWN_TIMEOUT_MS, log)
+    await closeWithTimeout([server], SHUTDOWN_TIMEOUT_MS, log)
     app.exit(1)
     return
   }

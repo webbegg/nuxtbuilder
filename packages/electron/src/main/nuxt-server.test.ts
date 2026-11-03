@@ -205,34 +205,51 @@ describe('closeWithTimeout', () => {
   const log = (): { error: Mock<(...args: unknown[]) => void> } => ({
     error: vi.fn<(...args: unknown[]) => void>()
   })
+  const part = (name: string, close: () => Promise<void>) => ({ name, close })
+  const hang = (): Promise<void> => new Promise(() => {})
 
-  it('resolves "closed" when close finishes in time', async () => {
-    expect(await closeWithTimeout(async () => {}, 1000, log())).toBe('closed')
+  it('resolves "closed" when every part closes in time', async () => {
+    expect(await closeWithTimeout([part('the Nuxt server', async () => {})], 1000, log())).toBe('closed')
   })
 
-  it('resolves "timeout" and logs when close hangs', async () => {
+  it('resolves "timeout" and logs, naming only the parts that did not close in time', async () => {
     const l = log()
-    expect(await closeWithTimeout(() => new Promise(() => {}), 30, l)).toBe('timeout')
+    const parts = [part('the Nuxt server', async () => {}), part('the plugin stop hooks', hang)]
+    expect(await closeWithTimeout(parts, 30, l)).toBe('timeout')
     expect(l.error).toHaveBeenCalledOnce()
+    expect(l.error).toHaveBeenCalledWith(
+      '[shutdown] did not close cleanly',
+      expect.objectContaining({ message: 'Timed out after 30ms waiting for the plugin stop hooks to close' })
+    )
   })
 
-  it('resolves "error" and logs when close rejects', async () => {
+  it('names every part still closing when several time out', async () => {
     const l = log()
-    const result = await closeWithTimeout(() => Promise.reject(new Error('x')), 1000, l)
+    const parts = [part('the Nuxt server', hang), part('the plugin stop hooks', hang)]
+    await closeWithTimeout(parts, 30, l)
+    expect(l.error.mock.calls[0]![1]).toMatchObject({
+      message: 'Timed out after 30ms waiting for the Nuxt server and the plugin stop hooks to close'
+    })
+  })
+
+  it('resolves "error" and logs, naming the part, when one rejects', async () => {
+    const l = log()
+    const failure = new Error('x')
+    const result = await closeWithTimeout([part('the Nuxt server', () => Promise.reject(failure))], 1000, l)
     expect(result).toBe('error')
-    expect(l.error).toHaveBeenCalledOnce()
+    expect(l.error).toHaveBeenCalledWith('[shutdown] the Nuxt server failed to close', failure)
   })
 
   it('reports "error" for a close failure whose message looks like a timeout', async () => {
     const failure = (): Promise<void> =>
       Promise.reject(new Error('Timed out talking to the database'))
-    expect(await closeWithTimeout(failure, 1000, log())).toBe('error')
+    expect(await closeWithTimeout([part('the Nuxt server', failure)], 1000, log())).toBe('error')
   })
 
   it('does not leave the timer pending after a fast close', async () => {
     vi.useFakeTimers()
     try {
-      await closeWithTimeout(async () => {}, 5000, log())
+      await closeWithTimeout([part('the Nuxt server', async () => {})], 5000, log())
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       vi.useRealTimers()
@@ -250,7 +267,7 @@ describe('createQuitHandler', () => {
     const order: string[] = []
     const close = vi.fn(async () => void order.push('close'))
     const quit = vi.fn(() => void order.push('quit'))
-    const handler = createQuitHandler({ close, quit, timeoutMs: 1000, log: silent })
+    const handler = createQuitHandler({ close: [{ name: 'the app', close }], quit, timeoutMs: 1000, log: silent })
 
     const first = event()
     handler(first)
@@ -262,7 +279,7 @@ describe('createQuitHandler', () => {
   it('lets the quit it triggered pass through', async () => {
     const quit = vi.fn()
     const handler = createQuitHandler({
-      close: async () => {},
+      close: [{ name: 'the app', close: async () => {} }],
       quit,
       timeoutMs: 1000,
       log: silent
@@ -280,7 +297,7 @@ describe('createQuitHandler', () => {
     let release!: () => void
     const close = vi.fn(() => new Promise<void>((r) => (release = r)))
     const quit = vi.fn()
-    const handler = createQuitHandler({ close, quit, timeoutMs: 1000, log: silent })
+    const handler = createQuitHandler({ close: [{ name: 'the app', close }], quit, timeoutMs: 1000, log: silent })
 
     handler(event())
     const second = event()
@@ -295,7 +312,7 @@ describe('createQuitHandler', () => {
   it('still quits when close hangs past the timeout', async () => {
     const quit = vi.fn()
     const handler = createQuitHandler({
-      close: () => new Promise(() => {}),
+      close: [{ name: 'the app', close: () => new Promise(() => {}) }],
       quit,
       timeoutMs: 30,
       log: silent
