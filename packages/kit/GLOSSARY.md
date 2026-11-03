@@ -19,8 +19,14 @@ What a plugin hands the framework at build time through a hook, such as its main
 _Avoid_: Registration, manifest entry
 
 **Channel**:
-A named IPC message, `plugin:<id>:<name>`, that the plugin declares and the renderer may invoke.
+A named IPC message, `plugin:<id>:<name>`, that the plugin declares and the renderer may invoke,
+or listen to when the main module pushes on it.
 _Avoid_: Event, topic, IPC route
+
+**Push channel**:
+The way a main module sends data to the plugin's own open pages without being asked: `ctx.push`
+on a declared channel, received by `window.desktop.onPush`. Pages of other plugins never get it.
+_Avoid_: Event bus, broadcast, subscription, stream
 
 **Main module**:
 The plugin's Electron main-process half: a register function, typed by `defineDesktopMain`, that
@@ -28,8 +34,8 @@ receives the main context.
 _Avoid_: Backend, main plugin, server half
 
 **Main context**:
-The `DesktopMainContext` the host passes to a main module: handlers, hooks, tray, alerts,
-secrets, storage, sign-in, plugin options and the development seed.
+The `DesktopMainContext` the host passes to a main module: handlers, the push channel, hooks,
+tray, alerts, secrets, storage, sign-in, plugin options and the development seed.
 _Avoid_: Host API, plugin API
 
 **Plugin options**:

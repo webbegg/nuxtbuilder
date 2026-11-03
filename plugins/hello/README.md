@@ -10,11 +10,13 @@ all through `defineDesktopPlugin` from `@nuxtbuilder/kit`:
 | Composable `useHello()` | `src/runtime/composables/useHello.ts` | `addImportsDir` (plain `nuxt/kit`) |
 | Route `GET /api/_hello/greeting` | `src/runtime/server/greeting.get.ts` | `ctx.addServerRoute` enforces the `/api/_hello/` prefix |
 | IPC handler `plugin:hello:greet` | `src/main.ts` | `main: { entry, channels }` + `defineDesktopMain` |
+| Push on `plugin:hello:greeted` | `src/main.ts`, `src/runtime/composables/useHello.ts` | `ctx.push` in the main module, `window.desktop.onPush` in the page |
 | Section in Settings → General | `src/runtime/settings/GeneralSection.vue` | `ctx.addGeneralSettingsSection` |
 
-`src/module.ts` wires it together. The page shows the API result and the IPC result;
-the IPC call goes through `window.desktop.invoke` and falls back to a message when the
-page runs in a plain browser.
+`src/module.ts` wires it together. The page shows the API result, the IPC result and the
+number of greetings the main process pushes after each greeting; the IPC call goes through
+`window.desktop.invoke`, the push arrives through `window.desktop.onPush`, and both fall back
+to a message when the page runs in a plain browser.
 
 ## Using it
 

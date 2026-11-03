@@ -58,6 +58,11 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
 export interface PluginServices {
   /** The plugin's own alert window (see `createAlertWindows`). */
   alerts: DesktopAlerts
+  /**
+   * Sends a push to the windows that show the plugin's own pages (see `createPluginPush`).
+   * Only channels the plugin declared reach it.
+   */
+  push: DesktopMainContext['push']
   /** Opens a URL in the system browser (Electron's `shell.openExternal`); only http(s) URLs reach it. */
   openExternal: (url: string) => Promise<void>
   /** The host's system-browser sign-in. */
@@ -133,7 +138,8 @@ class PluginContributionError extends Error {
  * `onStart`, `onStop`, `onResume` and `onClockChange` follow the same rule as `handle`; `tray` and
  * `alerts`, `secrets` and `storage` are bound to the plugin's own id and work at any time,
  * so a plugin cannot change another plugin's items or alert, or read its secrets or
- * stored values. `signIn`
+ * stored values. `push` also works at any time, only on the plugin's declared channels,
+ * and reaches only the plugin's own pages. `signIn`
  * and `openExternal` also work at any time; `openExternal` only opens http(s) URLs.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
@@ -185,8 +191,18 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     const services = servicesFor(id)
     const openExternal = services.openExternal ?? unavailableOpenExternal
     const signIn = services.signIn ?? signInUnavailable
+    const push = services.push ?? unavailablePush(id)
     const ctx: DesktopMainContext = {
       handle,
+      push: (channel, data) => {
+        if (!declared.has(channel)) {
+          throw new PluginContributionError(
+            `Plugin "${id}" tried to push on undeclared channel "${channel}". ` +
+              'Declare it in the plugin `main.channels` option.'
+          )
+        }
+        push(channel, data)
+      },
       onStart: hook('onStart', state.start),
       onStop: hook('onStop', state.stop),
       onResume: hook('onResume', state.resume),
@@ -332,6 +348,15 @@ function unavailableAlerts(id: string): DesktopAlerts {
     )
   }
   return { open: fail, update: fail, close: fail }
+}
+
+/** For hosts without a push channel: every push fails, naming the plugin. */
+function unavailablePush(id: string): DesktopMainContext['push'] {
+  return () => {
+    throw new PluginContributionError(
+      `Plugin "${id}": the push channel is not available in this host.`
+    )
+  }
 }
 
 async function unavailableOpenExternal(): Promise<void> {

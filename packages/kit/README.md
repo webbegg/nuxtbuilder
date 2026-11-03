@@ -76,6 +76,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | Member | Behavior |
 | --- | --- |
 | `handle(channel, handler)` | Only accepts declared channels; runs behind the trusted-sender check |
+| `push(channel, data)` | The push channel: sends `data` on a declared channel to every window that shows one of the plugin's own pages (`/<id>` and below) on the app's origin; other windows and other plugins' pages never get it. Throws for an undeclared channel. `data` must survive structured cloning. A push reaches only the pages open at that moment (nothing is kept for a later subscriber). The page listens with `window.desktop.onPush(channel, listener)`, which returns the unsubscribe function |
 | `onStart(hook)` | Runs once the host is ready (every plugin registered), with or without a window. A failure fails the startup |
 | `onStop(hook)` | Runs when the app quits, within the host's shutdown timeout. A failure is logged |
 | `onResume(hook)` | Runs when the system wakes from sleep. A failure is logged |
@@ -89,7 +90,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
 | `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none), typed `DesktopPluginOptionValues` (`Readonly<Record<string, unknown>>`, exported by `@nuxtbuilder/kit` and `@nuxtbuilder/kit/main`). Check each value's type before using it |
 
-`handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
+`handle` and the `on*` hooks may only be called while `register` runs; `push`, `tray`, `alerts`,
 `openExternal`, `signIn`, `secrets`, `storage` and `options` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
@@ -225,8 +226,9 @@ try {
 ## `fakeDesktopMainContext` (`@nuxtbuilder/kit/testing`)
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
-dependency. It works in memory and records the registered `handlers` and `hooks`, the last
-`trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+dependency. It works in memory and records the registered `handlers` and `hooks`, the
+`pushed` events in order (`{ channel, data }`, `data` a structured clone, so data that cannot be
+cloned throws as on the host), the last `trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
 unless given, `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`), and
 `options` is `{}` unless given (`fakeDesktopMainContext({ options: { ... } })`).
 `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See

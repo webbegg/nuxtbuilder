@@ -61,6 +61,27 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('records the pushes in order, as copies, like the host sends them', () => {
+    const ctx = fakeDesktopMainContext()
+    const data = { delta: 'Hi' }
+    defineDesktopMain(({ push }) => {
+      push('plugin:chat:event', data)
+      push('plugin:chat:done', 1)
+    })(ctx)
+    data.delta = 'changed after the push'
+
+    expect(ctx.pushed).toEqual([
+      { channel: 'plugin:chat:event', data: { delta: 'Hi' } },
+      { channel: 'plugin:chat:done', data: 1 }
+    ])
+  })
+
+  it('throws for a push whose data does not survive structured cloning, as the host does', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(() => ctx.push('plugin:chat:event', { run: () => {} })).toThrow()
+    expect(ctx.pushed).toEqual([])
+  })
+
   it('keeps the size the alert was opened with, when one was given', () => {
     const ctx = fakeDesktopMainContext()
     ctx.alerts.open('/hello/alert', { n: 1 }, { width: 500 })
