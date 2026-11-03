@@ -10,6 +10,10 @@ key, set in Settings → General.
 | Engine: runs each turn through the Claude Agent SDK, one running turn per chat | `src/engine.ts` |
 | Event translator: SDK messages → chat events (ported from cclient) | `src/events.ts` |
 | Chat channels, their requests and the pushed events | `src/chat.ts` |
+| Models and effort: their channels, checks and query options (ported from cclient) | `src/models.ts` |
+| The models the key can use, listed once from the SDK | `src/model-catalog.ts` |
+| Why a turn failed: a bad key, a rate limit, a network failure... | `src/turn-errors.ts` |
+| The prompt's model and effort selects | `src/model-picker.ts`, `src/runtime/components/ModelPicker.vue` |
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
 | The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
 | Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
@@ -43,6 +47,12 @@ in a child process:
   `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
 - The SDK keeps its local transcripts in `<dataDirectory>/claude` (`CLAUDE_CONFIG_DIR`), never in
   `~/.claude`.
+
+A turn that fails pushes an `error` event, then ends as `error`. The error starts with why it
+failed, then the agent's own text: Anthropic refused the API key, the rate limit was reached, the
+account has no credit, the API is overloaded or failing, the model is not available to the key,
+or the API could not be reached (the agent's retries got no answer, or it could not connect). The
+page shows it as a part of the reply, so the prompt stays usable.
 
 `createAiChatMain({ query })` builds the main module on any `query`: the tests pass a fake one.
 
@@ -90,6 +100,23 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
 - Thinking shows in `UChatReasoning`, collapsible. While Claude works, a "Working for m:ss"
   indicator shows the turn's elapsed time. Once the turn has ended, the reply's actions copy its
   final text.
+
+## Model and effort
+
+The prompt's selects pick the model and the effort level. Both come from the SDK: the main module
+opens a session that sends no message and reads its `supportedModels()`, once, and again after a
+failure or a key change.
+
+- `plugin:ai-chat:models` answers the list: `{ value, name, description, efforts, adaptiveThinking }`.
+- `plugin:ai-chat:model-settings` answers the saved pick, `{ model, effort }`, kept to what the
+  list still offers (the first model otherwise). A `null` effort lets the model decide.
+- `plugin:ai-chat:set-model-settings` saves a pick in the plugin's `storage` (`model-settings`), so
+  it is restored on the next start.
+- `send` takes the pick as `settings`. The turn runs with that `model`, its `effort`, and adaptive
+  thinking when the model supports it.
+
+`set-model-settings` and `send` reject a model the list does not hold and an effort that model
+does not take.
 
 ## The API key
 

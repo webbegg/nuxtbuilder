@@ -1,6 +1,7 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { API_KEY_CHANNELS } from './api-key'
 import { CHAT_CHANNELS } from './chat'
+import { MODEL_CHANNELS } from './models'
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
 // Anthropic API key, which Settings → General sets, replaces and removes. The key is kept
@@ -20,6 +21,9 @@ export default defineDesktopPlugin({
       API_KEY_CHANNELS.remove,
       CHAT_CHANNELS.send,
       CHAT_CHANNELS.stop,
+      MODEL_CHANNELS.list,
+      MODEL_CHANNELS.settings,
+      MODEL_CHANNELS.setSettings,
       // Pushed on (`ctx.push`), not handled.
       CHAT_CHANNELS.event
     ]
