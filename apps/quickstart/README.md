@@ -1,11 +1,11 @@
 # Quickstart
 
 The reference NuxtBuilder desktop app: a Nuxt app that extends the `@nuxtbuilder/core` layer, uses
-the `@nuxtbuilder/plugin-hello` plugin and owns its Electron config. Copy it to start an app.
+the `@nuxtbuilder/plugin-hello` and `@nuxtbuilder/plugin-ai-chat` plugins and owns its Electron config. Copy it to start an app.
 
 | File | Role |
 | --- | --- |
-| `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello']` |
+| `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello', '@nuxtbuilder/plugin-ai-chat']` |
 | `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
 | `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | The app's identity over the framework's base packaging config, and its icons |
