@@ -44,16 +44,25 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   timeoutMs?: number
   /** Where failing stop and resume hooks, and tray clicks that throw, are reported. */
   log?: Pick<Console, 'error'>
-  /** The alert window of a plugin, by plugin id (see `createAlertWindows`). */
-  alertsFor?: (pluginId: string) => DesktopAlerts
-  /** Opens a URL in the system browser (Electron's `shell.openExternal`). */
-  openExternal?: (url: string) => Promise<void>
-  /** The host's system-browser sign-in, handed to every plugin as `signIn`. */
-  signIn?: DesktopMainContext['signIn']
-  /** Returns the secrets of plugin `pluginId` (the host's encrypted secret store). */
-  secrets?: (pluginId: string) => DesktopSecrets
-  /** Returns the plain JSON storage of plugin `pluginId` (the host's plugin storage). */
-  storage?: (pluginId: string) => DesktopStorage
+  /**
+   * The host services of plugin `pluginId`, called once per plugin before its `register`.
+   * A service it leaves out fails every call as not available in this host.
+   */
+  servicesFor?: (pluginId: string) => Partial<PluginServices>
+}
+
+/** What the host provides a plugin beyond its handlers, hooks and tray. */
+export interface PluginServices {
+  /** The plugin's own alert window (see `createAlertWindows`). */
+  alerts: DesktopAlerts
+  /** Opens a URL in the system browser (Electron's `shell.openExternal`); only http(s) URLs reach it. */
+  openExternal: (url: string) => Promise<void>
+  /** The host's system-browser sign-in. */
+  signIn: DesktopMainContext['signIn']
+  /** The plugin's namespace of the host's encrypted secret store. */
+  secrets: DesktopSecrets
+  /** The plugin's namespace of the host's plain JSON storage. */
+  storage: DesktopStorage
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -125,11 +134,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   guard,
   timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
   log = console,
-  alertsFor = unavailableAlerts,
-  openExternal = unavailableOpenExternal,
-  signIn = signInUnavailable,
-  secrets = secretsUnavailable,
-  storage = storageUnavailable
+  servicesFor = () => ({})
 }: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
@@ -169,6 +174,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         }
         into.push(fn)
       }
+    const services = servicesFor(id)
+    const openExternal = services.openExternal ?? unavailableOpenExternal
+    const signIn = services.signIn ?? signInUnavailable
     const ctx: DesktopMainContext = {
       handle,
       onStart: hook('onStart', state.start),
@@ -188,7 +196,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
           trayChanged()
         }
       },
-      alerts: alertsFor(id),
+      alerts: services.alerts ?? unavailableAlerts(id),
       openExternal: async (url) => {
         if (!isWebUrl(url)) {
           throw new PluginContributionError(
@@ -198,8 +206,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         await openExternal(url)
       },
       signIn: (provider, options) => signIn(provider, options),
-      secrets: secrets(id),
-      storage: storage(id)
+      secrets: services.secrets ?? secretsUnavailable(),
+      storage: services.storage ?? storageUnavailable()
     }
     try {
       await withTimeout(

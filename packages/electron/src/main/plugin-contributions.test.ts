@@ -3,13 +3,13 @@ import type {
   DesktopMainContext,
   DesktopMainRegister,
   DesktopSecrets,
-  DesktopSignInOptions,
   DesktopSignInProvider,
   DesktopStorage
 } from '@nuxtbuilder/kit/main'
 import {
   registerPluginContributions,
   type PluginContribution,
+  type PluginServices,
   type RegisteredPlugins
 } from './plugin-contributions'
 
@@ -776,7 +776,7 @@ describe('registerPluginContributions: alerts', () => {
       ],
       ipcMain,
       guard,
-      alertsFor: (id) => byId.get(id)!
+      servicesFor: (id) => ({ alerts: byId.get(id)! })
     })
     contexts[1]?.alerts.open('/b/alert', { n: 1 })
     contexts[1]?.alerts.update({ n: 2 })
@@ -806,7 +806,7 @@ describe('registerPluginContributions: openExternal', () => {
       contributions: [plugin('calendar', [], (c) => void (ctx = c))],
       ipcMain,
       guard,
-      openExternal
+      servicesFor: () => ({ openExternal })
     })
     return ctx!
   }
@@ -850,21 +850,16 @@ describe('registerPluginContributions: sign-in and secrets', () => {
   }
 
   /** Registers plugins `a` and `b`, keeping each one's context to use after registration. */
-  async function registerTwo(options: {
-    signIn?: (
-      provider: DesktopSignInProvider,
-      options?: DesktopSignInOptions
-    ) => Promise<{ accessToken: string }>
-    secrets?: (pluginId: string) => DesktopSecrets
-    storage?: (pluginId: string) => DesktopStorage
-  }): Promise<Map<string, DesktopMainContext>> {
+  async function registerTwo(
+    servicesFor?: (pluginId: string) => Partial<PluginServices>
+  ): Promise<Map<string, DesktopMainContext>> {
     const { ipcMain, guard } = setup()
     const contexts = new Map<string, DesktopMainContext>()
     await registerPluginContributions({
       contributions: ['a', 'b'].map((id) => plugin(id, [], (ctx) => void contexts.set(id, ctx))),
       ipcMain,
       guard,
-      ...options
+      servicesFor
     })
     return contexts
   }
@@ -880,7 +875,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
         delete: async (key) => void values.delete(key)
       }
     })
-    const contexts = await registerTwo({ secrets })
+    const contexts = await registerTwo((id) => ({ secrets: secrets(id) }))
 
     await contexts.get('a')!.secrets.set('session', 'a-tokens')
 
@@ -900,7 +895,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
         delete: async (key) => void values.delete(key)
       }
     })
-    const contexts = await registerTwo({ storage })
+    const contexts = await registerTwo((id) => ({ storage: storage(id) }))
 
     await contexts.get('a')!.storage.set('handled', { standup: 1 })
 
@@ -911,7 +906,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
 
   it("hands signIn to the host's sign-in capability, usable after registration", async () => {
     const signIn = vi.fn(async () => ({ accessToken: 'access' }))
-    const contexts = await registerTwo({ signIn })
+    const contexts = await registerTwo(() => ({ signIn }))
 
     await expect(contexts.get('b')!.signIn(PROVIDER)).resolves.toEqual({ accessToken: 'access' })
     expect(signIn).toHaveBeenCalledWith(PROVIDER, undefined)
@@ -919,7 +914,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
 
   it("passes the plugin's cancel signal on to the host's sign-in", async () => {
     const signIn = vi.fn(async () => ({ accessToken: 'access' }))
-    const contexts = await registerTwo({ signIn })
+    const contexts = await registerTwo(() => ({ signIn }))
     const { signal } = new AbortController()
 
     await contexts.get('a')!.signIn(PROVIDER, { signal })
@@ -927,7 +922,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
   })
 
   it('rejects signIn and secrets when the host provides neither', async () => {
-    const contexts = await registerTwo({})
+    const contexts = await registerTwo()
     const ctx = contexts.get('a')!
 
     await expect(ctx.signIn(PROVIDER)).rejects.toThrow('Sign-in is not available in this host.')
@@ -937,7 +932,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
   })
 
   it('rejects storage calls when the host provides no storage', async () => {
-    const ctx = (await registerTwo({})).get('a')!
+    const ctx = (await registerTwo()).get('a')!
 
     await expect(ctx.storage.get('handled')).rejects.toThrow(
       'Plugin storage is not available in this host.'

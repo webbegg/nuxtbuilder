@@ -177,19 +177,22 @@ async function registerIpcHandlers(
   // Plugin handlers go through the same sender guard and may only use their declared channels.
   // They also get their own alert window, the system browser, the system-browser sign-in
   // and their own namespace of the secret store and of the plain plugin storage.
+  const signIn = createSystemBrowserSignIn({
+    openBrowser: (url) => shell.openExternal(url),
+    fetch: (input, init) => fetch(input, init),
+    appName: app.getName()
+  })
   return registerPluginContributions({
     contributions,
     ipcMain,
     guard,
-    alertsFor: (id) => alerts.forPlugin(id),
-    openExternal: (url) => shell.openExternal(url),
-    signIn: createSystemBrowserSignIn({
-      openBrowser: (url) => shell.openExternal(url),
-      fetch: (input, init) => fetch(input, init),
-      appName: app.getName()
-    }),
-    secrets: (pluginId) => secretStore.forPlugin(pluginId),
-    storage: (pluginId) => pluginStorage.forPlugin(pluginId)
+    servicesFor: (pluginId) => ({
+      alerts: alerts.forPlugin(pluginId),
+      openExternal: (url) => shell.openExternal(url),
+      signIn,
+      secrets: secretStore.forPlugin(pluginId),
+      storage: pluginStorage.forPlugin(pluginId)
+    })
   })
 }
 
