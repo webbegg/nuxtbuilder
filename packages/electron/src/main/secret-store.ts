@@ -1,5 +1,5 @@
-import { join } from 'node:path'
 import type { DesktopSecrets } from '@nuxtbuilder/kit/main'
+import { createPluginFileStore } from './plugin-file-store'
 
 /** The part of Electron's `safeStorage` the store needs, injected so it can be faked. */
 export interface SafeStorageLike {
@@ -41,7 +41,7 @@ interface SecretFile {
 /**
  * Creates the host's encrypted secret store. Each plugin's values are kept as one JSON
  * document encrypted with `safeStorage` (the OS keychain) in `<directory>/<plugin id>.bin`,
- * written through a temporary file and a rename. Writes for one plugin are serialized.
+ * readable by the user only even though it is encrypted. Writes for one plugin are serialized.
  */
 export function createSecretStore({
   directory,
@@ -49,17 +49,6 @@ export function createSecretStore({
   safeStorage,
   platform
 }: SecretStoreOptions): SecretStore {
-  const queues = new Map<string, Promise<unknown>>()
-
-  function serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
-    const next = (queues.get(id) ?? Promise.resolve()).then(run)
-    queues.set(
-      id,
-      next.catch(() => undefined)
-    )
-    return next
-  }
-
   /**
    * Whether values can be encrypted for real. On Linux, `safeStorage` falls back to the
    * `basic_text` backend (a key hardcoded in Chromium) when no keyring is found; that is
@@ -72,61 +61,26 @@ export function createSecretStore({
     return backend !== 'basic_text' && backend !== 'unknown'
   }
 
-  function forPlugin(id: string): DesktopSecrets {
-    const filePath = join(directory, `${id}.bin`)
-    const tmpPath = `${filePath}.tmp`
-
-    async function read(): Promise<Map<string, string>> {
-      let data: Buffer
-      try {
-        data = await fs.readFile(filePath)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return new Map()
-        throw error
-      }
-      try {
-        const parsed = JSON.parse(safeStorage.decryptString(data)) as SecretFile
-        return new Map(Object.entries(parsed.values))
-      } catch (error) {
-        throw new Error(
-          `Cannot read the secrets of plugin "${id}": ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error }
+  const files = createPluginFileStore<Buffer, string>({
+    directory,
+    fs,
+    noun: 'secrets',
+    codec: {
+      extension: '.bin',
+      decode: (data) => (JSON.parse(safeStorage.decryptString(data)) as SecretFile).values,
+      encode(values, pluginId) {
+        if (!encryptionAvailable()) {
+          throw new Error(
+            `Cannot store a secret for plugin "${pluginId}": the operating system offers no ` +
+              'encryption (safeStorage), and secrets are never stored in plaintext.'
+          )
+        }
+        return safeStorage.encryptString(
+          JSON.stringify({ version: 1, values } satisfies SecretFile)
         )
       }
     }
+  })
 
-    async function write(values: Map<string, string>): Promise<void> {
-      if (!encryptionAvailable()) {
-        throw new Error(
-          `Cannot store a secret for plugin "${id}": the operating system offers no ` +
-            'encryption (safeStorage), and secrets are never stored in plaintext.'
-        )
-      }
-      const file: SecretFile = { version: 1, values: Object.fromEntries(values) }
-      await fs.mkdir(directory, { recursive: true })
-      // Only the user may read it, even though it is encrypted.
-      await fs.writeFile(tmpPath, safeStorage.encryptString(JSON.stringify(file)), { mode: 0o600 })
-      await fs.rename(tmpPath, filePath)
-    }
-
-    return {
-      get: (key) => serialize(id, async () => (await read()).get(key)),
-      set: (key, value) =>
-        serialize(id, async () => {
-          const values = await read()
-          values.set(key, value)
-          await write(values)
-        }),
-      delete: (key) =>
-        serialize(id, async () => {
-          const values = await read()
-          if (!values.delete(key)) return
-          // The last value goes with its file, which needs no encryption.
-          if (values.size === 0) await fs.rm(filePath, { force: true })
-          else await write(values)
-        })
-    }
-  }
-
-  return { forPlugin }
+  return { forPlugin: (id) => files.forPlugin(id) }
 }

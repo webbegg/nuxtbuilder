@@ -1,5 +1,5 @@
-import { join } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
+import { createPluginFileStore } from './plugin-file-store'
 
 /** The file operations the storage needs, injected so tests can use an in-memory fake. */
 export interface PluginStorageFs {
@@ -29,71 +29,38 @@ interface StorageFile {
 
 /**
  * Creates the host's plain plugin storage, for values that are not secret. Each plugin's
- * values are one JSON document in `<directory>/<plugin id>.json`, written through a
- * temporary file and a rename. Calls for one plugin are serialized, so concurrent writes
- * all land.
+ * values are one JSON document in `<directory>/<plugin id>.json`, readable by the user only
+ * (plugins keep account data here too). Calls for one plugin are serialized, so concurrent
+ * writes all land.
  */
 export function createPluginStorage({ directory, fs }: PluginStorageOptions): PluginStorage {
-  const queues = new Map<string, Promise<unknown>>()
+  const files = createPluginFileStore<string, unknown>({
+    directory,
+    noun: 'storage',
+    fs: {
+      readFile: (path) => fs.readFile(path, 'utf8'),
+      writeFile: (path, data, { mode }) => fs.writeFile(path, data, { encoding: 'utf8', mode }),
+      rename: (from, to) => fs.rename(from, to),
+      mkdir: (path, options) => fs.mkdir(path, options),
+      rm: (path, options) => fs.rm(path, options)
+    },
+    codec: {
+      extension: '.json',
+      decode: (text) => (JSON.parse(text) as StorageFile).values,
+      encode: (values) => JSON.stringify({ version: 1, values } satisfies StorageFile)
+    }
+  })
 
-  function serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
-    const next = (queues.get(id) ?? Promise.resolve()).then(run)
-    queues.set(
-      id,
-      next.catch(() => undefined)
-    )
-    return next
-  }
-
-  function forPlugin(id: string): DesktopStorage {
-    const filePath = join(directory, `${id}.json`)
-    const tmpPath = `${filePath}.tmp`
-
-    async function read(): Promise<Map<string, unknown>> {
-      let text: string
-      try {
-        text = await fs.readFile(filePath, 'utf8')
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return new Map()
-        throw error
-      }
-      try {
-        return new Map(Object.entries((JSON.parse(text) as StorageFile).values))
-      } catch (error) {
-        throw new Error(
-          `Cannot read the storage of plugin "${id}": ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error }
-        )
+  return {
+    forPlugin(id) {
+      const file = files.forPlugin(id)
+      return {
+        // Read from the file every time, so the caller gets its own copy.
+        get: (key) => file.get(key),
+        // A round trip through JSON stores a copy the caller cannot change afterwards.
+        set: async (key, value) => file.set(key, JSON.parse(JSON.stringify(value))),
+        delete: (key) => file.delete(key)
       }
     }
-
-    async function write(values: Map<string, unknown>): Promise<void> {
-      const file: StorageFile = { version: 1, values: Object.fromEntries(values) }
-      await fs.mkdir(directory, { recursive: true })
-      // Only the user may read it: plugins keep account data here too.
-      await fs.writeFile(tmpPath, JSON.stringify(file), { encoding: 'utf8', mode: 0o600 })
-      await fs.rename(tmpPath, filePath)
-    }
-
-    return {
-      // Read from the file every time, so the caller gets its own copy.
-      get: (key) => serialize(id, async () => (await read()).get(key)),
-      set: (key, value) =>
-        serialize(id, async () => {
-          const values = await read()
-          // A round trip through JSON stores a copy the caller cannot change afterwards.
-          values.set(key, JSON.parse(JSON.stringify(value)))
-          await write(values)
-        }),
-      delete: (key) =>
-        serialize(id, async () => {
-          const values = await read()
-          if (!values.delete(key)) return
-          if (values.size === 0) await fs.rm(filePath, { force: true })
-          else await write(values)
-        })
-    }
   }
-
-  return { forPlugin }
 }
