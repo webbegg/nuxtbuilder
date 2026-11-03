@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
 import {
+  renderAppConfig,
   renderChannels,
   renderChannelTypes,
   renderMainContributions,
@@ -154,5 +155,37 @@ describe('renderTailwindSources', () => {
   it('escapes quotes and backslashes of a POSIX path inside the CSS string', () => {
     const css = renderTailwindSources(['/plugins/we"ird\\dir'])
     expect(css).toContain('@source "/plugins/we\\"ird\\\\dir";')
+  })
+})
+
+describe('renderAppConfig', () => {
+  async function evaluate(source: string) {
+    const dir = await mkdtemp(join(tmpdir(), 'render-app-config-'))
+    await writeFile(join(dir, 'app-config.mjs'), source)
+    return (await import(join(dir, 'app-config.mjs'))).default
+  }
+
+  it('exports an empty config when the app declares no desktop section', async () => {
+    expect(await evaluate(renderAppConfig({}))).toEqual({})
+  })
+
+  it('exports the declared desktop section, frozen', async () => {
+    const config = await evaluate(renderAppConfig({
+      backgroundMode: true,
+      tray: { icon: 'build/tray "Template".png', tooltip: 'Indaface' },
+      openAtLogin: { default: true }
+    }))
+    expect(config).toEqual({
+      backgroundMode: true,
+      tray: { icon: 'build/tray "Template".png', tooltip: 'Indaface' },
+      openAtLogin: { default: true }
+    })
+    expect(Object.isFrozen(config)).toBe(true)
+  })
+
+  it('marks the file as generated and imports nothing', () => {
+    const source = renderAppConfig({ backgroundMode: true })
+    expect(source).toMatch(/^\/\/ GENERATED/)
+    expect(source).not.toMatch(/^import /m)
   })
 })

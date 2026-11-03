@@ -2,7 +2,7 @@
 // main-process code. It is bundled into the Electron main process, so it must
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
-export type { DesktopMainContribution } from './types'
+export type { DesktopAppConfig, DesktopMainContribution } from './types'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.

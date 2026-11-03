@@ -1,4 +1,4 @@
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -33,6 +33,14 @@ export function renderMainContributions(list: readonly DesktopMainContribution[]
   )
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')
+}
+
+/**
+ * `app-config.mjs`: the app's `desktop` config section, data only. Consumed by the
+ * Electron main build, the same way as `main-contributions.mjs`.
+ */
+export function renderAppConfig(config: DesktopAppConfig): string {
+  return `${HEADER}\nexport default Object.freeze(${JSON.stringify(config)})\n`
 }
 
 const allChannels = (list: readonly DesktopMainContribution[]) => list.flatMap(item => item.channels)

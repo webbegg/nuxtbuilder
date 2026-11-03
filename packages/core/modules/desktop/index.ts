@@ -1,7 +1,8 @@
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
 import {
+  renderAppConfig,
   renderChannels,
   renderChannelTypes,
   renderMainContributions,
@@ -11,10 +12,11 @@ import {
 // The framework's collector. Plugins push their main-process contribution through
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
 // module renders the files the Electron build imports into `.nuxt/desktop/`. It
-// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`).
-export default defineNuxtModule({
-  meta: { name: '@nuxtbuilder/core/desktop' },
-  setup(_options, nuxt) {
+// also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`),
+// and hands the app's own `desktop` config section to the Electron host.
+export default defineNuxtModule<DesktopAppConfig>({
+  meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
+  setup(options, nuxt) {
     // Collected lazily (after every module has been installed and registered its
     // hook), so module order does not matter. Memoized so `modules:done` and the
     // three templates share one collection and one validation.
@@ -59,6 +61,13 @@ export default defineNuxtModule({
       filename: 'desktop/channels.d.ts',
       write: true,
       getContents: async () => renderChannelTypes(await collect())
+    })
+
+    // The app's `desktop` section (`{}` when it declares none), for the Electron main build.
+    addTemplate({
+      filename: 'desktop/app-config.mjs',
+      write: true,
+      getContents: () => renderAppConfig(options)
     })
 
     // Imported by core's `main.css` (`#build/desktop/sources.css`), like Nuxt UI's `ui.css`.

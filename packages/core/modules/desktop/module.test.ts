@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildNuxt, loadNuxt } from 'nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
 
 // End to end through a real Nuxt instance: fake plugin modules push contributions
 // through the hook, and the generated files are read back from `.nuxt/desktop/`.
@@ -28,11 +28,18 @@ const sourcesPlugin = (...dirs: string[]) => (_options: unknown, hostNuxt: Nuxt)
 }
 
 async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
+  return generateWith({}, ...plugins)
+}
+
+async function generateWith(
+  config: { desktop?: DesktopAppConfig },
+  ...plugins: Array<ReturnType<typeof plugin>>
+): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
     cwd: rootDir,
     ready: true,
     // The collector is listed first on purpose: plugins registered after it must still be collected.
-    overrides: { modules: [collector, ...plugins], ssr: false, extends: [], _prepare: true, telemetry: false, devtools: { enabled: false } }
+    overrides: { ...config, modules: [collector, ...plugins], ssr: false, extends: [], _prepare: true, telemetry: false, devtools: { enabled: false } }
   })
   // What `nuxt prepare` does: generate the app files without bundling.
   await buildNuxt(nuxt)
@@ -82,6 +89,23 @@ describe('desktop collector module', () => {
     expect(await read('channels.mjs')).toContain('["plugin:notes:save","plugin:clock:now"]')
     expect(await read('channels.d.ts')).toContain(
       'export type DesktopChannel = "plugin:notes:save" | "plugin:clock:now"'
+    )
+  }, 60_000)
+
+  it('writes an empty app-config.mjs when the app declares no desktop section', async () => {
+    const read = await generate()
+    expect(await read('app-config.mjs')).toContain('export default Object.freeze({})')
+  }, 60_000)
+
+  it('writes the app\'s desktop section to app-config.mjs', async () => {
+    const desktop: DesktopAppConfig = {
+      backgroundMode: true,
+      tray: { icon: 'build/trayTemplate.png', tooltip: 'Indaface' },
+      openAtLogin: { default: true }
+    }
+    const read = await generateWith({ desktop })
+    expect(await read('app-config.mjs')).toContain(
+      `export default Object.freeze(${JSON.stringify(desktop)})`
     )
   }, 60_000)
 

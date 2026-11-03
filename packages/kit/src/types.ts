@@ -40,3 +40,32 @@ export interface DesktopPluginMeta {
    */
   url?: string
 }
+
+/**
+ * The `desktop` section of an app's `nuxt.config`: how the Electron host runs the app.
+ * Read at build time and handed to the host's main process. Every field is optional;
+ * an app that declares none of them behaves like a plain windowed app.
+ */
+export interface DesktopAppConfig {
+  /**
+   * Run as a tray app: no window at start, keep running when every window closes and
+   * no Dock icon on macOS. Defaults to `false` (one main window at start).
+   */
+  backgroundMode?: boolean
+  /** The system tray icon the host registers for the app. */
+  tray?: {
+    /** Path to the tray icon image, relative to the app root. */
+    icon?: string
+    /** Tooltip shown when hovering the tray icon. */
+    tooltip?: string
+  }
+  /** Registering the app to open when the user logs in. */
+  openAtLogin?: {
+    /**
+     * Whether open at login is on before the user changes it. Applied on first run
+     * only; afterwards the operating system's login-item state is the source of truth.
+     * Defaults to `false`.
+     */
+    default?: boolean
+  }
+}

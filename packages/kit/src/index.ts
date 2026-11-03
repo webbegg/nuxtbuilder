@@ -9,6 +9,7 @@ export type {
 } from './plugin'
 export type { PluginNamespace } from './namespace'
 export type {
+  DesktopAppConfig,
   DesktopMainContribution,
   DesktopPluginMain,
   DesktopPluginMeta
