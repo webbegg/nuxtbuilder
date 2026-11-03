@@ -38,7 +38,7 @@ async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(
 }
 
 async function generateWith(
-  config: { desktop?: DesktopAppConfig },
+  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } } },
   ...plugins: Array<ReturnType<typeof plugin>>
 ): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
@@ -98,6 +98,18 @@ describe('desktop collector module', () => {
     const css = await read('sources.css')
     expect(css).toContain('@source "/plugins/clock";\n@source "/plugins/notes";\n')
     expect(css.match(/@source/g)).toHaveLength(2)
+  }, 60_000)
+
+  it('adds the icons used in plugin directories to the @nuxt/icon client bundle', async () => {
+    const pluginDir = join(rootDir, 'plugin-calendar')
+    await mkdir(join(pluginDir, 'pages'), { recursive: true })
+    await writeFile(join(pluginDir, 'pages', 'alert.vue'), '<template><UIcon name="i-lucide-video" /></template>\n')
+    await writeFile(join(pluginDir, 'icons.ts'), 'export const icon = \'i-lucide-calendar-clock\'\n')
+    // The app's scan options apply: core adds `ts` to the default globs.
+    await generateWith({ icon: { clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } } } }, sourcesPlugin(pluginDir))
+    const icons = new Set(['lucide:house'])
+    await nuxt!.callHook('icon:clientBundleIcons', icons)
+    expect([...icons].sort()).toEqual(['lucide:calendar-clock', 'lucide:house', 'lucide:video'])
   }, 60_000)
 
   it('collects contributions from plugins registered after the collector', async () => {

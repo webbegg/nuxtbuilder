@@ -1,4 +1,5 @@
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
+import { IconUsageScanner } from '@nuxt/icon/utils'
 import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
 import {
@@ -46,6 +47,17 @@ export default defineNuxtModule<DesktopAppConfig>({
       await nuxt.callHook('desktop:general-settings-sections', sections)
       return sections
     })()
+
+    // @nuxt/icon scans the layers only, and plugins are modules, so the icons their pages use
+    // would be missing from the client bundle (the packaged app fetches no icon at runtime).
+    // Scan the plugin directories too, with the app's own scan options.
+    nuxt.hook('icon:clientBundleIcons', async (icons) => {
+      const dirs = await collectSources()
+      if (!dirs.length) return
+      const scan = (nuxt.options as { icon?: { clientBundle?: { scan?: ConstructorParameters<typeof IconUsageScanner>[0] } } })
+        .icon?.clientBundle?.scan
+      await new IconUsageScanner(scan && scan !== true ? scan : {}).scanFiles(dirs, icons)
+    })
 
     // Nuxt only logs an error thrown by a template's `getContents` and carries on
     // without the file. Collecting here, once every module has registered its hook,
