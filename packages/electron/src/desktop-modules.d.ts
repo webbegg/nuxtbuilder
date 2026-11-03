@@ -7,13 +7,13 @@ declare const __NUXTBUILDER_APP_ID__: string
 // renderer side (`#build/desktop/channels`).
 
 declare module '#desktop/main-contributions' {
-  import type { DesktopMainRegister } from '@nuxtbuilder/kit/main'
+  import type { DesktopMainRegister, DesktopPluginOptionValues } from '@nuxtbuilder/kit/main'
 
   const contributions: readonly {
     id: string
     channels: readonly string[]
     /** The plugin's options from the app's `nuxt.config`; absent when it has none. */
-    options?: Readonly<Record<string, unknown>>
+    options?: DesktopPluginOptionValues
     /** Lazy `import()` of the plugin's main module; a top-level throw surfaces as a rejection. */
     load: () => Promise<{ default: DesktopMainRegister }>
   }[]
