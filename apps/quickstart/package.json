@@ -28,6 +28,7 @@
     "@nuxt/eslint": "^1.17.0",
     "@nuxtbuilder/core": "workspace:*",
     "@nuxtbuilder/electron": "workspace:*",
+    "@nuxtbuilder/plugin-ai-chat": "workspace:*",
     "@nuxtbuilder/plugin-hello": "workspace:*",
     "electron": "^39.2.6",
     "electron-builder": "^26.0.12",

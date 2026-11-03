@@ -8,7 +8,8 @@ export default defineNuxtConfig({
     '@nuxt/eslint',
     // A plugin is added with a dependency (see package.json) and this entry; its pages,
     // components, API routes and Electron handlers come with it.
-    '@nuxtbuilder/plugin-hello'
+    '@nuxtbuilder/plugin-hello',
+    '@nuxtbuilder/plugin-ai-chat'
   ],
 
   devtools: {

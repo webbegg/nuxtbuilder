@@ -1,0 +1,6 @@
+{
+  "extends": "@nuxtbuilder/kit/tsconfig.plugin.json",
+  // `src/runtime` is type-checked by the app that installs the plugin (it needs Nuxt's generated types).
+  "include": ["src", "*.ts", "*.mjs"],
+  "exclude": ["src/runtime"]
+}
