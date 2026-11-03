@@ -17,6 +17,8 @@ export default defineDesktopPlugin({
   setup(options, nuxt, ctx) {
     ctx.addComponentsDir('./runtime/components') // prefix: MyNotes
     ctx.addServerRoute('/api/_my-notes/list', './runtime/server/list')
+    ctx.addPage('notes', './runtime/pages/notes.vue') // /my-notes/notes
+    ctx.addAlertPage('alert', './runtime/pages/alert.vue') // /my-notes/alert, no app shell
   }
 })
 ```
@@ -24,9 +26,15 @@ export default defineDesktopPlugin({
 - `id` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/`; errors are thrown at definition time.
 - Module name defaults to `@nuxtbuilder/plugin-<id>`, `configKey` to the camelCase id.
 - `ctx`: `id`, `channel(name)` (`plugin:<id>:<name>`), `apiPrefix` (`/api/_<id>/`),
-  `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
-  `addServerRoute` and `addComponentsDir` (enforce the namespaces; plain `nuxt/kit` calls still work),
-  `addGeneralSettingsSection(component)` (a section in Settings → General).
+  `pagePrefix` (`/<id>/`), `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
+  `addServerRoute`, `addComponentsDir`, `addPage` and `addAlertPage` (enforce the namespaces; plain
+  `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General).
+- `ctx.addPage(path, file)` adds a page under `pagePrefix` and returns its full path. `path` is
+  relative to the prefix (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute path must already
+  live under it. A path outside the prefix, or with `.` or `..` segments, throws, which fails the
+  build. The page is named after its path (`<id>-notes`); `file` is absolute or relative to `meta.url`.
+- `ctx.addAlertPage(path, file)` is `addPage` for the page an alert window shows (`alerts.open`): the
+  same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
