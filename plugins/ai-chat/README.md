@@ -29,6 +29,9 @@ key, set in Settings → General.
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
+| Git checkpoints: snapshots before and after a turn, changed files, diffs (ported from cclient) | `src/checkpoint.ts` |
+| The changed-files event, the diff channel and its checks | `src/changes.ts` |
+| Changed files: tree (ported from cclient) and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
 | The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
 
@@ -157,6 +160,24 @@ Channels:
   saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
   entry, its transcripts, its local copy and its folder.
+
+## Changed files
+
+A turn of a chat linked to a folder inside a git repository lists the files it changed:
+
+- Before the turn, the main module writes a snapshot of the folder's files (tracked and untracked,
+  honoring `.gitignore`) as a git tree, through a throwaway copy of the index (`GIT_INDEX_FILE`),
+  so the user's staging area and working tree are never touched. After the turn, even a stopped
+  or failed one, it writes another and, when files differ, pushes
+  `{ type: 'files-changed', from, to, files }` just before `turn-end`, each file with its path
+  relative to the folder and its added and removed lines (`null` for a binary file).
+- A folder that is not in a git repository, a turn that changed nothing, or a git failure pushes
+  nothing and is no error: the list is informational.
+- The reply shows the files as a tree (Nuxt UI's `UTree`) with each file's and folder's counts.
+  Picking a file shows its diff; View diff shows the whole turn's.
+- `plugin:ai-chat:diff` (`{ chatId, from, to, path? }`) answers the unified diff, read in the
+  chat's linked folder (an empty text for an unlinked chat), cut at 200,000 characters. `from` and
+  `to` must be git object ids and `path` is read literally, after `--`. Git runs without a shell.
 
 ## The API key
 
