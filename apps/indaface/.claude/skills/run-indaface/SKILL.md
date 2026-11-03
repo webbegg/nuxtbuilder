@@ -3,13 +3,14 @@ name: run-indaface
 description: Run and drive the Indaface desktop app, a background (tray) app with no window at start. Use when asked to run or start Indaface, check its tray or Dock behavior, open its main window, take a screenshot of its UI, or confirm a change works in the real Indaface app (not just tests).
 ---
 
-Indaface uses the quickstart's driver
-([run-quickstart](../../../../quickstart/.claude/skills/run-quickstart/SKILL.md), which documents
-every command and gotcha) with `APP_DIR` pointing here. Run everything from `apps/indaface/`:
+Indaface uses the framework's run driver, `nuxtbuilder-run` (a bin of `@nuxtbuilder/electron`;
+its [README](../../../../../packages/electron/README.md#run-driver-for-agents-nuxtbuilder-run)
+documents every command, option and driver gotcha). It drives the app in the working directory,
+so run everything from `apps/indaface/`:
 
 ```bash
 cd apps/indaface
-dr() { APP_DIR=. node ../quickstart/.claude/skills/run-quickstart/driver.mjs "$@"; }
+dr() { pnpm exec nuxtbuilder-run "$@"; }
 dr ensure-electron   # after every `pnpm install` (Electron binary bug under Node 26)
 dr up                # ~25s; "electron: running in the tray, 0 window(s)"
 dr status            # "tray: registered", "renderer: no CDP page", main process pid
