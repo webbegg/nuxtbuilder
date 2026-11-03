@@ -32,14 +32,16 @@ function agent(
     (async function* () {
       yield { type: 'system', subtype: 'init', session_id: sessionId } as AgentMessage
       await gate?.()
-      const text = answer(prompt)
+      // These tests send text only: a message with images arrives as a stream.
+      const said = typeof prompt === 'string' ? prompt : ''
+      const text = answer(said)
       const id = `msg-${sessionId}-${++line}`
       yield stream({ type: 'message_start', message: { id } })
       yield stream({ type: 'content_block_start', index: 0, content_block: { type: 'text' } })
       yield stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })
       yield stream({ type: 'content_block_stop', index: 0 })
       await options.sessionStore?.append({ projectKey: 'project', sessionId }, [
-        { type: 'user', uuid: `${id}-u`, message: { role: 'user', content: prompt } },
+        { type: 'user', uuid: `${id}-u`, message: { role: 'user', content: said } },
         {
           type: 'assistant',
           uuid: `${id}-a`,
