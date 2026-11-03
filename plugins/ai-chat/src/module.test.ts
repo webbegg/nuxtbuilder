@@ -88,6 +88,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:set-access',
           'plugin:ai-chat:approve',
           'plugin:ai-chat:answer',
+          'plugin:ai-chat:diff',
           'plugin:ai-chat:event'
         ]
       }

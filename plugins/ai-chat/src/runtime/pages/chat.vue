@@ -9,7 +9,7 @@
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
-import type { ApprovalData, QuestionData, Turn } from '../../conversation'
+import type { ApprovalData, ChangesData, QuestionData, Turn } from '../../conversation'
 import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
@@ -30,6 +30,8 @@ import ChatFolder from '../components/ChatFolder.vue'
 import AccessPicker from '../components/AccessPicker.vue'
 import ApprovalCard from '../components/ApprovalCard.vue'
 import QuestionCard from '../components/QuestionCard.vue'
+import { CHANGES_CHANNELS, type DiffRequest } from '../../changes'
+import ChangedFiles from '../components/ChangedFiles.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -238,6 +240,14 @@ async function answer(requestId: string, replies: CardReply[]): Promise<void> {
   await desktop?.invoke(APPROVAL_CHANNELS.answer, reply)
 }
 
+/** The diff of the files a turn of chat `id` changed: of the file at `path`, or of all of them. */
+async function loadDiff(id: string, from: string, to: string, path?: string): Promise<string> {
+  if (!desktop) return ''
+  const request: DiffRequest = { chatId: id, from, to }
+  if (path !== undefined) request.path = path
+  return (await desktop.invoke(CHANGES_CHANNELS.diff, request)) as string
+}
+
 async function stop(): Promise<void> {
   await desktop?.invoke(CHAT_CHANNELS.stop, chatId.value)
 }
@@ -367,6 +377,12 @@ async function stop(): Promise<void> {
                 :question="part.data as QuestionData"
                 :answer="replies => answer((part.data as QuestionData).requestId, replies)"
                 :dismiss="() => decide((part.data as QuestionData).requestId, false)"
+                class="my-2"
+              />
+              <ChangedFiles
+                v-else-if="part.type === 'data-changes'"
+                :changes="part.data as ChangesData"
+                :load-diff="(from, to, path) => loadDiff(chatId, from, to, path)"
                 class="my-2"
               />
             </template>

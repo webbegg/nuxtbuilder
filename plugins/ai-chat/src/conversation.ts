@@ -5,6 +5,7 @@
 import type { ChatStatus, UIMessage } from 'ai'
 import type { ChatEvent, StreamedItem, TurnStatus } from './events'
 import type { ApprovalRequestEvent, QuestionRequestEvent } from './approval'
+import type { FilesChangedEvent } from './changes'
 
 /** One turn: the user's message and what the reply holds so far. */
 export interface Turn {
@@ -23,18 +24,22 @@ export type ApprovalData = Omit<ApprovalRequestEvent, 'type'>
 /** A pending question of a linked chat's turn. */
 export type QuestionData = Omit<QuestionRequestEvent, 'type'>
 
+/** The files a linked chat's turn changed, with the snapshots their diffs compare. */
+export type ChangesData = Omit<FilesChangedEvent, 'type'>
+
 /**
- * A part of the reply: streamed text or thinking, an error, or an approval or question waiting
- * for the user (shown until it is settled).
+ * A part of the reply: streamed text or thinking, an error, an approval or question waiting
+ * for the user (shown until it is settled), or the files the turn changed.
  */
 export type TurnItem =
   | (StreamedItem & { streaming: boolean })
   | { kind: 'error'; id: string; text: string }
   | { kind: 'approval'; id: string; data: ApprovalData }
   | { kind: 'question'; id: string; data: QuestionData }
+  | { kind: 'changes'; id: string; data: ChangesData }
 
 /** Whether `item` waits for the user. */
-const isPending = (item: TurnItem): item is Extract<TurnItem, { data: unknown }> =>
+const isPending = (item: TurnItem): item is Extract<TurnItem, { kind: 'approval' | 'question' }> =>
   item.kind === 'approval' || item.kind === 'question'
 
 export interface Conversation {
@@ -94,6 +99,11 @@ export function createConversation(turns: Turn[] = []): Conversation {
         )
         break
       }
+      case 'files-changed': {
+        const { type, ...data } = event
+        turn.items.push({ kind: 'changes', id: `${type}-${turn.items.length}`, data })
+        break
+      }
       case 'approval-resolved':
         removeItems(turn, (item) => isPending(item) && item.data.requestId === event.requestId)
         break
@@ -110,6 +120,7 @@ export function createConversation(turns: Turn[] = []): Conversation {
     if (item.kind === 'error') return { type: 'data-error', data: item.text }
     if (item.kind === 'approval') return { type: 'data-approval', data: item.data }
     if (item.kind === 'question') return { type: 'data-question', data: item.data }
+    if (item.kind === 'changes') return { type: 'data-changes', data: item.data }
     return {
       type: item.kind === 'thinking' ? 'reasoning' : 'text',
       text: item.text,

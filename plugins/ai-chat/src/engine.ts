@@ -18,6 +18,7 @@ import { toPrompt } from './user-message'
 import { accessOptions } from './access'
 import type { ChatLink } from './linking'
 import type { PendingApprovals } from './pending-approvals'
+import { snapshot, turnChanges } from './checkpoint'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -194,6 +195,8 @@ export function createChatEngine({
     const errors = createTurnErrorExplainer()
     // The key never reaches the page, even when an error repeats it.
     const errorText = (text: string) => (apiKey ? redact(text, apiKey) : text)
+    // A linked folder's snapshot before the turn, to list the files the turn changes.
+    let checkpoint: { folder: string; before: string | null } | undefined
     const emitEvent = (event: ChatEvent) =>
       emit(
         chatId,
@@ -216,6 +219,7 @@ export function createChatEngine({
       // The chat's saved session, so the agent keeps its context.
       const sessionId = await sessions.sessionOf(chatId)
       if (controller.signal.aborted) return 'stopped'
+      if (link) checkpoint = { folder: link.folder, before: await snapshot(link.folder) }
       const resume = sessionId === undefined ? {} : { resume: sessionId }
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
@@ -248,6 +252,8 @@ export function createChatEngine({
     endInput()
     // Nothing the turn asked can run once it has ended.
     approvals.denyChat(chatId)
+    const changes = checkpoint && (await turnChanges(checkpoint.folder, checkpoint.before))
+    if (changes) emitEvent(changes)
     if (controller.signal.aborted) status = 'stopped'
     session.turn = undefined
     emitEvent({ type: 'turn-end', at: Date.now(), status })
