@@ -31,6 +31,8 @@ import {
 import { LINK_CHANNELS, type ChatLink } from './linking'
 import { createPendingApprovals } from './pending-approvals'
 import { registerWorkspaceChannels } from './workspace-main'
+import { CHANGES_CHANNELS, diffRequestProblem, type DiffRequest } from './changes'
+import { fileDiff } from './checkpoint'
 
 export type { AgentQuery } from './engine'
 
@@ -195,6 +197,17 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       }
       const { chatId, requestId, replies } = answer as QuestionAnswer
       approvals.answer(chatId, requestId, replies)
+    })
+
+    // The diff of a file a turn changed, read in the chat's linked folder.
+    handle(CHANGES_CHANNELS.diff, async (_event, request) => {
+      const problem = diffRequestProblem(request)
+      if (problem !== undefined) {
+        throw new Error(`Plugin "ai-chat" cannot show the diff: ${problem}`)
+      }
+      const { chatId, from, to, path } = request as DiffRequest
+      const linked = await history.linkOf(chatId)
+      return linked ? fileDiff(linked.folder, from, to, path) : ''
     })
 
     handle(MODEL_CHANNELS.list, () => models.list())

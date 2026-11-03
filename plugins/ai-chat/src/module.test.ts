@@ -92,6 +92,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:switch-branch',
           'plugin:ai-chat:create-branch',
           'plugin:ai-chat:set-branch-mode',
+          'plugin:ai-chat:diff',
           'plugin:ai-chat:event'
         ]
       }

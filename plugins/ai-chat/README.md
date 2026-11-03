@@ -24,6 +24,7 @@ key, set in Settings → General.
 | Reply markdown: marked, then DOMPurify; web links open in the system browser | `src/markdown.ts` |
 | Code highlighting: Shiki, JS regex engine, a light and dark theme pair | `src/highlight.ts` |
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
+| The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
 | Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
@@ -32,6 +33,9 @@ key, set in Settings → General.
 | Branches (list, switch, create) and worktrees, run with git without a shell (ported from cclient) | `src/branches.ts`, `src/worktrees.ts` |
 | The branch channels in the main module | `src/workspace-main.ts` |
 | The prompt's branch mode select and branch menu | `src/runtime/components/BranchModePicker.vue`, `src/runtime/components/BranchMenu.vue` |
+| Git checkpoints: snapshots before and after a turn, changed files, diffs (ported from cclient) | `src/checkpoint.ts` |
+| The changed-files event, the diff channel and its checks | `src/changes.ts` |
+| Changed files: tree (ported from cclient) and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
 | The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
 
@@ -112,6 +116,12 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
 - Thinking shows in `UChatReasoning`, collapsible. While Claude works, a "Working for m:ss"
   indicator shows the turn's elapsed time. Once the turn has ended, the reply's actions copy its
   final text.
+- A linked chat's tool calls show in `UChatTool`: the tool's name, its most useful input (command,
+  file, pattern...) and its status; expanded, its full input and output. Consecutive tool calls
+  group under a summary such as "Ran 3 commands, read 2 files", open while one of them runs.
+  Once the turn has ended, everything before its final answer folds into "Worked for 3m 4s" (or
+  "Stopped after ..."). A chat reopened from history doesn't fold: its turns' times are unknown.
+  The grouping and the fold are ported from cclient (`src/timeline.ts`).
 
 ## Model and effort
 
@@ -179,6 +189,24 @@ Channels:
   saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
   entry, its transcripts, its local copy and its folder.
+
+## Changed files
+
+A turn of a chat linked to a folder inside a git repository lists the files it changed:
+
+- Before the turn, the main module writes a snapshot of the folder's files (tracked and untracked,
+  honoring `.gitignore`) as a git tree, through a throwaway copy of the index (`GIT_INDEX_FILE`),
+  so the user's staging area and working tree are never touched. After the turn, even a stopped
+  or failed one, it writes another and, when files differ, pushes
+  `{ type: 'files-changed', from, to, files }` just before `turn-end`, each file with its path
+  relative to the folder and its added and removed lines (`null` for a binary file).
+- A folder that is not in a git repository, a turn that changed nothing, or a git failure pushes
+  nothing and is no error: the list is informational.
+- The reply shows the files as a tree (Nuxt UI's `UTree`) with each file's and folder's counts.
+  Picking a file shows its diff; View diff shows the whole turn's.
+- `plugin:ai-chat:diff` (`{ chatId, from, to, path? }`) answers the unified diff, read in the
+  chat's linked folder (an empty text for an unlinked chat), cut at 200,000 characters. `from` and
+  `to` must be git object ids and `path` is read literally, after `--`. Git runs without a shell.
 
 ## The API key
 
