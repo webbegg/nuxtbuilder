@@ -1,5 +1,4 @@
-import type { DesktopPluginOptionValues } from '@nuxtbuilder/kit/main'
-import type { GoogleClient } from './session'
+import type { DesktopPluginOptionValues, OAuthClient } from '@nuxtbuilder/kit/main'
 
 /**
  * The plugin's options, set by the app in its `nuxt.config` under `googleCalendar`. They
@@ -15,8 +14,11 @@ export interface GoogleCalendarOptions {
 
 const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
-/** The OAuth client from the plugin options, or `undefined` when no client id is set. */
-export function googleClientFrom(options: DesktopPluginOptionValues = {}): GoogleClient | undefined {
+/**
+ * The Google Cloud "Desktop app" OAuth client from the plugin options, or `undefined` when no
+ * client id is set. Its secret is not confidential and may ship.
+ */
+export function googleClientFrom(options: DesktopPluginOptionValues = {}): OAuthClient | undefined {
   const { clientId, clientSecret } = options
   if (!nonEmptyString(clientId)) return undefined
   return nonEmptyString(clientSecret) ? { clientId, clientSecret } : { clientId }

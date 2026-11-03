@@ -2,17 +2,12 @@ import {
   createOAuthSession,
   OAuthTransientError,
   type DesktopMainContext,
+  type OAuthClient,
   type OAuthProvider
 } from '@nuxtbuilder/kit/main'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
 import type { RuntimeDeps } from './deps'
 import { GoogleUnreachable } from './unreachable'
-
-/** A Google Cloud "Desktop app" OAuth client. Its secret is not confidential and may ship. */
-export interface GoogleClient {
-  clientId: string
-  clientSecret?: string
-}
 
 /** The part of the main context the session uses. */
 export type GoogleSessionContext = Pick<
@@ -22,7 +17,7 @@ export type GoogleSessionContext = Pick<
 
 export interface GoogleSessionOptions extends Pick<RuntimeDeps, 'fetch' | 'now' | 'log'> {
   /** The OAuth client; without one, sign-in is not possible and the account is `unconfigured`. */
-  client?: GoogleClient
+  client?: OAuthClient
   /** Called after every change of the account (signed in, signed out, signing in). */
   onChange?: (account: GoogleAccount) => void
 }
@@ -147,7 +142,11 @@ export function registerGoogleSession(
     if (account.status === 'unconfigured') showTray(account)
   })
 
-  /** Signs in; starting again while a sign-in is under way cancels it and opens a fresh one. */
+  /**
+   * Signs in; starting again while a sign-in is under way cancels it and opens a fresh one.
+   * Without a client it rejects with the plugin's own message, which names the option to set,
+   * rather than the kit's generic one.
+   */
   const startSignIn = (): Promise<GoogleAccount> =>
     client
       ? session.signIn()

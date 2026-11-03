@@ -2,7 +2,8 @@ import {
   createTrayParts,
   defineDesktopMain,
   nodeTimers,
-  type DesktopMainRegister
+  type DesktopMainRegister,
+  type OAuthClient
 } from '@nuxtbuilder/kit/main'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import type { RuntimeDeps } from './deps'
@@ -16,7 +17,7 @@ import {
   type MeetingSet
 } from './meetings'
 import { googleClientFrom } from './options'
-import { registerGoogleSession, type GoogleClient } from './session'
+import { registerGoogleSession } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
 
 /** The runtime deps default to the real clock, timers, console and fetch. */
@@ -29,7 +30,7 @@ export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
    */
   meetings?: readonly Meeting[] | MeetingSet
   /** The Google OAuth client; without one, sign-in is not possible. */
-  google?: GoogleClient
+  google?: OAuthClient
   /**
    * How the tray shows the next meeting's start time; `now` is the current time. Defaults to
    * the system's locale and time zone, with the weekday when it is not today.
