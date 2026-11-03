@@ -49,7 +49,7 @@ function agent(
         }
       ])
       yield { type: 'result', subtype: 'success', is_error: false, result: text } as AgentMessage
-    })() as ReturnType<AgentQuery>
+    })() as unknown as ReturnType<AgentQuery>
   )
 }
 

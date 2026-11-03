@@ -11,11 +11,22 @@ import {
 import { createChatHistory } from './chat-history'
 import { createChatEngine, type AgentQuery } from './engine'
 import { HISTORY_CHANNELS } from './history'
+import { createModelCatalog } from './model-catalog'
+import {
+  MODEL_CHANNELS,
+  modelOptions,
+  modelSettingsProblem,
+  normalizeSettings,
+  type ModelSettings
+} from './models'
 
 export type { AgentQuery } from './engine'
 
 /** The `secrets` key the user's Anthropic API key is stored under. */
 const API_KEY_SECRET = 'anthropic-api-key'
+
+/** The `storage` key the user's model and effort pick is saved under. */
+const MODEL_SETTINGS_KEY = 'model-settings'
 
 /** What the main module is built from: the SDK's `query`, which tests replace with a fake. */
 export interface AiChatMainDependencies {
@@ -30,6 +41,10 @@ export interface AiChatMainDependencies {
  */
 export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMainRegister =>
   defineDesktopMain(({ handle, onStop, secrets, storage, push, dataDirectory }) => {
+    const readApiKey = () => secrets.get(API_KEY_SECRET)
+    // The models the key can use: listed again once the key changes.
+    const models = createModelCatalog({ query, dataDirectory, readApiKey })
+
     const status = async (): Promise<ApiKeyStatus> => ({
       set: (await secrets.get(API_KEY_SECRET)) !== undefined
     })
@@ -43,11 +58,13 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
         throw new Error(`Plugin "ai-chat" cannot store the API key: ${problem}`)
       }
       await secrets.set(API_KEY_SECRET, key.trim())
+      models.forget()
       return status()
     })
 
     handle(API_KEY_CHANNELS.remove, async () => {
       await secrets.delete(API_KEY_SECRET)
+      models.forget()
       return status()
     })
 
@@ -58,17 +75,24 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       query,
       dataDirectory,
       sessions: history,
-      readApiKey: () => secrets.get(API_KEY_SECRET),
+      readApiKey,
       emit: (chatId, event) => push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)
     })
 
-    handle(CHAT_CHANNELS.send, (_event, request) => {
+    handle(CHAT_CHANNELS.send, async (_event, request) => {
       const problem = sendRequestProblem(request)
       if (problem !== undefined) {
         throw new Error(`Plugin "ai-chat" cannot send the message: ${problem}`)
       }
-      const { chatId, prompt, images } = request as SendRequest
-      return engine.send(chatId, prompt, images)
+      const { chatId, prompt, images, settings } = request as SendRequest
+      if (settings === undefined) return engine.send(chatId, prompt, images)
+      // Only a model and an effort the SDK listed reach it.
+      const listed = await models.list()
+      const settingsProblem = modelSettingsProblem(listed, settings)
+      if (settingsProblem !== undefined) {
+        throw new Error(`Plugin "ai-chat" cannot send the message: ${settingsProblem}`)
+      }
+      return engine.send(chatId, prompt, images, modelOptions(listed, settings))
     })
 
     handle(CHAT_CHANNELS.stop, (_event, chatId) => {
@@ -97,6 +121,22 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       // A running turn would keep writing the chat's transcript.
       await engine.end(id)
       await history.remove(id)
+    })
+
+    handle(MODEL_CHANNELS.list, () => models.list())
+
+    handle(MODEL_CHANNELS.settings, async () =>
+      normalizeSettings(await models.list(), await storage.get(MODEL_SETTINGS_KEY))
+    )
+
+    handle(MODEL_CHANNELS.setSettings, async (_event, settings) => {
+      const problem = modelSettingsProblem(await models.list(), settings)
+      if (problem !== undefined) {
+        throw new Error(`Plugin "ai-chat" cannot save the model: ${problem}`)
+      }
+      const { model, effort } = settings as ModelSettings
+      await storage.set(MODEL_SETTINGS_KEY, { model, effort })
+      return { model, effort } satisfies ModelSettings
     })
 
     // A turn's agent runs as a child process: end every turn with the app.

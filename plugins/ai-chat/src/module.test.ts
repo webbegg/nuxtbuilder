@@ -81,6 +81,9 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:chats',
           'plugin:ai-chat:open-chat',
           'plugin:ai-chat:delete-chat',
+          'plugin:ai-chat:models',
+          'plugin:ai-chat:model-settings',
+          'plugin:ai-chat:set-model-settings',
           'plugin:ai-chat:event'
         ]
       }

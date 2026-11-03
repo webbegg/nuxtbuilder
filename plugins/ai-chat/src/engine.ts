@@ -1,10 +1,18 @@
 // The chat engine: runs each turn of a chat through the Claude Agent SDK and pushes the
 // turn's events to the chat page.
 import { mkdir } from 'node:fs/promises'
-import type { Options, SDKMessage, SDKUserMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  Options,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+  SessionStore
+} from '@anthropic-ai/claude-agent-sdk'
 import { createTranslator, type AgentMessage, type ChatEvent, type TurnStatus } from './events'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
+import type { ModelOptions } from './models'
+import { createTurnErrorExplainer } from './turn-errors'
 import { chatFolder, claudeConfigFolder } from './paths'
 import { toPrompt } from './user-message'
 
@@ -34,7 +42,7 @@ const OTHER_CREDENTIALS = ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
  * The agent's environment: the app's own, without the host session variables and other
  * credentials, signed in with `apiKey` and keeping its local files in `configDirectory`.
  */
-function agentEnvironment(
+export function agentEnvironment(
   apiKey: string,
   configDirectory: string
 ): Record<string, string | undefined> {
@@ -45,11 +53,14 @@ function agentEnvironment(
   return env
 }
 
-/** The SDK's `query`, as the engine uses it; tests pass a fake. */
+/**
+ * The SDK's `query`, as the engine uses it; tests pass a fake. A text prompt runs a turn; a
+ * prompt that sends no message keeps a session open to list its models.
+ */
 export type AgentQuery = (params: {
   prompt: string | AsyncIterable<SDKUserMessage>
   options: Options
-}) => AsyncIterable<SDKMessage>
+}) => AsyncIterable<SDKMessage> & Pick<Query, 'supportedModels'>
 
 export interface ChatEngineDependencies {
   query: AgentQuery
@@ -114,9 +125,15 @@ export function createChatEngine({
   /**
    * Runs one turn of `chatId` with the user's `prompt` and the `images` attached to it,
    * pushing its events from `turn-start` to `turn-end`; resolves with how it ended. A chat
-   * runs one turn at a time.
+   * runs one turn at a time. `model` holds the picked model's options (`modelOptions`); none
+   * lets the SDK use its defaults.
    */
-  async function send(chatId: string, prompt: string, images: string[] = []): Promise<TurnResult> {
+  async function send(
+    chatId: string,
+    prompt: string,
+    images: string[] = [],
+    model: ModelOptions = {}
+  ): Promise<TurnResult> {
     const session = chat(chatId)
     if (session.turn) throw new Error('A reply is already running in this chat.')
     const controller = new AbortController()
@@ -128,11 +145,14 @@ export function createChatEngine({
     const turnOver = new Promise<void>((resolve) => (endInput = resolve))
 
     let apiKey: string | undefined
+    // An error says why the turn failed (a bad key, a rate limit...).
+    const errors = createTurnErrorExplainer()
     // The key never reaches the page, even when an error repeats it.
+    const errorText = (text: string) => (apiKey ? redact(text, apiKey) : text)
     const emitEvent = (event: ChatEvent) =>
       emit(
         chatId,
-        event.type === 'error' && apiKey ? { ...event, text: redact(event.text, apiKey) } : event
+        event.type === 'error' ? { ...event, text: errorText(errors.explain(event.text)) } : event
       )
 
     /** Streams the agent's reply; resolves with `error` when it reported a failure. */
@@ -153,12 +173,13 @@ export function createChatEngine({
       let status: TurnStatus = 'completed'
       for await (const message of query({
         prompt: toPrompt(prompt, images, turnOver),
-        options: { ...options, ...resume, abortController: controller }
+        options: { ...options, ...model, ...resume, abortController: controller }
       })) {
         // Saves the chat, and the session its next turn resumes.
         if (message.type === 'system' && message.subtype === 'init') {
           await sessions.saveTurn(chatId, message.session_id, prompt)
         }
+        errors.observe(message)
         for (const event of translate(message as AgentMessage)) {
           if (event.type === 'error') status = 'error'
           emitEvent(event)
@@ -206,7 +227,7 @@ export function createChatEngine({
 }
 
 /** `text` with every occurrence of `secret` replaced. */
-const redact = (text: string, secret: string): string => text.split(secret).join('[redacted]')
+export const redact = (text: string, secret: string): string => text.split(secret).join('[redacted]')
 
 /** What the engine keeps of one chat. */
 interface ChatSession {
