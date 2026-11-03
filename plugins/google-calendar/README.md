@@ -10,7 +10,7 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 | A meeting, the meeting set, the "due" rule and the next alert time | `src/meetings.ts` |
 | Google Calendar sync: full and incremental syncs, when they run, what is stored | `src/sync.ts` |
 | Which Calendar events are meetings, and their Join link | `src/events.ts` |
-| The plugin's one tray group, shared by the session item and the next meeting | `src/tray.ts` |
+| The plugin's one tray group, shared by the session item and the next meeting | `src/main.ts` (kit: `createTrayParts`) |
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
 | Noticing wall-clock and time zone changes | `src/clock.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
@@ -109,7 +109,7 @@ occurrence of a recurring event is its own event), with the session's access tok
 
 The tray shows **"Next: <title> at <time>"** (disabled) for the meeting that starts next, in the
 plugin's single tray group, after the session's item when there is one ("Sign in to Google…" and
-the next meeting share the group, `src/tray.ts`). The time uses the system's locale and time zone,
+the next meeting share the group through the kit's `createTrayParts`). The time uses the system's locale and time zone,
 with the weekday when the meeting is not today. It moves on when that meeting starts, and the
 group is cleared when there is no next meeting and no session item.
 
@@ -182,13 +182,14 @@ sign-in is not configured".
 Without a Google account to sign in to, ask for a seed:
 
 ```bash
-GOOGLE_CALENDAR_DEV_SEED=1 pnpm --filter indaface dev
+NUXTBUILDER_DEV_SEED=google-calendar pnpm --filter indaface dev
 ```
 
-This seeds two meetings starting 30 seconds after launch (one with a video link), so the alert
-opens right away. A seeded run alerts on the seed only: it does not sync from Google Calendar.
-The seed is read only when `import.meta.env.DEV` is true; Vite replaces it with `false` in a
-build, so a packaged app never seeds, whatever the environment.
+`NUXTBUILDER_DEV_SEED` is the framework's development seed variable: a comma-separated list of
+plugin ids (see the [kit README](../../packages/kit/README.md#development-seed)).
+Listing `google-calendar` seeds two meetings starting 30 seconds after launch (one with a video
+link), so the alert opens right away. A seeded run alerts on the seed only: it does not sync from
+Google Calendar. A packaged app never seeds, whatever the environment.
 
 ## Tests
 

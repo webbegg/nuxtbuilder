@@ -10,7 +10,7 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
 
@@ -66,6 +66,8 @@ export interface PluginServices {
   secrets: DesktopSecrets
   /** The plugin's namespace of the host's plain JSON storage. */
   storage: DesktopStorage
+  /** Whether the plugin gets its development seed (see `devSeedFor`); `false` when left out. */
+  devSeed: boolean
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -211,6 +213,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       signIn: (provider, options) => signIn(provider, options),
       secrets: services.secrets ?? secretsUnavailable(),
       storage: services.storage ?? storageUnavailable(),
+      devSeed: services.devSeed ?? false,
       options
     }
     try {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Added at /hello by `extendPages` in module.ts. The app is a SPA, so this only runs in
+// Added at /hello by `ctx.addPage` in module.ts. The app is a SPA, so this only runs in
 // the renderer: the Nitro route and the IPC handler are both reachable from here.
 const { fetchGreeting, greetOverIpc } = useHello()
 

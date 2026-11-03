@@ -98,6 +98,21 @@ describe('google-calendar plugin module', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('alerts on two seeded meetings, one joinable, when the framework seeds the plugin', async () => {
+    const ctx = fakeDesktopMainContext({ devSeed: true })
+    await register(ctx)
+    for (const start of ctx.hooks.start) await start()
+    for (const stop of ctx.hooks.stop) await stop()
+
+    expect(ctx.alert?.route).toBe('/google-calendar/alert')
+    expect(ctx.alert?.data).toMatchObject({
+      meetings: [
+        { title: 'Daily standup', joinable: true },
+        { title: 'Design review', joinable: false }
+      ]
+    })
+  })
+
   it('hands the OAuth client the app sets in its nuxt.config to the main module', async () => {
     nuxt = { options: { googleCalendar: { clientId: 'app-id', clientSecret: 'app-secret' } }, hook } as unknown as Nuxt
     const [contribution] = await mainContributions()

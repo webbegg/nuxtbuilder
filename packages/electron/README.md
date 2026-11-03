@@ -24,6 +24,83 @@ From the workspace root, `pnpm dev` runs `nuxt dev` and `electron-vite dev` toge
 The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`) once the server answers.
 `electron-vite dev` needs the generated manifest, so run `nuxt prepare` once (`pnpm install` does).
 
+### Run driver for agents (`nuxtbuilder-run`)
+
+`nuxtbuilder-run` (a bin of this package) launches and drives an app in dev: `up` starts
+`nuxt dev` and `electron-vite dev` in the background with the Chrome DevTools Protocol (CDP)
+enabled, and every other command connects to the running renderer, does one thing, and exits. No
+REPL, no Playwright: only Node built-ins (Node 22.18 or newer). Each app's run skill wraps it
+(`apps/*/.claude/skills/run-*`).
+
+It drives the app in the working directory, so run it from the app package (or set `APP_DIR`):
+
+```bash
+cd apps/<app>
+dr() { pnpm exec nuxtbuilder-run "$@"; }   # zsh does not word-split a command kept in a variable
+dr up          # ~25s; repairs a missing Electron binary first
+dr ss 01-home  # then read the screenshot
+dr down
+```
+
+| command                          | what it does                                                                                                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `up`                             | repair the Electron binary if missing, start `nuxt dev`, wait for HTTP 200, start `electron-vite dev --remoteDebuggingPort 9333`, wait until `#__nuxt` is mounted (or, for a background app, until the host logs `[tray] registered`) |
+| `down`                           | SIGTERM, then SIGKILL, each process group; leaves no Electron behind                                                                                                                                                                        |
+| `status`                         | process groups, dev server, renderer page title and URL, tray, Electron main process pid                                                                                                                                                    |
+| `ensure-electron`                | only the Electron binary repair                                                                                                                                                                                                             |
+| `windows`                        | list the open renderer windows (`0 window(s)` for a background app in the tray)                                                                                                                                                             |
+| `open`                           | launch the app a second time (`pnpm exec electron .`): a background app's running copy opens its main window and the second copy exits                                                                                                     |
+| `ss [name]`                      | renderer screenshot                                                                                                                                                                                                                         |
+| `url`                            | current renderer URL                                                                                                                                                                                                                        |
+| `goto <path>`                    | client-side navigation through the Nuxt router                                                                                                                                                                                              |
+| `text [css]`                     | `innerText` of the selector (default `body`)                                                                                                                                                                                                |
+| `click <css>` / `click-text <t>` | DOM click; `click-text` matches `a, button, label, [role]`, exact text first, then contains                                                                                                                                                 |
+| `eval <js>`                      | evaluate in the renderer, promises awaited, prints JSON (e.g. `window.desktop.ping()` gives `"pong"`)                                                                                                                                       |
+| `invoke <channel> [json-arg...]` | `window.desktop.invoke(...)`: goes through the preload allowlist and the main-process trusted-sender guard, like plugin code does                                                                                                           |
+| `console [ms]`                   | reload the page and print console messages and exceptions for `ms` (default 5000)                                                                                                                                                           |
+| `logs [nuxt\|electron] [lines]`  | tail a process log                                                                                                                                                                                                                          |
+
+Environment:
+
+- `APP_DIR`: the app to drive (default: the working directory).
+- `PAGE`: renderer commands drive the first window on the Nuxt origin; with several windows open
+  (such as an alert window next to the main window), `PAGE=/some/path` drives the first window
+  whose path starts with that value.
+- `NUXT_DEV_URL` (default `http://localhost:3000`) and `CDP_PORT` (default `9333`). To run next
+  to another `pnpm dev` (another worktree), move all three ports:
+  `NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 dr up`, and pass the same
+  `NUXT_DEV_URL` and `CDP_PORT` to every later command.
+- `SCREENSHOT_DIR` (default `$TMPDIR/<app>-shots/`) and `NUXTBUILDER_RUN_DIR` (logs and pid
+  state; default `$TMPDIR/<app>-run/`, the older name `QUICKSTART_RUN_DIR` still works).
+  `<app>` is the app directory's name. Every command prints absolute paths.
+
+An app with `desktop.backgroundMode` starts with no window. `up` then waits for the host's
+`[tray] registered` log line and prints `electron: running in the tray, 0 window(s)`. Every
+renderer command needs a window: run `open` first (a second launch, which the single-instance
+lock turns into "open the main window"). Closing that window (`eval 'window.close()'`) leaves the
+app running in the tray.
+
+Gotchas:
+
+- **Electron binary silently missing on Node 26.** Electron's `install.js` finds its cached
+  zip, then exits 0 without unpacking `Electron.app` or writing `path.txt`, so electron-vite
+  fails with `Error: Electron uninstall`. `up`/`ensure-electron` falls back to
+  `ditto -x -k <cached zip> node_modules/electron/dist` (macOS cache:
+  `~/Library/Caches/electron/<hash>/`) and writes `path.txt` itself. Every `pnpm install` that
+  changes the workspace re-runs Electron's postinstall and removes the binary again, so run
+  `ensure-electron` after installing.
+- **Electron ignores SIGTERM.** pnpm and electron-vite exit, and Electron stays running with no
+  parent. `down` waits on the whole process group and SIGKILLs what's left. Strays:
+  `pgrep -fl Electron.app/Contents/MacOS/Electron`.
+- **Desktop screenshots of the window are unreliable** (`screencapture` showed an empty dark
+  frame while the DOM had the full UI). `ss` captures the renderer through CDP, so it doesn't
+  depend on window focus or the screen-recording permission.
+- **`ERROR: http://localhost:3000 is already served by another process`**: a `pnpm dev` is
+  already running. Stop it (and any stray Electron), then `up`.
+
+Tests: `src/cli/run-driver.test.ts` covers the commands that need no running app; driving a real
+app is checked by hand through the apps' run skills.
+
 ### Build
 
 An app package builds in this order (`apps/quickstart`: `pnpm build:unpack`, `build:linux|win|mac`):
@@ -204,13 +281,20 @@ All three are tested with fakes: a fake browser that follows the redirect agains
 loopback listener and a fake token endpoint, a fake `safeStorage` over an in-memory file system,
 and an in-memory file system for the storage.
 
+### Development seed
+
+`devSeedFor` (`src/main/dev-seed.ts`) reads `NUXTBUILDER_DEV_SEED`, a comma-separated list of
+plugin ids, once at startup, and `registerPluginContributions` hands each plugin `devSeed: true`
+when its id is listed (see the [kit README](../kit/README.md#development-seed)). A packaged app
+(`app.isPackaged`) ignores the variable, so no plugin is seeded there.
+
 ### Alert windows
 
 `createAlertWindows` (`src/main/alert-window.ts`) owns the plugins' alert windows, one per plugin
 id; `registerPluginContributions` hands each plugin `alerts` bound to its id, and `openExternal`
 (`shell.openExternal`, `http:` and `https:` only).
 
-- **Options** (`buildAlertWindowOptions`): 420 × 360, centered on the work area of the display
+- **Options** (`buildAlertWindowOptions`): 420 × 360 by default (`ALERT_WINDOW_SIZE`), centered on the work area of the display
   under the cursor (`screen.getDisplayNearestPoint(screen.getCursorScreenPoint())`), frameless,
   not resizable, minimizable or full-screenable, skipped in the taskbar, created hidden with the
   appearance's background color and the same sandboxed preload as the main window. On macOS it is
@@ -218,8 +302,12 @@ id; `registerPluginContributions` hands each plugin `alerts` bound to its id, an
 - After creation: `setAlwaysOnTop(true, 'screen-saver')` and `setVisibleOnAllWorkspaces(true,
   { visibleOnFullScreen: true, skipTransformProcessType: true })` (the last keeps a background
   app's Dock icon hidden), then `showInactive()` on `ready-to-show`, so it never takes focus.
-- `open(route, data)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
-  refused), creates the window or reuses the open one (loading the route again only if it
+- `open(route, data, size?)` accepts only a path on the Nuxt origin (`/…`; `//host` and absolute URLs are
+  refused) inside the plugin's own pages (`/<id>` and below, checked after `..` segments resolve), so a
+  plugin cannot open another plugin's page. `size` (`resolveAlertSize`) takes the default for each
+  dimension left out, rounds the others and keeps them within `ALERT_WINDOW_BOUNDS` (280–960 ×
+  160–800); a dimension that is not a finite number throws. It applies when the window is created; a
+  reused window keeps its size. `open` creates the window or reuses the open one (loading the route again only if it
   changed), and sends `data` on `desktop:alert-data`; the preload exposes it as
   `window.desktop.onAlertData`, receive-only. The host keeps the latest data of each open alert
   and sends it again whenever the alert's page finishes loading (`did-finish-load`), so the data

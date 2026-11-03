@@ -62,24 +62,18 @@ const refreshed: Respond = () => ({
   body: { access_token: 'access-2', expires_in: 3600 }
 })
 
-/** A fake main-module context; `secrets` is backed by `stored`. */
+/** A fake main-module context; `secrets` (spied on) is backed by `stored`. */
 function fakeContext(stored: Map<string, string>) {
-  return fakeDesktopMainContext({
-    signIn: vi.fn<
-      (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<DesktopSignInTokens>
-    >(
-      async () => tokens()
-    ),
-    secrets: {
-      get: vi.fn(async (key: string) => stored.get(key)),
-      set: vi.fn(async (key: string, value: string) => {
-        stored.set(key, value)
-      }),
-      delete: vi.fn(async (key: string) => {
-        stored.delete(key)
-      })
+  return fakeDesktopMainContext(
+    {
+      signIn: vi.fn<
+        (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<DesktopSignInTokens>
+      >(
+        async () => tokens()
+      )
     },
-  })
+    { secretValues: stored, spy: vi.fn }
+  )
 }
 
 interface Started {
@@ -289,7 +283,7 @@ describe('google-calendar session: signing in, failures', () => {
 
   it('stays signed out when the secret store refuses the tokens', async () => {
     const { ctx, call, trayItems } = await started()
-    ctx.secrets.set.mockRejectedValueOnce(new Error('the operating system offers no encryption'))
+    vi.mocked(ctx.secrets.set).mockRejectedValueOnce(new Error('the operating system offers no encryption'))
 
     await expect(call(ACCOUNT_CHANNELS.signIn)).rejects.toThrow('no encryption')
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
@@ -377,7 +371,7 @@ describe('google-calendar session: across restarts', () => {
   it('reads an unreadable secret store as signed out, without deleting it', async () => {
     const stored = storedSession()
     const ctx = fakeContext(stored)
-    ctx.secrets.get.mockRejectedValueOnce(new Error('Cannot read the secrets of plugin "google-calendar"'))
+    vi.mocked(ctx.secrets.get).mockRejectedValueOnce(new Error('Cannot read the secrets of plugin "google-calendar"'))
     await createGoogleCalendarMain({
       meetings: [],
       watchClock: () => () => {},
@@ -508,7 +502,7 @@ describe('google-calendar session: signing out', () => {
 
   it('stays signed in when the stored tokens cannot be removed', async () => {
     const { ctx, call } = await started({ stored: storedSession() })
-    ctx.secrets.delete.mockRejectedValueOnce(new Error('disk full'))
+    vi.mocked(ctx.secrets.delete).mockRejectedValueOnce(new Error('disk full'))
 
     await expect(call(ACCOUNT_CHANNELS.signOut)).rejects.toThrow('disk full')
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({

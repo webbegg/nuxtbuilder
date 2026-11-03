@@ -3,13 +3,14 @@ name: run-indaface
 description: Run and drive the Indaface desktop app, a background (tray) app with no window at start. Use when asked to run or start Indaface, check its tray or Dock behavior, open its main window, take a screenshot of its UI, or confirm a change works in the real Indaface app (not just tests).
 ---
 
-Indaface uses the quickstart's driver
-([run-quickstart](../../../../quickstart/.claude/skills/run-quickstart/SKILL.md), which documents
-every command and gotcha) with `APP_DIR` pointing here. Run everything from `apps/indaface/`:
+Indaface uses the framework's run driver, `nuxtbuilder-run` (a bin of `@nuxtbuilder/electron`;
+its [README](../../../../../packages/electron/README.md#run-driver-for-agents-nuxtbuilder-run)
+documents every command, option and driver gotcha). It drives the app in the working directory,
+so run everything from `apps/indaface/`:
 
 ```bash
 cd apps/indaface
-dr() { APP_DIR=. node ../quickstart/.claude/skills/run-quickstart/driver.mjs "$@"; }
+dr() { pnpm exec nuxtbuilder-run "$@"; }
 dr ensure-electron   # after every `pnpm install` (Electron binary bug under Node 26)
 dr up                # ~25s; "electron: running in the tray, 0 window(s)"
 dr status            # "tray: registered", "renderer: no CDP page", main process pid
@@ -26,15 +27,16 @@ Indaface declares `desktop.backgroundMode` in `nuxt.config.ts`, so `up` waits fo
 
 ## Seeing a meeting alert
 
-The `google-calendar` plugin seeds two due meetings in dev when `GOOGLE_CALENDAR_DEV_SEED=1` is in
-the environment of `up` (never in a build). The alert window is then the only window, and `PAGE`
-picks it once the main window is open too:
+The `google-calendar` plugin seeds two due meetings when the framework's development seed variable
+lists it, `NUXTBUILDER_DEV_SEED=google-calendar`, in the environment of `up` (never in a packaged
+build). The alert window is then the only window, and `PAGE` picks it once the main window is
+open too:
 
 ```bash
-GOOGLE_CALENDAR_DEV_SEED=1 dr up        # "running in the tray, 1 window(s)": the alert
+NUXTBUILDER_DEV_SEED=google-calendar dr up   # "running in the tray, 1 window(s)": the alert
 PAGE=/google-calendar/alert dr ss alert
 PAGE=/google-calendar/alert dr eval 'document.querySelector("[data-test=alert-dismiss]").click()'
-dr windows                              # 0 window(s): Dismiss closed it, the tray stays
+dr windows                                   # 0 window(s): Dismiss closed it, the tray stays
 ```
 
 Clicking Join opens the meeting link in the real default browser. The renderer screenshot does not

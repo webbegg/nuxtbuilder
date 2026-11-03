@@ -1,4 +1,4 @@
-import { defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
+import { createTrayParts, defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { watchClockChanges } from './clock'
 import type { RuntimeDeps, Timers } from './deps'
@@ -14,14 +14,14 @@ import {
 import { googleClientFrom } from './options'
 import { registerGoogleSession, type GoogleClient } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
-import { createTrayParts } from './tray'
 
 /** The runtime deps default to the real clock, timers, console and fetch. */
 export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
   /**
    * Alerts on these meetings instead of syncing them from Google Calendar: a fixed list, or a
-   * `MeetingSet` whose every change re-plans the alerts. For the dev seed and tests; without
-   * it, the meetings come from the signed-in account's primary calendar.
+   * `MeetingSet` whose every change re-plans the alerts. For tests; without it, the meetings
+   * come from the signed-in account's primary calendar, or from the development seed when the
+   * framework seeds the plugin (`ctx.devSeed`).
    */
   meetings?: readonly Meeting[] | MeetingSet
   /**
@@ -85,9 +85,10 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
 
 /**
  * The plugin's main module. Once signed in to Google, it syncs the primary calendar into its
- * meeting set (see `sync.ts`), unless `meetings` were given, and shows the next meeting in
- * the tray, in the plugin's tray group shared with the session's "Sign in to Google…".
- * It lists every due meeting in the plugin's single alert window.
+ * meeting set (see `sync.ts`), unless `meetings` were given or the framework seeds the plugin
+ * (`NUXTBUILDER_DEV_SEED=google-calendar`, development only: then it alerts on the meetings
+ * of `dev-seed.ts`), and shows the next meeting in the tray, in the plugin's tray group
+ * shared with the session's "Sign in to Google…". It lists every due meeting in the plugin's single alert window.
  * Alert times come from the meetings' absolute start times and are re-planned at start,
  * on every meeting set change, on wake from sleep and on clock or time zone changes; one
  * timer, replaced by every plan, wakes the plugin at the next alert time or meeting end.
@@ -96,7 +97,7 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
  * plugin's storage until they end, so they do not alert again, even after a restart.
  */
 export function createGoogleCalendarMain({
-  meetings: source,
+  meetings,
   now = Date.now,
   timers = nodeTimers,
   watchClock = watchClockChanges,
@@ -113,6 +114,7 @@ export function createGoogleCalendarMain({
     /** The next meeting's tray label, or `undefined` when it shows none. */
     let nextLabel: string | undefined
     const handled = createHandledMeetings(storage, log)
+    const source = meetings ?? (ctx.devSeed ? devSeedMeetings(now()) : undefined)
     let meetingSet: MeetingSet
     /** Google Calendar sync, unless the meetings were given; it starts once signed in. */
     let sync: CalendarSync | undefined
@@ -253,15 +255,8 @@ export function createGoogleCalendarMain({
   })
 }
 
-// Dev only: `import.meta.env.DEV` is replaced with `false` in a build, so the seed is not
-// even part of a packaged app. Set GOOGLE_CALENDAR_DEV_SEED=1 with `pnpm dev` to see an alert.
-const seeded = import.meta.env.DEV && process.env.GOOGLE_CALENDAR_DEV_SEED === '1'
-
 // The OAuth client comes from the plugin options the app sets in its `nuxt.config`
 // (`googleCalendar.clientId` and `clientSecret`), written into the main bundle only.
 export default defineDesktopMain((ctx) =>
-  createGoogleCalendarMain({
-    ...(seeded ? { meetings: devSeedMeetings(Date.now()) } : {}),
-    google: googleClientFrom(ctx.options)
-  })(ctx)
+  createGoogleCalendarMain({ google: googleClientFrom(ctx.options) })(ctx)
 )

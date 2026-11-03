@@ -1,7 +1,13 @@
 import { dirname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ModuleDefinition, ModuleOptions, Nuxt } from '@nuxt/schema'
-import { addComponentsDir, addServerHandler, createResolver, defineNuxtModule } from 'nuxt/kit'
+import {
+  addComponentsDir,
+  addServerHandler,
+  createResolver,
+  defineNuxtModule,
+  extendPages
+} from 'nuxt/kit'
 import {
   registerGeneralSettingsSection,
   registerMainContribution,
@@ -34,6 +40,19 @@ export interface DesktopPluginContext extends PluginNamespace {
    * to `meta.url`, rendered below the built-in settings. Can be called more than once.
    */
   addGeneralSettingsSection(component: string): void
+  /**
+   * Adds a page of the plugin, rendered in the app shell, and returns its path. `path` is
+   * relative to `pagePrefix` (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute
+   * path must already live under it. A path outside it, or with `.` or `..` segments,
+   * throws. The page is named after its path (`<id>-notes`). `file` is a Vue component,
+   * absolute or relative to `meta.url`.
+   */
+  addPage(path: string, file: string): string
+  /**
+   * `addPage` for a page an alert window shows (`alerts.open` in the main process): the
+   * same prefix and checks, rendered without the app shell.
+   */
+  addAlertPage(path: string, file: string): string
 }
 
 export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
@@ -59,7 +78,7 @@ function createContext(
   url: string | undefined,
   nuxt: Pick<Nuxt, 'hook'>
 ): DesktopPluginContext {
-  const { id, apiPrefix, componentPrefix } = namespace
+  const { id, apiPrefix, pagePrefix, componentPrefix } = namespace
 
   const resolve = (...paths: string[]): string => {
     if (!url) {
@@ -68,6 +87,38 @@ function createContext(
     return createResolver(url).resolve(...paths)
   }
   const resolvePath = (path: string): string => (isAbsolute(path) ? path : resolve(path))
+
+  const addPluginPage = (path: string, file: string, meta?: { shell: false }): string => {
+    const root = `/${id}`
+    let full: string | undefined
+    if (typeof path === 'string') {
+      if (path.startsWith('/')) full = path
+      else full = path === '' ? root : `${pagePrefix}${path}`
+    }
+    const segments = full?.split('/').slice(2) ?? []
+    if (
+      full === undefined ||
+      (full !== root && !full.startsWith(pagePrefix)) ||
+      segments.some((segment) => segment === '.' || segment === '..')
+    ) {
+      throw new Error(
+        `Plugin "${id}": page path ${JSON.stringify(path)} must live under "${pagePrefix}".`
+      )
+    }
+    if (typeof file !== 'string' || file === '') {
+      throw new Error(`Plugin "${id}": page "${full}" needs a component path.`)
+    }
+    const page = {
+      name: [id, ...segments].join('-'),
+      path: full,
+      file: resolvePath(file),
+      ...(meta && { meta })
+    }
+    extendPages((pages) => {
+      pages.push(page)
+    })
+    return full
+  }
 
   return {
     ...namespace,
@@ -88,7 +139,9 @@ function createContext(
         throw new Error(`Plugin "${id}": a settings section needs a component path.`)
       }
       registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component) })
-    }
+    },
+    addPage: (path, file) => addPluginPage(path, file),
+    addAlertPage: (path, file) => addPluginPage(path, file, { shell: false })
   }
 }
 
