@@ -1,13 +1,15 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
 import { readdir, rm } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
 import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './history'
 import type { ChatLink } from './linking'
-import { chatFolder, claudeConfigFolder } from './paths'
+import { chatFolder, claudeConfigFolder, worktreesFolder } from './paths'
 import { createSessionStore } from './session-store'
+import type { ChatWorktree } from './workspace'
+import { WORKTREE_BRANCH } from './worktrees'
 
 /** The storage key of the chat index (`ChatIndex`). */
 const INDEX_KEY = 'chats'
@@ -86,7 +88,7 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
       const sessionId = record.sessionIds.at(-1)
       const entries =
         sessionId === undefined ? null : await sessionStore.load({ projectKey: '', sessionId })
-      const link = storedLink(record.link)
+      const link = storedLink(record.link, dataDirectory)
       return {
         chat: summary(record),
         turns: transcriptTurns(entries ?? []),
@@ -97,7 +99,7 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
     /** The folder linked to `chatId` and its access mode, or `undefined` while it is unlinked. */
     async linkOf(chatId: string): Promise<ChatLink | undefined> {
       const record = await find(chatId)
-      return record ? storedLink(record.link) : unsavedLinks.get(chatId)
+      return record ? storedLink(record.link, dataDirectory) : unsavedLinks.get(chatId)
     },
 
     /** Links `link.folder` to `chatId`, in `link.access`, replacing its link, if any. */
@@ -110,6 +112,7 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
           return
         }
         record.link = { folder: link.folder, access: link.access }
+        if (link.worktree) record.link.worktree = { ...link.worktree }
         await storage.set(INDEX_KEY, index)
       }),
 
@@ -162,13 +165,39 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
 
 /**
  * The link a chat's index entry holds, read back from the (unencrypted, editable) storage:
- * none unless its folder is an absolute path; an unknown access mode reads as the safest one.
+ * none unless its folder is an absolute path; an unknown access mode reads as the safest one,
+ * and a worktree reads as none unless the plugin could have created it (`storedWorktree`).
  */
-function storedLink(value: unknown): ChatLink | undefined {
+function storedLink(value: unknown, dataDirectory: string): ChatLink | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { folder, access } = value as Record<string, unknown>
+  const { folder, access, worktree } = value as Record<string, unknown>
   if (typeof folder !== 'string' || !isAbsolute(folder)) return undefined
-  return { folder, access: isAccessMode(access) ? access : DEFAULT_ACCESS_MODE }
+  const link: ChatLink = { folder, access: isAccessMode(access) ? access : DEFAULT_ACCESS_MODE }
+  const stored = storedWorktree(worktree, dataDirectory)
+  if (stored) link.worktree = stored
+  return link
+}
+
+/**
+ * A chat's worktree read back from the storage: only one with a branch the plugin names, in a
+ * folder of its own inside the plugin's worktrees folder, and working in that folder. Deleting
+ * the chat removes that folder.
+ */
+function storedWorktree(value: unknown, dataDirectory: string): ChatWorktree | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { branch, base, commit, path, cwd } = value as Record<string, unknown>
+  if (typeof branch !== 'string' || !WORKTREE_BRANCH.test(branch)) return undefined
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) return undefined
+  if (typeof base !== 'string' || typeof path !== 'string' || typeof cwd !== 'string') return undefined
+  if (!isAbsolute(path) || !isInside(worktreesFolder(dataDirectory), path)) return undefined
+  if (cwd !== path && !isInside(path, cwd)) return undefined
+  return { branch, base, commit, path, cwd }
+}
+
+/** Whether `path` is a folder below `folder` (not `folder` itself). */
+function isInside(folder: string, path: string): boolean {
+  const part = relative(folder, path)
+  return part !== '' && !isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`)
 }
 
 /**

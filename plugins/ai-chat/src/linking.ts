@@ -3,6 +3,7 @@
 // unlinked (no tools, no folder); a linked chat runs in its folder with Claude Code's tools,
 // in the access mode the user picked, and asks before each action that mode doesn't allow.
 import { ACCESS_MODES, type AccessMode } from './access'
+import type { ChatWorktree } from './workspace'
 
 export const LINK_CHANNELS = {
   /**
@@ -19,6 +20,8 @@ export interface ChatLink {
   /** The absolute path of the folder the chat works in. */
   folder: string
   access: AccessMode
+  /** The chat's own worktree, in branch mode `worktree`; unset in mode `local` (see `workspace.ts`). */
+  worktree?: ChatWorktree
 }
 
 /** What `setAccess` takes. */

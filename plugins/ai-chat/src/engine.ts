@@ -18,6 +18,7 @@ import { toPrompt } from './user-message'
 import { accessOptions } from './access'
 import type { ChatLink } from './linking'
 import type { PendingApprovals } from './pending-approvals'
+import { workingFolderOf } from './workspace'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -130,15 +131,16 @@ export function createChatEngine({
   }
 
   /**
-   * The SDK options of a chat linked to `link.folder`: it runs there with Claude Code's tools,
-   * in the chat's access mode, and `canUseTool` asks the user before each action that mode
-   * doesn't allow. Throws when the folder is gone.
+   * The SDK options of a chat linked to `link.folder`: it runs there (or in its own worktree)
+   * with Claude Code's tools, in the chat's access mode, and `canUseTool` asks the user before
+   * each action that mode doesn't allow. Throws when the folder is gone.
    */
   async function linkedOptions(
-    { folder, access }: ChatLink,
+    link: ChatLink,
     apiKey: string,
     canUseTool: NonNullable<Options['canUseTool']>
   ): Promise<Options> {
+    const folder = workingFolderOf(link)
     const isFolder = await stat(folder).then(
       (info) => info.isDirectory(),
       () => false
@@ -148,7 +150,7 @@ export function createChatEngine({
     return {
       cwd: folder,
       tools: { type: 'preset', preset: 'claude_code' },
-      ...accessOptions(access),
+      ...accessOptions(link.access),
       canUseTool,
       env: agentEnvironment(apiKey, configDirectory),
       // Neither the user's nor the folder's Claude settings apply: their allow rules and hooks
@@ -279,7 +281,10 @@ export function createChatEngine({
     for (const session of chats.values()) session.turn?.abort()
   }
 
-  return { send, stop, end, stopAll }
+  /** Whether a turn of `chatId` is running. */
+  const isRunning = (chatId: string): boolean => chats.get(chatId)?.turn !== undefined
+
+  return { send, stop, end, stopAll, isRunning }
 }
 
 /** `text` with every occurrence of `secret` replaced. */

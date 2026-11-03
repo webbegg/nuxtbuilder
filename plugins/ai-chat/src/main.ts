@@ -1,5 +1,5 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import { defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
+import { defineDesktopMain, errorMessage, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { API_KEY_CHANNELS, apiKeyProblem, type ApiKeyStatus } from './api-key'
 import {
   CHAT_CHANNELS,
@@ -30,6 +30,7 @@ import {
 } from './approval'
 import { LINK_CHANNELS, type ChatLink } from './linking'
 import { createPendingApprovals } from './pending-approvals'
+import { registerWorkspaceChannels } from './workspace-main'
 
 export type { AgentQuery } from './engine'
 
@@ -132,16 +133,28 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       history.open(checkedChatId(chatId, 'open the chat'))
     )
 
+    // The branches of a linked chat's folder, and its own worktree (see `workspace-main.ts`).
+    const workspace = registerWorkspaceChannels({
+      handle,
+      dataDirectory,
+      history,
+      isRunning: (chatId) => engine.isRunning(chatId)
+    })
+
     handle(HISTORY_CHANNELS.delete, async (_event, chatId) => {
       const id = checkedChatId(chatId, 'delete the chat')
       // A running turn would keep writing the chat's transcript.
       await engine.end(id)
+      await workspace.removeWorktreeOf(id)
       await history.remove(id)
     })
 
     // A folder is linked only from the folder picker: the page never names a folder.
     handle(LINK_CHANNELS.link, async (_event, chatId) => {
       const id = checkedChatId(chatId, 'link a folder')
+      await workspace.checkRelink(id).catch((error: unknown) => {
+        throw new Error(`Plugin "ai-chat" cannot link a folder: ${errorMessage(error)}`)
+      })
       const folder = await pickFolder({ title: 'Link a folder' })
       if (folder === undefined) return null
       const access = (await history.linkOf(id))?.access ?? DEFAULT_ACCESS_MODE
@@ -160,7 +173,8 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       if (!linked) {
         throw new Error('Plugin "ai-chat" cannot set the access mode: Link a folder to the chat first.')
       }
-      const link: ChatLink = { folder: linked.folder, access }
+      // The chat keeps its worktree, if any.
+      const link: ChatLink = { ...linked, access }
       await history.link(id, link)
       return link
     })
