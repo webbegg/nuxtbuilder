@@ -49,8 +49,10 @@ Without a client id the app runs, and Settings and the tray say sign-in is not c
 With the consent screen in "Testing", Google expires refresh tokens after 7 days; set it to
 "Published" (unverified is fine for personal use, up to 100 users) to stay signed in.
 
-An agent can run and drive it with the shared run skill driver; see
-[`.claude/skills/run-indaface`](.claude/skills/run-indaface/SKILL.md).
+An agent can run and drive it with the framework's run driver, `nuxtbuilder-run` (see
+[Run driver for agents](../../packages/electron/README.md#run-driver-for-agents-nuxtbuilder-run));
+[`.claude/skills/run-indaface`](.claude/skills/run-indaface/SKILL.md) wraps it with Indaface's
+product checks (the meeting alert, the tray and the Dock).
 
 ## Desktop build
 

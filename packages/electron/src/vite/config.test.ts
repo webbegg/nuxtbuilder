@@ -211,8 +211,8 @@ describe('defineDesktopConfig', () => {
 
 describe('readAppId', () => {
   it("reads the appId from the project's electron-builder.yml", () => {
-    expect(readAppId(appRoot({ builderConfig: 'appId: com.indaface.app\nproductName: x\n' }))).toBe(
-      'com.indaface.app'
+    expect(readAppId(appRoot({ builderConfig: 'appId: com.example.app\nproductName: x\n' }))).toBe(
+      'com.example.app'
     )
   })
 
@@ -234,9 +234,9 @@ describe('readAppId', () => {
 
 describe('defineDesktopConfig: app ID', () => {
   it("injects the project's own app ID into the main build only", () => {
-    const project = appRoot({ builderConfig: 'appId: com.indaface.app\n' })
+    const project = appRoot({ builderConfig: 'appId: com.example.app\n' })
     const config = defineDesktopConfig({ appRoot: appRoot(), projectRoot: project })
-    expect(config.main?.define).toEqual({ __NUXTBUILDER_APP_ID__: '"com.indaface.app"' })
+    expect(config.main?.define).toEqual({ __NUXTBUILDER_APP_ID__: '"com.example.app"' })
     expect(config.preload?.define).toBeUndefined()
   })
 

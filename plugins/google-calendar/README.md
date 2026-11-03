@@ -1,6 +1,6 @@
 # @nuxtbuilder/plugin-google-calendar
 
-Meeting alerts for Indaface: one minute before a meeting starts, an always-on-top alert lists
+Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
 every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
 syncs the meetings from the account's primary calendar; the tray shows the next one.
 
@@ -184,7 +184,8 @@ sign-in is not configured".
 Without a Google account to sign in to, ask for a seed:
 
 ```bash
-NUXTBUILDER_DEV_SEED=google-calendar pnpm --filter indaface dev
+# from the directory of an app that installs the plugin
+NUXTBUILDER_DEV_SEED=google-calendar pnpm dev
 ```
 
 `NUXTBUILDER_DEV_SEED` is the framework's development seed variable: a comma-separated list of
@@ -205,4 +206,4 @@ covers sync at the main module, with a fake Google Calendar API (`fakeGoogleCale
 `src/test-fakes.ts`: paging, sync tokens, cancelled entries in incremental syncs, 410, failures)
 and the kit's fake clock: each sync rule, the meeting rules, the Join link, changes reaching an open
 alert, the tray item, restarts and signing out. `src/runtime` is
-type-checked by Indaface (`pnpm typecheck` in `apps/indaface`).
+type-checked by the app that installs the plugin (`pnpm typecheck` in that app).

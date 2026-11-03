@@ -103,7 +103,7 @@ function setup(
   const signIn = createSystemBrowserSignIn({
     openBrowser: browser.open,
     fetch: tokens.fetch,
-    appName: 'Indaface',
+    appName: 'Example App',
     timeoutMs: options.timeoutMs
   })
   return { browser, tokens, signIn }
@@ -167,7 +167,7 @@ describe('system-browser sign-in', () => {
 
     // The browser tab tells the user where to go next.
     expect(page.status).toBe(200)
-    expect(page.body).toContain('You can return to Indaface')
+    expect(page.body).toContain('You can return to Example App')
   })
 
   it('rejects a redirect whose state does not match, without exchanging the code', async () => {
@@ -180,7 +180,7 @@ describe('system-browser sign-in', () => {
     await rejected
     expect(tokens.requests).toHaveLength(0)
     expect(page.status).toBe(400)
-    expect(page.body).toContain('Return to Indaface to try again')
+    expect(page.body).toContain('Return to Example App to try again')
   })
 
   it('rejects as denied when the provider redirects with an error, such as a refused consent', async () => {
@@ -294,7 +294,7 @@ describe('system-browser sign-in', () => {
         message: 'The token exchange failed: invalid_grant (Bad Request).'
       })
       expect(page.status).toBe(400)
-      expect(page.body).toContain('Return to Indaface to try again')
+      expect(page.body).toContain('Return to Example App to try again')
     })
 
     it('reports the HTTP status when the error has no OAuth body', async () => {
@@ -333,7 +333,7 @@ describe('system-browser sign-in', () => {
         return Promise.reject(cause)
       },
       fetch: fakeTokenEndpoint().fetch,
-      appName: 'Indaface'
+      appName: 'Example App'
     })
 
     const error = await signIn(PROVIDER).catch((e: unknown) => e)
