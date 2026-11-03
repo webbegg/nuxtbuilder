@@ -65,7 +65,7 @@ describe('ai-chat plugin module', () => {
     expect(exists(sections[0]!.component)).toBe(true)
   })
 
-  it('contributes a main module that exists, with the API key channels', async () => {
+  it('contributes a main module that exists, with the API key and chat channels', async () => {
     await aiChat({}, nuxt)
 
     expect(await collect('desktop:main-contributions')).toEqual([
@@ -75,18 +75,23 @@ describe('ai-chat plugin module', () => {
         channels: [
           'plugin:ai-chat:api-key',
           'plugin:ai-chat:set-api-key',
-          'plugin:ai-chat:remove-api-key'
+          'plugin:ai-chat:remove-api-key',
+          'plugin:ai-chat:send',
+          'plugin:ai-chat:stop',
+          'plugin:ai-chat:event'
         ]
       }
     ])
   })
 
-  it('declares every channel its main module handles', async () => {
+  it('declares every channel its main module handles, plus the channel it pushes on', async () => {
     await aiChat({}, nuxt)
     const [contribution] = await collect<{ channels: string[] }>('desktop:main-contributions')
     const ctx = fakeDesktopMainContext()
     await register(ctx)
 
-    expect([...ctx.handlers.keys()].sort()).toEqual([...contribution!.channels].sort())
+    expect([...ctx.handlers.keys(), 'plugin:ai-chat:event'].sort()).toEqual(
+      [...contribution!.channels].sort()
+    )
   })
 })

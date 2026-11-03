@@ -1,20 +1,58 @@
 <script setup lang="ts">
 // Added at /ai-chat by `ctx.addPage` in module.ts. The chat signs in with the user's own
 // Anthropic API key: without one, the page asks for it and links to Settings → General.
+// With one, it shows a new, unlinked chat: each message runs a turn in the main module,
+// whose events stream back on the push channel.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
+import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
+import { createConversation, type Turn } from '../../conversation'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
 const error = ref<string>()
 
+const chatId = newChatId()
+const conversation = createConversation(reactive<Turn[]>([]))
+const messages = computed(() => conversation.messages())
+const status = computed(() => conversation.status())
+const input = ref('')
+
+let unsubscribe: (() => void) | undefined
+
 onMounted(async () => {
+  // Every chat's events arrive on one channel: keep this chat's only.
+  unsubscribe = desktop?.onPush(CHAT_CHANNELS.event, (data) => {
+    const push = data as ChatPush
+    if (push.chatId === chatId) conversation.apply(push.event)
+  })
   try {
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
   } catch (cause) {
     error.value = errorMessage(cause)
   }
 })
+
+onBeforeUnmount(() => unsubscribe?.())
+
+async function send(): Promise<void> {
+  const prompt = input.value.trim()
+  if (!desktop || prompt === '' || status.value !== 'ready') return
+  input.value = ''
+  conversation.send(prompt)
+  try {
+    // Resolves once the turn has ended; its events arrive meanwhile.
+    await desktop.invoke(CHAT_CHANNELS.send, { chatId, prompt } satisfies SendRequest)
+  } catch (cause) {
+    // The message was refused before the turn started: end it here.
+    conversation.apply({ type: 'error', text: errorMessage(cause) })
+    conversation.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
+  }
+}
+
+async function stop(): Promise<void> {
+  await desktop?.invoke(CHAT_CHANNELS.stop, chatId)
+}
 </script>
 
 <template>
@@ -49,13 +87,76 @@ onMounted(async () => {
         description="The chat runs in the desktop app only."
       />
 
-      <UEmpty
+      <UContainer
         v-else-if="state === 'set'"
-        icon="i-lucide-message-circle"
-        title="Chat"
-        description="Your Anthropic API key is set."
+        class="flex flex-1 flex-col"
         data-test="ai-chat-ready"
-      />
+      >
+        <UChatMessages
+          v-if="messages.length > 0"
+          :messages="messages"
+          :status="status"
+          should-auto-scroll
+          :assistant="{ side: 'left', variant: 'naked' }"
+          :user="{ side: 'right', variant: 'soft' }"
+        >
+          <!-- Plain text for now; errors as alerts. -->
+          <template #content="{ message }">
+            <template
+              v-for="(part, index) in message.parts"
+              :key="`${message.id}-${index}`"
+            >
+              <p
+                v-if="part.type === 'text'"
+                class="whitespace-pre-wrap"
+              >
+                {{ part.text }}
+              </p>
+              <UAlert
+                v-else-if="part.type === 'data-error'"
+                color="error"
+                variant="subtle"
+                icon="i-lucide-circle-alert"
+                title="The reply failed"
+                :description="String(part.data)"
+              />
+            </template>
+          </template>
+        </UChatMessages>
+
+        <UEmpty
+          v-else
+          icon="i-lucide-message-circle"
+          title="Chat with Claude"
+          description="This chat has no tools and no folder: Claude only reads what you write."
+          class="flex-1"
+        />
+      </UContainer>
+    </template>
+
+    <template
+      v-if="state === 'set'"
+      #footer
+    >
+      <UContainer class="pb-4">
+        <UChatPrompt
+          v-model="input"
+          placeholder="Message Claude"
+          autofocus
+          data-test="ai-chat-prompt"
+          @submit="send"
+        >
+          <template #footer>
+            <span class="text-xs text-dimmed">Enter to send, Shift+Enter for a new line</span>
+            <UChatPromptSubmit
+              :status="status"
+              :disabled="input.trim() === ''"
+              class="ms-auto"
+              @stop="stop"
+            />
+          </template>
+        </UChatPrompt>
+      </UContainer>
     </template>
   </UDashboardPanel>
 </template>

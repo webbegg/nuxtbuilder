@@ -5,17 +5,45 @@ key, set in Settings → General.
 
 | Part | Where |
 | --- | --- |
-| Main module: the API key channels | `src/main.ts` |
+| Main module: the API key and chat channels, built on the SDK's `query` | `src/main.ts` |
 | The key's channels, its validation and the state the renderer sees | `src/api-key.ts` |
+| Engine: runs each turn through the Claude Agent SDK, one running turn per chat | `src/engine.ts` |
+| Event translator: SDK messages → chat events (ported from cclient) | `src/events.ts` |
+| Chat channels, their requests and the pushed events | `src/chat.ts` |
+| The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
-| Chat page `/ai-chat`: asks for a key and links to Settings when none is set | `src/runtime/pages/chat.vue` |
+| Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
 | Wiring (page, settings section, main entry, channels) | `src/module.ts` |
+
+## Chatting
+
+The page sends each message on `plugin:ai-chat:send` (`{ chatId, prompt }`), which answers
+`{ status }` once the turn has ended: `completed`, `stopped` or `error`. Meanwhile the main module
+pushes the turn's events on `plugin:ai-chat:event` as `{ chatId, event }`, from `turn-start` to
+`turn-end`, and the page keeps its own chat's. `plugin:ai-chat:stop` (the chat id) stops the
+running turn, which then ends as `stopped`. A chat runs one turn at a time, and the next turn of a
+chat resumes its agent session while the app runs. Stopping the app stops every turn.
+
+Each turn runs the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned to an exact version)
+in a child process:
+
+- It signs in with the user's key, passed only as `ANTHROPIC_API_KEY` in the child's environment.
+  The host Claude Code session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`...) and other
+  credentials (`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) are removed from it. An error
+  that repeats the key is pushed with the key replaced.
+- `settingSources: []`: neither the user's nor a folder's Claude settings apply.
+- A chat is unlinked: it runs with no tools (`tools: []`), in an empty folder of its own,
+  `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
+- The SDK keeps its local transcripts in `<dataDirectory>/claude` (`CLAUDE_CONFIG_DIR`), never in
+  `~/.claude`.
+
+`createAiChatMain({ query })` builds the main module on any `query`: the tests pass a fake one.
 
 ## The API key
 
 - The key is stored in the plugin's `secrets`, encrypted with the OS keychain (Electron
   `safeStorage`). When the OS offers no encryption, saving fails and nothing is stored.
-- It never reaches the renderer. Every channel answers only `{ set: boolean }`:
+- It never reaches the renderer. Every key channel answers only `{ set: boolean }`:
   - `plugin:ai-chat:api-key` reads whether a key is set.
   - `plugin:ai-chat:set-api-key` stores the key it is given, trimmed, replacing any.
   - `plugin:ai-chat:remove-api-key` removes it.
