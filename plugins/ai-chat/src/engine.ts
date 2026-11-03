@@ -1,11 +1,12 @@
 // The chat engine: runs each turn of a chat through the Claude Agent SDK and pushes the
 // turn's events to the chat page.
 import { mkdir } from 'node:fs/promises'
-import type { Options, SDKMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, SDKMessage, SDKUserMessage, SessionStore } from '@anthropic-ai/claude-agent-sdk'
 import { createTranslator, type AgentMessage, type ChatEvent, type TurnStatus } from './events'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
 import { chatFolder, claudeConfigFolder } from './paths'
+import { toPrompt } from './user-message'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -45,7 +46,10 @@ function agentEnvironment(
 }
 
 /** The SDK's `query`, as the engine uses it; tests pass a fake. */
-export type AgentQuery = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>
+export type AgentQuery = (params: {
+  prompt: string | AsyncIterable<SDKUserMessage>
+  options: Options
+}) => AsyncIterable<SDKMessage>
 
 export interface ChatEngineDependencies {
   query: AgentQuery
@@ -108,16 +112,20 @@ export function createChatEngine({
   }
 
   /**
-   * Runs one turn of `chatId` with the user's `prompt`, pushing its events from `turn-start`
-   * to `turn-end`; resolves with how it ended. A chat runs one turn at a time.
+   * Runs one turn of `chatId` with the user's `prompt` and the `images` attached to it,
+   * pushing its events from `turn-start` to `turn-end`; resolves with how it ended. A chat
+   * runs one turn at a time.
    */
-  async function send(chatId: string, prompt: string): Promise<TurnResult> {
+  async function send(chatId: string, prompt: string, images: string[] = []): Promise<TurnResult> {
     const session = chat(chatId)
     if (session.turn) throw new Error('A reply is already running in this chat.')
     const controller = new AbortController()
     session.turn = controller
     let ended!: () => void
     session.ended = new Promise<void>((resolve) => (ended = resolve))
+    // With images, the message is a stream the SDK reads until the turn is over.
+    let endInput = () => {}
+    const turnOver = new Promise<void>((resolve) => (endInput = resolve))
 
     let apiKey: string | undefined
     // The key never reaches the page, even when an error repeats it.
@@ -144,7 +152,7 @@ export function createChatEngine({
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
       for await (const message of query({
-        prompt,
+        prompt: toPrompt(prompt, images, turnOver),
         options: { ...options, ...resume, abortController: controller }
       })) {
         // Saves the chat, and the session its next turn resumes.
@@ -168,6 +176,7 @@ export function createChatEngine({
       // Stopping makes the agent fail: that is no error to show.
       if (!controller.signal.aborted) emitEvent({ type: 'error', text: errorMessage(error) })
     }
+    endInput()
     if (controller.signal.aborted) status = 'stopped'
     session.turn = undefined
     emitEvent({ type: 'turn-end', at: Date.now(), status })

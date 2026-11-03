@@ -67,8 +67,8 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       if (problem !== undefined) {
         throw new Error(`Plugin "ai-chat" cannot send the message: ${problem}`)
       }
-      const { chatId, prompt } = request as SendRequest
-      return engine.send(chatId, prompt)
+      const { chatId, prompt, images } = request as SendRequest
+      return engine.send(chatId, prompt, images)
     })
 
     handle(CHAT_CHANNELS.stop, (_event, chatId) => {

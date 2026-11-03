@@ -9,6 +9,8 @@ import type { ChatEvent, StreamedItem, TurnStatus } from './events'
 export interface Turn {
   id: string
   prompt: string
+  /** The images sent with the prompt, as base64 data URLs. */
+  images?: string[]
   /** `running` until the turn ends, then how it ended. */
   status: 'running' | TurnStatus
   items: TurnItem[]
@@ -20,8 +22,11 @@ export type TurnItem =
   | { kind: 'error'; id: string; text: string }
 
 export interface Conversation {
-  /** Starts a turn with the user's `prompt`; its events are then `apply`'d to it. */
-  send(prompt: string): void
+  /**
+   * Starts a turn with the user's `prompt` and attached `images`; its events are then
+   * `apply`'d to it.
+   */
+  send(prompt: string, images?: string[]): void
   /** Applies one event of the latest turn. */
   apply(event: ChatEvent): void
   /** The messages to show: per turn, the user's message, then the reply once it has parts. */
@@ -78,14 +83,20 @@ export function createConversation(turns: Turn[] = []): Conversation {
     }
   }
 
+  /** The user's message: the images as files, then the text, unless blank. */
+  const userParts = ({ prompt, images = [] }: Turn): UIMessage['parts'] => [
+    ...images.map((url) => ({ type: 'file' as const, mediaType: mediaTypeOf(url), url })),
+    ...(images.length > 0 && prompt.trim() === '' ? [] : [{ type: 'text' as const, text: prompt }])
+  ]
+
   return {
-    send(prompt) {
-      turns.push({ id: `turn-${turns.length + 1}`, prompt, status: 'running', items: [] })
+    send(prompt, images = []) {
+      turns.push({ id: `turn-${turns.length + 1}`, prompt, images, status: 'running', items: [] })
     },
     apply,
     messages: () =>
       turns.flatMap((turn): UIMessage[] => [
-        { id: `${turn.id}-user`, role: 'user', parts: [{ type: 'text', text: turn.prompt }] },
+        { id: `${turn.id}-user`, role: 'user', parts: userParts(turn) },
         ...(turn.items.length === 0
           ? []
           : [
@@ -104,3 +115,6 @@ export function createConversation(turns: Turn[] = []): Conversation {
     lastTurnStatus: () => latest()?.status
   }
 }
+
+/** The media type of a data URL: `data:<type>;base64,…`. */
+const mediaTypeOf = (dataUrl: string): string => /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? 'image/png'
