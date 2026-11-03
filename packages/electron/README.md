@@ -116,6 +116,25 @@ export default defineNuxtConfig({
 The section is typed (`DesktopAppConfig` from `@nuxtbuilder/kit`), written to
 `.nuxt/desktop/app-config.mjs` by `@nuxtbuilder/core` and handed to `startMain` as `desktop`.
 
+### Background mode and tray
+
+With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
+
+- It takes Electron's single-instance lock before anything else. A second launch quits at once,
+  and the running copy gets `second-instance` and shows (or creates) its main window.
+- On macOS it hides the Dock icon (`app.dock.hide()`).
+- After IPC registration succeeds, it registers the single tray: the icon from `desktop.tray.icon`
+  (resolved against the app path, which is the app package in dev and the asar once packaged, so
+  list the file in electron-builder `files`), the tooltip from `desktop.tray.tooltip` (default: the
+  app name), and a menu with Open (show or create the main window) and Quit (`app.quit()`, so the
+  usual before-quit shutdown runs). On macOS a declared icon is a template image: name it
+  `<name>Template.png` and add a `@2x` variant. Without a declared icon it uses the framework icon.
+- It creates no main window at start, and closing every window does not quit the app.
+
+Without background mode nothing changes: one main window at start, and closing every window quits
+the app except on macOS. `startMain` owns both rules (`window-all-closed` is registered there). The
+menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, then item groups.
+
 ### Shutdown
 
 The main process keeps the server handle. On `before-quit` it defers the quit, calls `close()`

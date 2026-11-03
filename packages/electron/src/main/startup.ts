@@ -7,6 +7,7 @@ import {
   describeStartupError,
   type NuxtServer
 } from './nuxt-server'
+import { buildTrayMenu, type TrayHandle, type TrayOptions } from './tray-menu'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
 
@@ -33,6 +34,8 @@ export interface StartupDeps {
     quit(): void
     on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): void
     on(event: 'activate', listener: () => void): void
+    on(event: 'window-all-closed', listener: () => void): void
+    on(event: 'second-instance', listener: () => void): void
   }
   nativeTheme: NativeThemePort & { on(event: 'updated', listener: () => void): void }
   getWindows: () => WindowLike[]
@@ -42,6 +45,14 @@ export interface StartupDeps {
   registerIpc: (registration: IpcRegistration) => void | Promise<void>
   applyCsp: (appOrigin: string) => void
   createWindow: (nuxtUrl: string, appearance: Appearance) => void
+  /** Shows and focuses the main window; `false` when there is none to show. */
+  focusMainWindow: () => boolean
+  /** Background mode only: one running copy per app (Electron's single-instance lock). */
+  singleInstance: { requestLock(): boolean }
+  /** The macOS Dock; background apps hide their icon there. */
+  dock: { hide(): void }
+  /** The host's single system tray, registered in background mode. */
+  tray: { create(options: TrayOptions): TrayHandle }
   log: Pick<Console, 'log' | 'error'>
 }
 
@@ -57,9 +68,20 @@ export function describeIpcRegistrationError(error: unknown): { title: string; c
 /** Orchestrates the main process startup once Electron is ready. */
 export async function startMain(deps: StartupDeps): Promise<void> {
   const { app, nativeTheme, log } = deps
+  const background = deps.desktop.backgroundMode === true
 
   // Before any window exists, so every OS integration belongs to the app from the start.
   deps.setAppId(deps.appId)
+
+  // A background app runs once: a second launch hands over to the running copy (which
+  // gets `second-instance`) and quits before starting anything.
+  if (background && !deps.singleInstance.requestLock()) {
+    app.quit()
+    return
+  }
+
+  // A background app lives in the tray only; hide its Dock icon before anything shows.
+  if (background && deps.platform === 'darwin') deps.dock.hide()
 
   let appearance: Appearance
   let nuxt: NuxtServer
@@ -114,7 +136,33 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   // themeSource must be set before the window exists so the first paint matches.
   nativeAppearance.applyThemeSource()
   nativeTheme.on('updated', nativeAppearance.sync)
-  deps.createWindow(nuxtUrl, nativeAppearance.current())
+
+  // Shows the main window, or creates it when there is none (tray Open, second launch).
+  const openMainWindow = (): void => {
+    if (!deps.focusMainWindow()) deps.createWindow(nuxtUrl, nativeAppearance.current())
+  }
+
+  if (background) {
+    const tray = deps.tray.create({
+      icon: deps.desktop.tray?.icon,
+      tooltip: deps.desktop.tray?.tooltip,
+      template: deps.platform === 'darwin' && deps.desktop.tray?.icon !== undefined
+    })
+    tray.setMenu(buildTrayMenu({ open: openMainWindow, quit: () => app.quit() }))
+    // Another launch of the app: bring up the running copy's main window instead.
+    app.on('second-instance', openMainWindow)
+  }
+
+  // Electron quits when the last window closes unless someone listens. A background app
+  // keeps running in the tray; otherwise quit, except on macOS, where apps stay active
+  // until the user quits explicitly with Cmd + Q.
+  app.on('window-all-closed', () => {
+    if (!background && deps.platform !== 'darwin') app.quit()
+  })
+
+  // The one place that decides whether the main window opens at start.
+  const openWindowAtStart = !background
+  if (openWindowAtStart) deps.createWindow(nuxtUrl, nativeAppearance.current())
 
   app.on('activate', () => {
     // On macOS it's common to re-create a window in the app when the

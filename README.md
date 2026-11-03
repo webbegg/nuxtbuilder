@@ -36,6 +36,8 @@ Build time:
    `desktop:main-contributions` hook.
 2. The `@nuxtbuilder/core` module collects and validates the contributions (unique ids and channels)
    and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
+   It also writes `app-config.mjs`: the app's own `desktop` section of `nuxt.config` (background
+   mode, tray icon and tooltip, open at login), which the host reads at startup.
 3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
    main process and the preload.
 
@@ -47,6 +49,10 @@ Runtime, inside Electron:
   allows the channels declared by plugins, to the plugin's `ipcMain` handler behind the
   trusted-sender check.
 - Renderer to server: plain HTTP to the plugin's Nitro route under `/api/_<id>/`.
+- An app that declares `desktop: { backgroundMode: true }` runs as a tray app: no window at
+  start, no Dock icon on macOS, keeps running when its window closes, and a second launch opens
+  the running copy's main window. The host owns the tray (Open, Quit). Apps without it keep one
+  main window at start. See [packages/electron](packages/electron/README.md#background-mode-and-tray).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 
