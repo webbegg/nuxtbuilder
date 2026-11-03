@@ -104,7 +104,9 @@ describe('withAgentProgram', () => {
     const calls: Array<Parameters<AgentQuery>[0]> = []
     const query: AgentQuery = (params) => {
       calls.push(params)
-      return (async function* (): AsyncGenerator<SDKMessage> {})()
+      return Object.assign((async function* (): AsyncGenerator<SDKMessage> {})(), {
+        supportedModels: async () => []
+      })
     }
     return { calls, query }
   }
