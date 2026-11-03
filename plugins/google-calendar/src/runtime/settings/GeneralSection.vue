@@ -3,18 +3,19 @@
 // with Sign out, or a Sign in button. It talks only to the plugin's account channels; the main
 // module owns the session (src/session.ts).
 import { ACCOUNT_CHANNELS, type GoogleAccount } from '../../account'
-import { errorMessage } from '../../error-message'
+import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const account = ref<GoogleAccount>()
-/** A sign-out under way. A sign-in under way shows as the account's `signing-in` status. */
-const busy = ref(false)
-const error = ref<string>()
+/**
+ * `busy` is a sign-out under way. A sign-in under way shows as the account's `signing-in`
+ * status instead: it does not go through `run`, which would ignore a second press.
+ */
+const { run, busy, error } = useAsyncAction()
 
 const invoke = async (channel: string) =>
   (await useDesktop()?.invoke(channel)) as GoogleAccount | undefined
 
-async function run(channel: string): Promise<void> {
-  error.value = undefined
+async function request(channel: string): Promise<void> {
   try {
     const next = await invoke(channel)
     if (next) account.value = next
@@ -33,24 +34,18 @@ async function load(): Promise<void> {
   }
 }
 
-// Pressed again while signing in, it cancels that sign-in and opens a fresh one.
 /** Why the last sign-in failed (also one from the tray), or why Google refuses the session. */
 const accountError = computed(() =>
   account.value && 'error' in account.value ? account.value.error : undefined
 )
 
+// Pressed again while signing in, it cancels that sign-in and opens a fresh one.
 const signIn = () => {
   account.value = { status: 'signing-in' }
-  return run(ACCOUNT_CHANNELS.signIn)
+  error.value = undefined
+  return request(ACCOUNT_CHANNELS.signIn)
 }
-const signOut = async () => {
-  busy.value = true
-  try {
-    await run(ACCOUNT_CHANNELS.signOut)
-  } finally {
-    busy.value = false
-  }
-}
+const signOut = () => run(() => request(ACCOUNT_CHANNELS.signOut))
 
 // The tray can sign in too, and Google can end the session: read it again on focus.
 const reload = () => {

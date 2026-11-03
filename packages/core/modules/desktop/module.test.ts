@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildNuxt, loadNuxt } from 'nuxt/kit'
-import type { Nuxt } from '@nuxt/schema'
-import type { DesktopAppConfig, DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { Nuxt, NuxtPage } from '@nuxt/schema'
+import { defineDesktopPlugin, type DesktopAppConfig, type DesktopMainContribution } from '@nuxtbuilder/kit'
 
 // End to end through a real Nuxt instance: fake plugin modules push contributions
 // through the hook, and the generated files are read back from `.nuxt/desktop/`.
@@ -38,7 +38,7 @@ async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(
 }
 
 async function generateWith(
-  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } } },
+  config: { desktop?: DesktopAppConfig, icon?: { clientBundle: { scan: { globInclude: string[] } } }, pages?: boolean },
   ...plugins: Array<ReturnType<typeof plugin>>
 ): Promise<(name: string) => Promise<string>> {
   nuxt = await loadNuxt({
@@ -154,6 +154,43 @@ describe('desktop collector module', () => {
   it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
     const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
     expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
+  }, 60_000)
+
+  it('adds the pages a plugin declares under its prefix, its alert pages without the app shell', async () => {
+    const pagesDir = join(rootDir, 'plugin-notes')
+    await mkdir(pagesDir, { recursive: true })
+    await writeFile(join(pagesDir, 'list.vue'), '<template><p>List</p></template>\n')
+    await writeFile(join(pagesDir, 'alert.vue'), '<template><p>Alert</p></template>\n')
+    const notes = defineDesktopPlugin({
+      meta: { id: 'notes' },
+      setup(_options, _nuxt, ctx) {
+        ctx.addPage('list', join(pagesDir, 'list.vue'))
+        ctx.addAlertPage('alert', join(pagesDir, 'alert.vue'))
+      }
+    })
+    let resolved: NuxtPage[] = []
+    const capture = (_options: unknown, hostNuxt: Nuxt) => {
+      hostNuxt.hook('pages:resolved', (pages) => {
+        resolved = pages
+      })
+    }
+    await generateWith({ pages: true }, notes as ReturnType<typeof plugin>, capture)
+    const byPath = Object.fromEntries(resolved.map(page => [page.path, page]))
+    expect(byPath['/notes/list']).toMatchObject({ name: 'notes-list', file: join(pagesDir, 'list.vue') })
+    expect(byPath['/notes/list']?.meta?.shell).toBeUndefined()
+    expect(byPath['/notes/alert']).toMatchObject({ name: 'notes-alert', file: join(pagesDir, 'alert.vue'), meta: { shell: false } })
+  }, 60_000)
+
+  it('fails Nuxt startup when a plugin declares a page outside its prefix', async () => {
+    const notes = defineDesktopPlugin({
+      meta: { id: 'notes' },
+      setup(_options, _nuxt, ctx) {
+        ctx.addAlertPage('/mail/alert', join(rootDir, 'alert.vue'))
+      }
+    })
+    await expect(generateWith({ pages: true }, notes as ReturnType<typeof plugin>)).rejects.toThrow(
+      'Plugin "notes": page path "/mail/alert" must live under "/notes/".'
+    )
   }, 60_000)
 
   it('fails Nuxt startup (not just the template) when two plugins declare the same channel', async () => {

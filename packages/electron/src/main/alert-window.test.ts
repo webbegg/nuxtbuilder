@@ -278,6 +278,82 @@ describe('createAlertWindows', () => {
     expect(windows).toHaveLength(0)
   })
 
+  it.each([
+    '/mail/alert',
+    '/calendarx/alert',
+    '/',
+    '/calendar/../mail/alert',
+    '/calendar/%2e%2e/mail/alert'
+  ])('refuses the route %j, which is outside the plugin namespace, and opens nothing', (route) => {
+    const { alerts, windows } = setup()
+    expect(() => alerts.forPlugin('calendar').open(route, {})).toThrow(
+      'Plugin "calendar": the alert route must live under "/calendar/", got'
+    )
+    expect(windows).toHaveLength(0)
+  })
+
+  it('refuses a route outside the namespace without touching the open alert', () => {
+    const { alerts, windows } = setup()
+    const calendar = alerts.forPlugin('calendar')
+    calendar.open('/calendar/alert', { n: 1 })
+    expect(() => calendar.open('/mail/alert', { n: 2 })).toThrow(/must live under "\/calendar\/"/)
+    expect(windows).toHaveLength(1)
+    expect(windows[0]?.loadURL).toHaveBeenCalledOnce()
+    expect(windows[0]?.send).not.toHaveBeenCalled()
+  })
+
+  it('accepts the namespace root and routes with a query', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar', {})
+    alerts.forPlugin('mail').open('/mail/alert?tab=1', {})
+    expect(windows[0]?.loadURL).toHaveBeenCalledWith('http://127.0.0.1:4000/calendar')
+    expect(windows[1]?.loadURL).toHaveBeenCalledWith('http://127.0.0.1:4000/mail/alert?tab=1')
+  })
+
+  it('opens at the default size when the plugin gives none', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', {})
+    expect(windows[0]?.options).toMatchObject({ width: 420, height: 360 })
+  })
+
+  it('opens at the size the plugin gives, centered on the display under the cursor', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', {}, { width: 520, height: 300 })
+    expect(windows[0]?.options).toMatchObject({
+      width: 520,
+      height: 300,
+      x: 1440 + Math.round((1920 - 520) / 2),
+      y: 25 + Math.round((1055 - 300) / 2)
+    })
+  })
+
+  it('keeps the default for the dimension the plugin leaves out', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', {}, { height: 480 })
+    expect(windows[0]?.options).toMatchObject({ width: 420, height: 480 })
+  })
+
+  it('keeps a size outside the bounds within them, rounding to whole pixels', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', {}, { width: 5000, height: 10 })
+    alerts.forPlugin('mail').open('/mail/alert', {}, { width: 1, height: 9000 })
+    alerts.forPlugin('notes').open('/notes/alert', {}, { width: 450.6, height: 300.2 })
+    expect(windows[0]?.options).toMatchObject({ width: 960, height: 160 })
+    expect(windows[1]?.options).toMatchObject({ width: 280, height: 800 })
+    expect(windows[2]?.options).toMatchObject({ width: 451, height: 300 })
+  })
+
+  it.each([{ width: Number.NaN }, { height: Number.POSITIVE_INFINITY }, { width: '500' }])(
+    'refuses the size %j, which is not a number of pixels, and opens nothing',
+    (size) => {
+      const { alerts, windows } = setup()
+      expect(() =>
+        alerts.forPlugin('calendar').open('/calendar/alert', {}, size as { width: number })
+      ).toThrow(/Plugin "calendar": the alert (width|height) must be a finite number/)
+      expect(windows).toHaveLength(0)
+    }
+  )
+
   it('logs a page that fails to load, naming the plugin', async () => {
     const { alerts, windows, log } = setup()
     alerts.forPlugin('calendar').open('/calendar/alert', {})

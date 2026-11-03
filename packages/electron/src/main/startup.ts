@@ -1,6 +1,6 @@
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import type { Appearance, AppearanceStore } from './appearance-store'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 import type { LoginItem, LoginItemDefaultMarker } from './login-item'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
 import {

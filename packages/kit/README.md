@@ -17,6 +17,8 @@ export default defineDesktopPlugin({
   setup(options, nuxt, ctx) {
     ctx.addComponentsDir('./runtime/components') // prefix: MyNotes
     ctx.addServerRoute('/api/_my-notes/list', './runtime/server/list')
+    ctx.addPage('notes', './runtime/pages/notes.vue') // /my-notes/notes
+    ctx.addAlertPage('alert', './runtime/pages/alert.vue') // /my-notes/alert, no app shell
   }
 })
 ```
@@ -24,9 +26,15 @@ export default defineDesktopPlugin({
 - `id` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/`; errors are thrown at definition time.
 - Module name defaults to `@nuxtbuilder/plugin-<id>`, `configKey` to the camelCase id.
 - `ctx`: `id`, `channel(name)` (`plugin:<id>:<name>`), `apiPrefix` (`/api/_<id>/`),
-  `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
-  `addServerRoute` and `addComponentsDir` (enforce the namespaces; plain `nuxt/kit` calls still work),
-  `addGeneralSettingsSection(component)` (a section in Settings → General).
+  `pagePrefix` (`/<id>/`), `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
+  `addServerRoute`, `addComponentsDir`, `addPage` and `addAlertPage` (enforce the namespaces; plain
+  `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General).
+- `ctx.addPage(path, file)` adds a page under `pagePrefix` and returns its full path. `path` is
+  relative to the prefix (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute path must already
+  live under it. A path outside the prefix, or with `.` or `..` segments, throws, which fails the
+  build. The page is named after its path (`<id>-notes`); `file` is absolute or relative to `meta.url`.
+- `ctx.addAlertPage(path, file)` is `addPage` for the page an alert window shows (`alerts.open`): the
+  same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` through the `desktop:main-contributions` hook, which the
@@ -62,17 +70,166 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `signIn(provider, options?)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider` and optionally `{ signal }` to cancel it, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |
-| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path. The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
+| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
+| `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
 `openExternal`, `signIn`, `secrets` and `storage` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
+### Development seed
+
+One framework environment variable, `NUXTBUILDER_DEV_SEED`, lists the plugin ids that get their
+development sample data, comma-separated:
+
+```bash
+NUXTBUILDER_DEV_SEED=google-calendar,my-notes pnpm dev
+```
+
+A listed plugin sees `ctx.devSeed === true` and loads its own sample data instead of (or on top
+of) its real data; the data itself stays in the plugin. The host reads the variable once at
+startup and ignores it in a packaged app, so `devSeed` is always `false` there and sample data
+never reaches users. Plugins do not define seed variables of their own.
+
+### `createTrayParts(tray)` (`@nuxtbuilder/kit/main`)
+
+Splits the plugin's one tray group into parts, so several parts of a plugin can each keep
+their own items without overwriting each other. Each `part()` is a `DesktopTray` whose `set`
+and `clear` change only that part's items. The group shows every part's items in the order
+the parts were created (an update does not reshuffle the menu), and is cleared when no part
+has items.
+
+```ts
+export default defineDesktopMain(({ tray }) => {
+  const parts = createTrayParts(tray)
+  const session = parts.part() // always shown first
+  const status = parts.part()
+  status.set([{ label: 'Up to date', enabled: false, click: () => {} }])
+  session.set([{ label: 'Sign in…', click: () => { /* ... */ } }])
+  session.clear() // the status item stays
+})
+```
+
+### `createOAuthSession(ctx, options)` (`@nuxtbuilder/kit/main`)
+
+Keeps a plugin signed in to an OAuth 2.0 provider, on top of `signIn` (which does PKCE, the
+loopback redirect and the code exchange). Call it while `register` runs: it adds an `onStart`
+hook that reads the stored session (and checks it with a refresh, without holding up the start)
+and an `onResume` hook that refreshes an expired access token. It returns an `OAuthSession`:
+
+| Member | Behavior |
+| --- | --- |
+| `account()` | The `OAuthAccount`: `unconfigured` (no `client` given), `signed-out` (with the `error` of a failed sign-in), `signing-in`, or `signed-in` with the identity (and an `error` while the provider refuses the client) |
+| `signIn()` | Signs in and stores `{ refreshToken, ...identity }` as JSON under `secretKey` (default `session`) in `secrets`. Starting again while a sign-in is pending cancels it (through `signIn`'s `signal`) and starts a fresh one; every caller gets the latest outcome. Tokens without a refresh token, or that `identity` throws for, are refused |
+| `accessToken({ refresh? })` | A current access token, refreshed at the token endpoint when it expires within `expiryMarginMs` (default 60 s), or always with `refresh`. Concurrent callers share one refresh. Each refresh request times out after `refreshTimeoutMs` (default 30 s). A rejected grant (400 `invalid_grant`) counts as revoked access: it signs out and clears the stored session. Another 400 or 401 keeps the session and sets the account's `error` (`clientRefused`). No answer (offline, the timeout) rejects with `OAuthTransientError` and keeps the session. `undefined` while not signed in or for any other error answer |
+| `signOut()` | Removes the stored session, then calls the provider's `revoke` with the refresh token without waiting (a failure is ignored). Rejects, still signed in, when the session cannot be removed |
+
+The provider is data (`OAuthProvider`): `name` (for messages), `authorizationEndpoint`,
+`tokenEndpoint`, `scopes`, `authorizationParams?`, `identity(tokens)` (reads the account
+identity, such as an email, from the sign-in's tokens), `storedIdentity(stored)` (reads it back
+from the stored session; `undefined` starts signed out), and optionally `revoke(refreshToken)` and
+`clientRefused(code)`. `options` also take `client` (`OAuthClient`), `onChange(account)` (after
+every change), and `fetch` and `now` for tests. `OAuthAccount<Identity>` is also exported by
+`@nuxtbuilder/kit/shared`, for the Settings section. The Google Calendar plugin
+(`plugins/google-calendar/src/session.ts`) supplies only Google's part:
+
+```ts
+export default defineDesktopMain(({ handle, onStart, onResume, signIn, secrets }) => {
+  const session = createOAuthSession({ onStart, onResume, signIn, secrets }, {
+    provider: {
+      name: 'Google',
+      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      scopes: ['openid', 'email', 'https://www.googleapis.com/auth/calendar.readonly'],
+      authorizationParams: { access_type: 'offline', prompt: 'consent' },
+      identity: ({ idToken }) => ({ email: emailOf(idToken) }), // throws without one
+      storedIdentity: ({ email }) => (typeof email === 'string' ? { email } : undefined),
+      revoke: (token) => fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token }) })
+    },
+    client: { clientId, clientSecret },
+    onChange: (account) => { /* update the tray item */ }
+  })
+  handle('plugin:google-calendar:account', () => session.account())
+  handle('plugin:google-calendar:sign-in', () => session.signIn())
+  handle('plugin:google-calendar:sign-out', () => session.signOut())
+})
+```
+
+## `errorMessage` (`@nuxtbuilder/kit/shared`, `@nuxtbuilder/kit/main`)
+
+Turns a thrown value into a message: the `message` of an `Error`, and `String(value)` for
+anything else (a thrown string as it is). `@nuxtbuilder/kit/shared` imports nothing, so pages
+and components can use it in the renderer; `@nuxtbuilder/kit/main` re-exports it for
+main-process code.
+
+```ts
+import { errorMessage } from '@nuxtbuilder/kit/shared'
+
+try {
+  await signIn()
+} catch (error) {
+  message.value = errorMessage(error)
+}
+```
+
 ## `fakeDesktopMainContext` (`@nuxtbuilder/kit/testing`)
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the last
-`trayItems`, the open `alert`, `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
-unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
+`trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+unless given, and `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`).
+`fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
+
+`fakeDesktopMainContext(overrides, options)` also takes `FakeDesktopMainContextOptions`:
+
+| Option | What it does |
+| --- | --- |
+| `secretValues` | The `Map<string, string>` that `secrets` reads and writes (and `ctx.secretValues` is). Give two contexts the same map to share the data, as two instances of a plugin would across a restart |
+| `storedValues` | The same for `storage`, a `Map<string, unknown>`. `storage` still stores and returns JSON copies |
+| `spy` | A `FakeSpy`, such as `vi.fn` or `jest.fn`, that wraps each `secrets` and `storage` method. The methods keep working on the maps, and a test can count, inspect and replace their calls through the spy. The kit imports no test runner: the test passes its own |
+
+```ts
+const storedValues = new Map<string, unknown>([['handled', ['standup']]])
+const ctx = fakeDesktopMainContext({}, { storedValues, spy: vi.fn })
+vi.mocked(ctx.storage.set).mockRejectedValueOnce(new Error('read-only disk'))
+await register(ctx)
+expect(ctx.storage.set).toHaveBeenCalledOnce()
+```
+
+## Plugin presets (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`)
+
+Shared lint, TypeScript and test configurations for plugins, so a new plugin extends them
+instead of copying them. Add `eslint`, `@eslint/js`, `typescript-eslint`, `typescript`,
+`vitest` and `@types/node` as dev dependencies, then keep three thin files:
+
+```js
+// eslint.config.mjs: ESLint's and typescript-eslint's recommended rules
+import plugin from '@nuxtbuilder/kit/eslint'
+
+export default plugin
+```
+
+```ts
+// vitest.config.ts: node tests in `src/**/*.test.ts`
+import plugin from '@nuxtbuilder/kit/vitest'
+
+export default plugin
+```
+
+```jsonc
+// tsconfig.json: strict ES2022 options with Node types and no emit
+{
+  "extends": "@nuxtbuilder/kit/tsconfig.plugin.json",
+  // `src/runtime` is type-checked by the app that installs the plugin (it needs Nuxt's generated types).
+  "include": ["src", "*.ts", "*.mjs"],
+  "exclude": ["src/runtime"]
+}
+```
+
+`include` and `exclude` stay in the plugin's `tsconfig.json`, because TypeScript resolves them
+relative to the file that declares them. To add to a preset, spread the lint preset
+(`export default [...plugin, { rules: { ... } }]`) or merge the test preset
+(`mergeConfig(plugin, defineConfig({ ... }))` from `vitest/config`).
+See `plugins/hello` for a plugin that uses all three.

@@ -8,6 +8,8 @@ export interface PluginNamespace {
   readonly id: string
   /** Prefix every plugin server route must live under: `/api/_<id>/`. */
   readonly apiPrefix: string
+  /** Prefix every plugin page lives under: `/<id>/` (the page `/<id>` itself included). */
+  readonly pagePrefix: string
   /** Prefix applied to auto-registered components: the PascalCase id. */
   readonly componentPrefix: string
   /** Default `nuxt.config` key for the plugin options: the camelCase id. */
@@ -55,6 +57,7 @@ export function createNamespace(id: string): PluginNamespace {
   return {
     id,
     apiPrefix: `/api/_${id}/`,
+    pagePrefix: `/${id}/`,
     componentPrefix: toPascalCase(id),
     configKey: toCamelCase(id),
     channel(name) {
