@@ -3,6 +3,7 @@ import type { Appearance } from './appearance-store'
 import type { NuxtServer } from './nuxt-server'
 import type { WindowLike } from './native-appearance'
 import { startMain, type StartupDeps } from './startup'
+import type { TrayMenuItem, TrayOptions } from './tray-menu'
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 
 const STORED: Appearance = { colorMode: 'dark', primary: 'violet', neutral: 'zinc' }
@@ -37,6 +38,12 @@ interface Ctx {
   resolveNuxt: Deferred<NuxtServer>
   nuxt: NuxtServer
   setWindowTotal(n: number): void
+  /** Every tray the host registered, with the menus it set, latest last. */
+  trays: { options: TrayOptions; menus: TrayMenuItem[][] }[]
+  /** Clicks the item with this label in the latest menu of the only tray. */
+  clickTray(label: string): void
+  /** Closes the last window, as Electron does: without a listener, the app quits. */
+  closeAllWindows(): void
 }
 
 interface SetupOptions {
@@ -47,6 +54,11 @@ interface SetupOptions {
   startedAtLogin?: boolean
   /** Whether the open-at-login default was applied on an earlier run. */
   defaultApplied?: boolean
+  platform?: NodeJS.Platform
+  /** Whether this instance gets the single-instance lock (another copy is not running). */
+  lockGranted?: boolean
+  /** Whether a main window exists for `focusMainWindow` to show. */
+  mainWindowOpen?: boolean
 }
 
 function setup(options: SetupOptions = {}): Ctx {
@@ -55,8 +67,12 @@ function setup(options: SetupOptions = {}): Ctx {
     windowCount = 0,
     desktop = {},
     startedAtLogin = false,
-    defaultApplied = false
+    defaultApplied = false,
+    platform = 'linux',
+    lockGranted = true,
+    mainWindowOpen = false
   } = options
+  const trays: Ctx['trays'] = []
   const calls: string[] = []
   const listeners: Record<string, Listener> = {}
   const windows: WindowLike[] = []
@@ -84,7 +100,7 @@ function setup(options: SetupOptions = {}): Ctx {
 
   const deps: StartupDeps = {
     isDev,
-    platform: 'linux',
+    platform,
     appId: APP_ID,
     desktop,
     setAppId: vi.fn((appId: string) => calls.push(`setAppId:${appId}`)),
@@ -135,6 +151,25 @@ function setup(options: SetupOptions = {}): Ctx {
         calls.push('loginItemDefault.markApplied')
       })
     },
+    focusMainWindow: vi.fn(() => {
+      calls.push('focusMainWindow')
+      return mainWindowOpen
+    }),
+    singleInstance: {
+      requestLock: vi.fn(() => {
+        calls.push('requestLock')
+        return lockGranted
+      })
+    },
+    dock: { hide: vi.fn(() => calls.push('dock.hide')) },
+    tray: {
+      create: vi.fn((trayOptions: TrayOptions) => {
+        calls.push('tray.create')
+        const tray = { options: trayOptions, menus: [] as TrayMenuItem[][] }
+        trays.push(tray)
+        return { setMenu: (items: TrayMenuItem[]) => tray.menus.push(items) }
+      })
+    },
     log: { log: vi.fn(), error: vi.fn() }
   }
   return {
@@ -146,7 +181,20 @@ function setup(options: SetupOptions = {}): Ctx {
     load,
     resolveNuxt,
     nuxt,
-    setWindowTotal: (n: number) => (windowTotal = n)
+    setWindowTotal: (n: number) => (windowTotal = n),
+    trays,
+    clickTray: (label: string) => {
+      expect(trays).toHaveLength(1)
+      const item = trays[0].menus.at(-1)?.find((i) => i.type === 'normal' && i.label === label)
+      if (item?.type !== 'normal') throw new Error(`No tray item labelled ${label}`)
+      item.click()
+    },
+    closeAllWindows: () => {
+      windowTotal = 0
+      const listener = listeners['app:window-all-closed'] as (() => void) | undefined
+      if (listener) listener()
+      else deps.app.quit()
+    }
   }
 }
 
@@ -362,6 +410,7 @@ describe('startup: ordering', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'app.on:window-all-closed',
       'createWindow',
       'app.on:activate'
     ])
@@ -441,6 +490,7 @@ describe('startup: started at login', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'app.on:window-all-closed',
       'app.on:activate'
     ])
   })
@@ -454,6 +504,15 @@ describe('startup: started at login', () => {
   it('creates the main window at start when the user started the app', async () => {
     const ctx = await started({ startedAtLogin: false })
     expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('still registers the tray of a background app started at login', async () => {
+    const ctx = await started({
+      startedAtLogin: true,
+      desktop: { backgroundMode: true, tray: { tooltip: 'Notes' } }
+    })
+    expect(ctx.trays).toHaveLength(1)
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
   })
 })
 
@@ -539,5 +598,165 @@ describe('startup: open at login in dev', () => {
     const { loginItem } = vi.mocked(ctx.deps.registerIpc).mock.calls[0][0]
     await expect(loginItem.setEnabled(true)).resolves.toBe('enabled')
     expect(ctx.deps.loginItem.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
+  })
+})
+
+const BACKGROUND: DesktopAppConfig = {
+  backgroundMode: true,
+  tray: { icon: 'build/trayTemplate.png', tooltip: 'Notes' }
+}
+
+describe('startup: background mode', () => {
+  it('registers the tray with the declared icon and tooltip and creates no main window', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    expect(ctx.trays).toHaveLength(1)
+    expect(ctx.trays[0].options).toMatchObject({ icon: 'build/trayTemplate.png', tooltip: 'Notes' })
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: closing every window', () => {
+  it('without background mode, quits when every window closes', async () => {
+    const ctx = await started({ platform: 'linux' })
+    ctx.closeAllWindows()
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+  })
+
+  it('without background mode on macOS, keeps running when every window closes', async () => {
+    const ctx = await started({ platform: 'darwin' })
+    ctx.closeAllWindows()
+    expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+  })
+
+  it.each(['linux', 'win32', 'darwin'] as const)(
+    'in background mode on %s, keeps running when every window closes',
+    async (platform) => {
+      const ctx = await started({ desktop: BACKGROUND, platform })
+      ctx.closeAllWindows()
+      expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+    }
+  )
+})
+
+describe('startup: Dock icon', () => {
+  it('in background mode on macOS, hides the Dock icon before the server starts', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    expect(ctx.deps.dock.hide).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('dock.hide')).toBeLessThan(ctx.calls.indexOf('resolveNuxt'))
+  })
+
+  it('in background mode elsewhere, leaves the Dock alone (there is none)', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+
+  it('without background mode on macOS, keeps the Dock icon', async () => {
+    const ctx = await started({ platform: 'darwin' })
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: tray', () => {
+  it('without background mode, registers no tray', async () => {
+    const ctx = await started({ desktop: { tray: { icon: 'build/trayTemplate.png' } } })
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+
+  it('on macOS, renders the declared icon as a template image', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    expect(ctx.trays[0].options.template).toBe(true)
+  })
+
+  it('elsewhere, renders the declared icon as is', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
+    expect(ctx.trays[0].options.template).toBe(false)
+  })
+
+  it('without a declared icon, asks for the framework icon, never as a template', async () => {
+    const ctx = await started({ desktop: { backgroundMode: true }, platform: 'darwin' })
+    expect(ctx.trays[0].options).toEqual({ icon: undefined, tooltip: undefined, template: false })
+  })
+
+  it('shows Open then Quit', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    const menu = ctx.trays[0].menus.at(-1) ?? []
+    expect(menu.map((item) => (item.type === 'normal' ? item.label : '-'))).toEqual([
+      'Open',
+      'Quit'
+    ])
+  })
+
+  it('Open creates the main window when there is none, with the latest appearance', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    const light: Appearance = { colorMode: 'light', primary: 'violet', neutral: 'stone' }
+    vi.mocked(ctx.deps.registerIpc).mock.calls[0][0].onApplied(light)
+    ctx.clickTray('Open')
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, light)
+  })
+
+  it('Open shows the existing main window instead of creating another', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: true })
+    ctx.clickTray('Open')
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+
+  it('Quit quits through the before-quit path, which closes the server first', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    ctx.clickTray('Quit')
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    // The quit Electron then starts runs the before-quit handler, which defers it.
+    const preventDefault = vi.fn()
+    ;(ctx.listeners['app:before-quit'] as (e: { preventDefault(): void }) => void)({
+      preventDefault
+    })
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(ctx.nuxt.close).toHaveBeenCalledOnce()
+  })
+
+  it('registers the tray only once startup succeeded', async () => {
+    const ctx = setup({ desktop: BACKGROUND })
+    vi.mocked(ctx.deps.registerIpc).mockImplementation(() => {
+      throw new Error('boom')
+    })
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.resolve(ctx.nuxt)
+    await done
+    expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: single instance', () => {
+  it('without background mode, does not take the single-instance lock', async () => {
+    const ctx = await started()
+    expect(ctx.deps.singleInstance.requestLock).not.toHaveBeenCalled()
+  })
+
+  it('in background mode, takes the lock before starting the server', async () => {
+    const ctx = await started({ desktop: BACKGROUND })
+    expect(ctx.deps.singleInstance.requestLock).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('requestLock')).toBeLessThan(ctx.calls.indexOf('resolveNuxt'))
+  })
+
+  it('a second launch quits at once: no server, no tray, no window, no Dock change', async () => {
+    const ctx = setup({ desktop: BACKGROUND, platform: 'darwin', lockGranted: false })
+    await startMain(ctx.deps)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'requestLock'])
+    expect(ctx.trays).toEqual([])
+  })
+
+  it('when another copy launches, creates the main window if there is none', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+  })
+
+  it('when another copy launches, shows the existing main window', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: true })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
   })
 })

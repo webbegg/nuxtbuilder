@@ -6,6 +6,8 @@ directories:
 # always adds); the Nuxt app ships outside it, as resources/nuxt.
 files:
   - out/**
+  # The tray icon is loaded at runtime from the app's own folder (nuxt.config `desktop.tray`).
+  - build/trayTemplate*.png
 extraResources:
   - from: .output
     to: nuxt

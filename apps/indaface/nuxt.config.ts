@@ -26,8 +26,16 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2026-06-30',
 
-  // How the Electron host runs the app; see packages/electron/README.md.
+  // Read by the Electron host at build time (see the root README).
   desktop: {
+    // A tray app: no window at start, no Dock icon, keeps running when its window closes.
+    backgroundMode: true,
+    tray: {
+      // Relative to this app; packaged through `files` in electron-builder.yml. The
+      // `Template` suffix and the @2x variant are macOS template image conventions.
+      icon: 'build/trayTemplate.png',
+      tooltip: 'Indaface'
+    },
     // Applied on first run only; afterwards the user's choice in Settings → General wins.
     openAtLogin: { default: true }
   },

@@ -4,8 +4,11 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
+  nativeImage,
   nativeTheme,
   session,
+  Tray,
   type IpcMainInvokeEvent
 } from 'electron'
 import { join } from 'path'
@@ -21,16 +24,21 @@ import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
+import type { TrayHandle, TrayOptions } from './tray-menu'
 import { registerPluginContributions } from './plugin-contributions'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
 
-// Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts and
-// native-appearance.ts).
+// Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts,
+// native-appearance.ts and tray-menu.ts).
+
+// The main window, tracked so the tray and a second launch can bring it back.
+let mainWindow: BrowserWindow | undefined
+
 function createWindow(nuxtUrl: string, appearance: Appearance): void {
   // Create the browser window.
-  const mainWindow = new BrowserWindow(
+  const window = new BrowserWindow(
     buildMainWindowOptions({
       platform: process.platform,
       dark: nativeTheme.shouldUseDarkColors,
@@ -40,16 +48,48 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
     })
   )
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindow = window
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = undefined
   })
 
-  attachWindowGuards(mainWindow.webContents, {
+  window.on('ready-to-show', () => {
+    window.show()
+  })
+
+  attachWindowGuards(window.webContents, {
     nuxtUrl,
     openExternal: (url) => shell.openExternal(url)
   })
 
-  mainWindow.loadURL(nuxtUrl)
+  window.loadURL(nuxtUrl)
+}
+
+function focusMainWindow(): boolean {
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  return true
+}
+
+// Held at module level: a Tray that is garbage-collected disappears from the menu bar.
+let tray: Tray | undefined
+
+function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHandle {
+  // The app's icon lives in its own folder (the asar once packaged, see electron-builder
+  // `files`); without one, use the framework icon at tray size.
+  const image = iconPath
+    ? nativeImage.createFromPath(join(app.getAppPath(), iconPath))
+    : nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
+  if (image.isEmpty()) console.error('[tray] cannot load the tray icon', iconPath ?? icon)
+  image.setTemplateImage(template)
+  tray = new Tray(image)
+  tray.setToolTip(tooltip ?? app.getName())
+  console.log('[tray] registered', iconPath ?? 'with the framework icon')
+  return {
+    setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items))
+  }
 }
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
@@ -168,17 +208,12 @@ app.whenReady().then(async () => {
       filePath: join(app.getPath('userData'), 'login-item.json'),
       fs
     }),
+    focusMainWindow,
+    singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
+    dock: { hide: () => app.dock?.hide() },
+    tray: { create: createTray },
     log: console
   })
-})
-
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
 })
 
 // Route termination signals through app.quit() so they hit the same before-quit path.

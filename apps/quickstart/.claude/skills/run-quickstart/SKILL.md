@@ -52,10 +52,12 @@ absolute paths.
 
 | command | what it does |
 |---|---|
-| `up` | repair the Electron binary if missing, start `nuxt dev`, wait for HTTP 200, start `electron-vite dev --remoteDebuggingPort 9333`, wait until `#__nuxt` is mounted |
+| `up` | repair the Electron binary if missing, start `nuxt dev`, wait for HTTP 200, start `electron-vite dev --remoteDebuggingPort 9333`, wait until `#__nuxt` is mounted (or, for a background app, until the host logs `[tray] registered`) |
 | `down` | SIGTERM, then SIGKILL, each process group; leaves no Electron behind |
 | `status` | process groups, dev server, renderer page title and URL |
 | `ensure-electron` | only the Electron binary repair |
+| `windows` | list the open renderer windows (`0 window(s)` for a background app in the tray) |
+| `open` | launch the app a second time (`pnpm exec electron .`): a background app's running copy opens its main window and the second copy exits |
 | `ss [name]` | renderer screenshot |
 | `url` | current renderer URL |
 | `goto <path>` | client-side navigation through the Nuxt router (`/`, `/settings/appearance`, `/hello`) |
@@ -71,6 +73,22 @@ The plugin layer (what most PRs touch) is reachable here: `invoke` covers a plug
 route. An undeclared channel fails in the preload with
 `ERROR: Error: Channel not allowed: plugin:nope`.
 
+## Other apps and background (tray) apps
+
+The driver drives any app of the workspace: set `APP_DIR` to the app's directory (default: this
+skill's app). Logs and screenshots then go to `$TMPDIR/<app>-run/` and `$TMPDIR/<app>-shots/`.
+Indaface has its own skill that wraps this ([run-indaface](../../../../indaface/.claude/skills/run-indaface/SKILL.md)).
+
+An app with `desktop.backgroundMode` starts with no window. `up` then waits for the host's
+`[tray] registered` log line and prints `electron: running in the tray, 0 window(s)`. Every
+renderer command needs a window: run `open` first (a second launch, which the single-instance
+lock turns into "open the main window"). Closing that window (`eval 'window.close()'`) leaves the
+app running in the tray.
+
+To run next to another `pnpm dev` (another worktree), move all three ports:
+`NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 node .../driver.mjs up`, and pass
+the same `NUXT_DEV_URL` and `CDP_PORT` to every later command.
+
 ## Run (human path)
 
 ```bash
@@ -83,7 +101,7 @@ pnpm dev     # from the repo root: nuxt dev + electron-vite dev in parallel; Ctr
 pnpm test    # from the repo root
 ```
 
-Last run: kit 59, core 119, electron 224, plugin-hello 15 tests, all passing. `pnpm lint` in
+Last run: kit 59, core 124, electron 261, plugin-hello 15 tests, all passing. `pnpm lint` in
 `apps/quickstart` also lints this skill's `driver.mjs`. Keep it clean
 (`pnpm exec eslint --fix .claude/skills/run-quickstart/driver.mjs`).
 

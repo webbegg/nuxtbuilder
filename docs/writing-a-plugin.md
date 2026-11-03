@@ -138,6 +138,9 @@ files into the app's `.nuxt/desktop/`:
 
 Plugin ids and channels must be unique across the app's plugins; the build fails otherwise.
 
+Next to them, `app-config.mjs` holds the app's own `desktop` section of `nuxt.config` (background
+mode, tray icon and tooltip, open at login). Plugins do not write to it.
+
 ### What the main process does with it
 
 For each plugin, in manifest order, the main process calls `load()` and then `register({ handle })`
@@ -150,6 +153,11 @@ and waits for it:
   `register` throws or rejects, the default export is not a function, the plugin handles an
   undeclared channel or the same channel twice, or the timeout elapses. The app shows an error dialog, closes the Nitro server
   and exits with code 1. Later plugins are not registered.
+
+In an app that runs in background mode (`desktop.backgroundMode`), no window opens at start: the
+app lives in a tray owned by the host (Open, Quit) and the main window opens only from the tray or
+a second launch. Plugin main modules still load and register at startup, so main-process code runs
+without any window; a plugin's pages are only reached once the user opens the main window.
 
 ## Calling the plugin from the renderer
 
