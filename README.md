@@ -58,6 +58,10 @@ Runtime, inside Electron:
 - The host's own settings use built-in channels rather than plugin channels, such as `desktop:get-open-at-login` and
   `desktop:set-open-at-login` behind the same trusted-sender check (see
   [packages/electron](packages/electron/README.md#open-at-login)).
+- Plugins get host capabilities in the main process: a system-browser OAuth sign-in (PKCE and a
+  one-shot `127.0.0.1` redirect; the token exchange runs in main) and an encrypted secret store
+  per plugin backed by the OS keychain (see
+  [packages/electron](packages/electron/README.md#sign-in-and-secrets-for-plugins)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 

@@ -132,9 +132,12 @@ the rest is optional.
 | `onResume(hook)` | Runs each time the system wakes from sleep. Re-sync and re-plan timers there: a timer does not account for the time the machine slept. A failure is logged |
 | `tray.set(items)` | Shows `items` as the plugin's own group of the tray menu, replacing what it set before. Each item is `{ label, enabled?, click }` |
 | `tray.clear()` | Removes the plugin's group from the tray menu |
+| `signIn(provider)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
+| `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
 
 `handle`, `onStart`, `onStop` and `onResume` may only be called while `register` runs; afterwards
-they throw. `tray` works at any time, from `register`, a hook, a handler or a timer.
+they throw. `tray`, `signIn` and `secrets` work at any time, from `register`, a hook, a handler or
+a timer.
 
 ```ts
 export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
@@ -160,6 +163,54 @@ plugin that set items, in manifest order, each after a separator. A plugin's `tr
 id, so setting or clearing items changes only that plugin's group and never another plugin's. The
 tray exists in background mode only (`desktop.backgroundMode`); elsewhere `tray` calls are accepted
 and nothing is shown.
+
+### Signing in and keeping secrets
+
+`signIn(provider)` runs an OAuth 2.0 authorization-code sign-in in the user's normal browser, so
+they use their existing session and password manager. `provider` is a `DesktopSignInProvider`:
+
+| Field | Meaning |
+| --- | --- |
+| `authorizationEndpoint`, `tokenEndpoint` | The provider's endpoints |
+| `clientId`, `clientSecret?` | A "desktop" (native) client. Its secret, when the provider requires one, is not confidential |
+| `scopes` | Joined with spaces into `scope` |
+| `authorizationParams?` | Extra query parameters, such as Google's `{ access_type: 'offline', prompt: 'consent' }` for a refresh token. They cannot replace the parameters the host sets |
+
+The host listens once on `127.0.0.1` on a random port (`redirect_uri` is
+`http://127.0.0.1:<port>/callback`), opens the authorization URL with PKCE (`S256`) and a random
+`state`, and waits. When the browser comes back, the tab shows "You are signed in. You can return
+to <app name> and close this tab.", the code is exchanged for tokens, and `signIn` resolves with
+`{ accessToken, refreshToken?, expiresIn?, idToken?, scope?, tokenType? }`. Refreshing the
+access token is up to the plugin (a `refresh_token` grant to the same token endpoint).
+
+`signIn` rejects with an error whose `code` (`DesktopSignInErrorCode`) says why: `timeout` (not
+finished within 5 minutes), `denied` (the provider redirected with an error, such as a refused
+consent), `state-mismatch` (the redirect did not carry the `state` that was sent; the code is never
+exchanged), `invalid-response` (no code), `token-exchange` (the token endpoint failed or answered
+with an error, which is in the message), `browser` (it could not be opened) or `loopback`. Every
+outcome closes the listener, so calling `signIn` again starts a fresh flow.
+
+`secrets` stores strings under keys, in the plugin's own namespace: one file per plugin,
+`<userData>/secrets/<plugin id>.bin`, encrypted with Electron `safeStorage` (the macOS Keychain,
+Windows DPAPI, or the Linux secret service or KWallet). A plugin cannot read another plugin's
+values. When the OS offers no encryption, including Linux's `basic_text` fallback (a key built into
+Chromium), `set` rejects and nothing is written: secrets are never stored in plaintext. `get` of a
+missing key resolves with `undefined`; deleting the last key removes the file.
+
+```ts
+export default defineDesktopMain(({ signIn, secrets }) => {
+  async function connect(): Promise<void> {
+    const tokens = await signIn({
+      authorizationEndpoint: 'https://accounts.example.com/authorize',
+      tokenEndpoint: 'https://accounts.example.com/token',
+      clientId: 'my-desktop-client',
+      scopes: ['openid', 'email']
+    })
+    await secrets.set('session', JSON.stringify(tokens))
+  }
+  /* call connect() from a tray item or a handler */
+})
+```
 
 ### What the build generates
 
@@ -251,7 +302,8 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   captured `desktop:main-contributions` hook with an array to check the contribution (`id`,
   absolute `entry`, `channels`).
 - Main test: call the default export with a fake context (`handle`, `onStart`, `onStop`,
-  `onResume` as `vi.fn()`, and `tray: { set: vi.fn(), clear: vi.fn() }`), collect the registered
+  `onResume` and `signIn` as `vi.fn()`, `tray: { set: vi.fn(), clear: vi.fn() }` and `secrets`
+  with `get`, `set` and `delete`, for example over a `Map`), collect the registered
   channel/handler pairs, and call the handlers directly, including with untrusted arguments.
   Check that the channels it handles match the ones the module declares. Call the recorded hooks
   to drive start, stop and resume, and read `tray.set` calls for the items shown.

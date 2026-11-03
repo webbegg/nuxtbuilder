@@ -14,7 +14,9 @@ describe('defineDesktopMain', () => {
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
-      tray: { set: vi.fn(), clear: vi.fn() }
+      tray: { set: vi.fn(), clear: vi.fn() },
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     }
     const register = defineDesktopMain(({ handle }) => {
       handle('plugin:hello:ping', (_event, name) => `pong ${String(name)}`)
@@ -34,7 +36,9 @@ describe('defineDesktopMain', () => {
       onStart: vi.fn(),
       onStop: vi.fn(),
       onResume: vi.fn(),
-      tray
+      tray,
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     }
     const register = defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
       onStart(() => tray.set([{ label: 'Sync now', enabled: false, click: () => {} }]))
@@ -51,5 +55,35 @@ describe('defineDesktopMain', () => {
     expect(tray.set).toHaveBeenCalledWith([
       { label: 'Sync now', enabled: false, click: expect.any(Function) }
     ])
+  })
+
+  it('lets a register function sign in and keep the tokens in its secrets', async () => {
+    const values = new Map<string, string>()
+    const ctx: DesktopMainContext = {
+      handle: vi.fn(),
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray: { set: vi.fn(), clear: vi.fn() },
+      signIn: vi.fn(async () => ({ accessToken: 'access', refreshToken: 'refresh' })),
+      secrets: {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    }
+    const register = defineDesktopMain(async ({ signIn, secrets }) => {
+      const tokens = await signIn({
+        authorizationEndpoint: 'https://accounts.example.com/auth',
+        tokenEndpoint: 'https://oauth2.example.com/token',
+        clientId: 'client',
+        scopes: ['openid']
+      })
+      if (tokens.refreshToken) await secrets.set('refresh-token', tokens.refreshToken)
+    })
+
+    await register(ctx)
+
+    expect(values.get('refresh-token')).toBe('refresh')
   })
 })

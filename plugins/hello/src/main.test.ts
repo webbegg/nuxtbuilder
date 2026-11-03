@@ -9,7 +9,9 @@ function fakeContext() {
     onStart: vi.fn(),
     onStop: vi.fn(),
     onResume: vi.fn(),
-    tray: { set: vi.fn(), clear: vi.fn() }
+    tray: { set: vi.fn(), clear: vi.fn() },
+    signIn: vi.fn(),
+    secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
   }
 }
 

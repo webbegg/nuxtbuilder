@@ -37,6 +37,66 @@ export interface DesktopTray {
   clear(): void
 }
 
+/** Where and how to sign in, for `signIn`: an OAuth 2.0 provider with a loopback redirect. */
+export interface DesktopSignInProvider {
+  authorizationEndpoint: string
+  tokenEndpoint: string
+  clientId: string
+  /** For providers that require one even for desktop clients (Google's is not confidential). */
+  clientSecret?: string
+  scopes: readonly string[]
+  /**
+   * Extra query parameters for the authorization URL, such as Google's
+   * `access_type: 'offline'`. They cannot replace the parameters the host sets.
+   */
+  authorizationParams?: Readonly<Record<string, string>>
+}
+
+/** The tokens a successful `signIn` resolves with. */
+export interface DesktopSignInTokens {
+  accessToken: string
+  /** Absent when the provider did not issue one. */
+  refreshToken?: string
+  /** Seconds the access token is valid for, counted from when `signIn` resolved. */
+  expiresIn?: number
+  /** The OpenID Connect ID token, when the scopes asked for one. */
+  idToken?: string
+  /** The scopes the provider granted, space-separated. */
+  scope?: string
+  tokenType?: string
+}
+
+/**
+ * Why a `signIn` failed, on the rejected error's `code`: the user did not finish in time
+ * (`timeout`), the provider redirected with an error such as a refused consent (`denied`),
+ * the redirect did not carry the `state` the host sent (`state-mismatch`), the redirect
+ * had no code (`invalid-response`), the token endpoint failed or answered with an error
+ * (`token-exchange`), the browser could not be opened (`browser`), or the host could not
+ * listen on a loopback port (`loopback`).
+ */
+export type DesktopSignInErrorCode =
+  | 'timeout'
+  | 'denied'
+  | 'state-mismatch'
+  | 'invalid-response'
+  | 'token-exchange'
+  | 'browser'
+  | 'loopback'
+
+/**
+ * The plugin's own encrypted secrets: string values by key, encrypted with the OS keychain
+ * (Electron `safeStorage`) and kept in the app's user data directory. Other plugins cannot
+ * read them. `set` rejects when the OS offers no encryption; nothing is ever written in
+ * plaintext.
+ */
+export interface DesktopSecrets {
+  /** Resolves with the value, or `undefined` when nothing is stored under `key`. */
+  get(key: string): Promise<string | undefined>
+  set(key: string, value: string): Promise<void>
+  /** Removes `key`; does nothing when it is not stored. */
+  delete(key: string): Promise<void>
+}
+
 /** Handed to a plugin's `main` module by the Electron host. */
 export interface DesktopMainContext {
   /**
@@ -60,11 +120,20 @@ export interface DesktopMainContext {
   onResume(hook: DesktopLifecycleHook): void
   /** The plugin's own items in the tray menu; usable at any time. */
   tray: DesktopTray
+  /**
+   * Signs the user in through the system browser: opens the provider's authorization page
+   * with PKCE and a `state` value, receives the redirect once on a `127.0.0.1` port, shows
+   * a "you can return to the app" page and exchanges the code for tokens. Rejects with an
+   * error whose `code` is a `DesktopSignInErrorCode`; trying again starts a new flow.
+   */
+  signIn(provider: DesktopSignInProvider): Promise<DesktopSignInTokens>
+  /** The plugin's own encrypted secret store; usable at any time. */
+  secrets: DesktopSecrets
 }
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop` and `onResume` may only be called
- * while it runs; `tray` works at any time.
+ * while it runs; `tray`, `signIn` and `secrets` work at any time.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

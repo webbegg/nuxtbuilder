@@ -3,6 +3,9 @@ import type {
   DesktopMainContext,
   DesktopMainHandler,
   DesktopMainRegister,
+  DesktopSecrets,
+  DesktopSignInProvider,
+  DesktopSignInTokens,
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
@@ -39,6 +42,10 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   timeoutMs?: number
   /** Where failing stop and resume hooks are reported. */
   log?: Pick<Console, 'error'>
+  /** The host's system-browser sign-in, handed to every plugin as `signIn`. */
+  signIn?: (provider: DesktopSignInProvider) => Promise<DesktopSignInTokens>
+  /** Returns the secrets of plugin `pluginId` (the host's encrypted secret store). */
+  secrets?: (pluginId: string) => DesktopSecrets
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -110,16 +117,18 @@ function withTimeout<T>(message: string, ms: number, run: () => Promise<T>): Pro
  * that fails or times out therefore leaves nothing registered, and a `register` that
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
- * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` is bound
- * to the plugin's own id and works at any time, so a plugin cannot change another
- * plugin's items.
+ * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` and
+ * `secrets` are bound to the plugin's own id and work at any time, so a plugin cannot
+ * change another plugin's items or read its secrets. `signIn` also works at any time.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
   ipcMain,
   guard,
   timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
-  log = console
+  log = console,
+  signIn = signInUnavailable,
+  secrets = secretsUnavailable
 }: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
@@ -173,7 +182,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
           state.tray = []
           trayChanged()
         }
-      }
+      },
+      signIn: (provider) => signIn(provider),
+      secrets: secrets(id)
     }
     try {
       await withTimeout(
@@ -259,6 +270,15 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       trayListeners.push(listener)
     }
   }
+}
+
+const signInUnavailable = (): Promise<never> =>
+  Promise.reject(new Error('Sign-in is not available in this host.'))
+
+const secretsUnavailable = (): DesktopSecrets => {
+  const unavailable = (): Promise<never> =>
+    Promise.reject(new Error('The secret store is not available in this host.'))
+  return { get: unavailable, set: unavailable, delete: unavailable }
 }
 
 /** Copies a plugin's item into the host's menu shape, so later mutations do not leak in. */

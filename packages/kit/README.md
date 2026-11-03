@@ -59,6 +59,9 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `onStop(hook)` | Runs when the app quits, within the host's shutdown timeout. A failure is logged |
 | `onResume(hook)` | Runs when the system wakes from sleep. A failure is logged |
 | `tray.set(items)` / `tray.clear()` | Sets (or updates) and clears the plugin's own group of tray items, `DesktopTrayItem` `{ label, enabled?, click }`. The group is keyed by the plugin id. Shown in background mode only |
+| `signIn(provider)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider`, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
+| `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 
-`handle` and the `on*` hooks may only be called while `register` runs; `tray` works at any time.
+`handle` and the `on*` hooks may only be called while `register` runs; `tray`, `signIn` and
+`secrets` work at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
