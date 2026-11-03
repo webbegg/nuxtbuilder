@@ -9,6 +9,7 @@ import {
   type SendRequest
 } from './chat'
 import { createChatEngine, type AgentQuery } from './engine'
+import { agentProgramPath, withAgentProgram } from './agent-program'
 import { createModelCatalog } from './model-catalog'
 import {
   MODEL_CHANNELS,
@@ -116,4 +117,6 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     onStop(() => engine.stopAll())
   })
 
-export default createAiChatMain({ query })
+// Each turn starts the SDK's program from where the app has it (`agent-program.ts`): the SDK's
+// own lookup fails once it is bundled into the app.
+export default createAiChatMain({ query: withAgentProgram(query, () => agentProgramPath()) })

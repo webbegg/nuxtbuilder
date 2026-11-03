@@ -154,6 +154,15 @@ Packaging notes for an app package:
   deeply, `files` by concatenation; any other list the app sets replaces the base's. Run
   `nuxt prepare` (or `nuxt build`) before packaging; without the generated list the base fails
   with a message saying so.
+- A plugin ships files the packaged app needs outside the asar (a program it spawns, which cannot
+  run from inside the asar) through a packaging hook: its `package.json` names a module in
+  `nuxtbuilder.packaging`, whose default export gets the build machine's `{ platform, arch }` and
+  returns `[{ from, to }]` (`from` absolute, `to` relative). The base imports the hook of every
+  installed package the app lists in its `package.json` (`dependencies`, `devDependencies`,
+  `optionalDependencies`) and ships each file as `resources/plugins/<package name>/<to>`, where the
+  plugin's main code finds it under `process.resourcesPath`. A hook that throws fails the packaging;
+  a `to` outside the plugin's folder is rejected. Hooks see the build machine, not the
+  electron-builder target: package for another platform or architecture on that platform.
 - `package.json` needs `main` (`./out/main/index.cjs`), `productName` (it names the executable and
   Electron's `userData` directory), and `version`.
 
