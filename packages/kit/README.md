@@ -62,7 +62,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `signIn(provider, options?)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider` and optionally `{ signal }` to cancel it, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |
-| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path. The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
+| `alerts.open(route, data)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `open(route, data, { width, height })` sets the window size in pixels when the alert opens (an open alert keeps its size): each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws (`DesktopAlertSize`). The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `tray`, `alerts`,
@@ -73,6 +73,6 @@ Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/w
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the last
-`trayItems`, the open `alert`, `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+`trayItems`, the open `alert` (with its `size` when one was given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
 unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
