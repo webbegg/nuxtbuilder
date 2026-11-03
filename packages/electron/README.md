@@ -19,10 +19,11 @@ $ pnpm install
 
 ### Development
 
-From the workspace root, `pnpm dev` runs `nuxt dev` and `electron-vite dev` together
-(`apps/quickstart`'s `dev` script; `pnpm dev:nuxt` and `pnpm dev:electron` run them separately).
-The main process loads `NUXT_DEV_URL` (default `http://localhost:3000`) once the server answers.
-`electron-vite dev` needs the generated manifest, so run `nuxt prepare` once (`pnpm install` does).
+From the workspace root, `pnpm dev` runs `apps/quickstart`'s `dev` script, `nuxtbuilder dev` (see
+[Script CLI](#script-cli-nuxtbuilder)): `nuxt prepare`, then `nuxt dev` and `electron-vite dev`
+together (`pnpm dev:nuxt` and `pnpm dev:electron` run them separately). The main process loads
+`NUXT_DEV_URL` (default `http://localhost:3000`) once the server answers. `electron-vite dev` needs
+the generated manifest, which `nuxt prepare` writes; `dev:electron` alone does not run it.
 
 ### Run driver for agents (`nuxtbuilder-run`)
 
