@@ -202,6 +202,30 @@ describe('a chat in its own worktree', () => {
     expect(repo.git('branch', '--show-current')).toBe('main')
   })
 
+  it("lists the files a turn changed in the worktree, and their diff, leaving the checkout alone", async () => {
+    const query = vi.fn<AgentQuery>(
+      ({ options }) =>
+        (async function* () {
+          yield { type: 'system', subtype: 'init', session_id: SESSION } as AgentMessage
+          await writeFile(join(options.cwd!, 'a.txt'), 'worktree\n')
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'Done' } as AgentMessage
+        })() as unknown as ReturnType<AgentQuery>
+    )
+    const { ctx, link, setMode, send, call } = await setup(query)
+    await link()
+    await setMode('worktree')
+
+    await send()
+
+    const changed = ctx.pushed
+      .map(({ data }) => (data as { event: { type: string } & Record<string, unknown> }).event)
+      .find(({ type }) => type === 'files-changed')!
+    expect(changed.files).toEqual([{ path: 'a.txt', additions: 1, deletions: 1 }])
+    const diff = (await call('plugin:ai-chat:diff', { chatId: CHAT, from: changed.from, to: changed.to })) as string
+    expect(diff).toMatch(/-main\n\+worktree\n/)
+    expect(await readFile(join(repo.dir, 'a.txt'), 'utf8')).toBe('main\n')
+  })
+
   it('maps a linked subfolder to the same subfolder of the worktree', async () => {
     const { link, setMode, send, options } = await setup()
     await link(join(repo.dir, 'pkg'))

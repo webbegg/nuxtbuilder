@@ -221,7 +221,11 @@ export function createChatEngine({
       // The chat's saved session, so the agent keeps its context.
       const sessionId = await sessions.sessionOf(chatId)
       if (controller.signal.aborted) return 'stopped'
-      if (link) checkpoint = { folder: link.folder, before: await snapshot(link.folder) }
+      if (link) {
+        // A chat in its own worktree changes the worktree's files.
+        const folder = workingFolderOf(link)
+        checkpoint = { folder, before: await snapshot(folder) }
+      }
       const resume = sessionId === undefined ? {} : { resume: sessionId }
       const translate = createTranslator()
       let status: TurnStatus = 'completed'
