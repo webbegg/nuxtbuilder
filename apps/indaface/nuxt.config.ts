@@ -8,7 +8,9 @@ export default defineNuxtConfig({
     // Add each feature plugin here and as a devDependency in package.json; its pages,
     // components, API routes and Electron handlers come with it.
     // See docs/writing-a-plugin.md at the repository root.
-    '@nuxt/eslint'
+    '@nuxt/eslint',
+    // Meeting alerts: an always-on-top window one minute before a meeting starts.
+    '@nuxtbuilder/plugin-google-calendar'
   ],
 
   devtools: {
