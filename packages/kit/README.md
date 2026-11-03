@@ -88,6 +88,23 @@ export default defineDesktopMain(({ tray }) => {
 })
 ```
 
+## `errorMessage` (`@nuxtbuilder/kit/shared`, `@nuxtbuilder/kit/main`)
+
+Turns a thrown value into a message: the `message` of an `Error`, and `String(value)` for
+anything else (a thrown string as it is). `@nuxtbuilder/kit/shared` imports nothing, so pages
+and components can use it in the renderer; `@nuxtbuilder/kit/main` re-exports it for
+main-process code.
+
+```ts
+import { errorMessage } from '@nuxtbuilder/kit/shared'
+
+try {
+  await signIn()
+} catch (error) {
+  message.value = errorMessage(error)
+}
+```
+
 ## `fakeDesktopMainContext` (`@nuxtbuilder/kit/testing`)
 
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron

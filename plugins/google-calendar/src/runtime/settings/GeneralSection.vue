@@ -3,7 +3,7 @@
 // with Sign out, or a Sign in button. It talks only to the plugin's account channels; the main
 // module owns the session (src/session.ts).
 import { ACCOUNT_CHANNELS, type GoogleAccount } from '../../account'
-import { errorMessage } from '../../error-message'
+import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const account = ref<GoogleAccount>()
 /** A sign-out under way. A sign-in under way shows as the account's `signing-in` status. */

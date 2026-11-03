@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { errorMessage } from './error-message'
+import { errorMessage } from '@nuxtbuilder/kit/main'
 
 /** The file operations a store needs, with file contents of type `D` (a string or a Buffer). */
 export interface PluginFileFs<D> {
