@@ -7,6 +7,10 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import { createConversation, type Turn } from '../../conversation'
+import { finalReplyText } from '../../reply'
+import ChatCopyButton from '../components/ChatCopyButton.vue'
+import ChatMarkdown from '../components/ChatMarkdown.vue'
+import ChatWorking from '../components/ChatWorking.vue'
 import { createAttachments, IMAGE_TYPES, type AttachmentsState } from '../../attachments'
 import { browserImageReader } from '../image-reader'
 import ChatAttachments from '../components/ChatAttachments.vue'
@@ -29,6 +33,11 @@ const attachments = createAttachments(
 )
 const fileInput = ref<HTMLInputElement>()
 const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
+// When the running turn was sent, for the working indicator's elapsed time.
+const turnStartedAt = ref(Date.now())
+
+/** Whether `id` is the reply of the running turn. */
+const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
 
 // The model and effort the user picked, saved by the main module across restarts.
 const models = ref<ModelEntry[]>([])
@@ -78,6 +87,7 @@ async function send(): Promise<void> {
   if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
   const images = attachments.take()
+  turnStartedAt.value = Date.now()
   conversation.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
@@ -177,18 +187,34 @@ async function stop(): Promise<void> {
             >
           </template>
 
-          <!-- Plain text for now; errors as alerts. -->
+          <!-- The user's text as is; the reply as markdown, thinking and errors. -->
           <template #content="{ message }">
             <template
               v-for="(part, index) in message.parts"
               :key="`${message.id}-${index}`"
             >
               <p
-                v-if="part.type === 'text'"
+                v-if="part.type === 'text' && message.role === 'user'"
                 class="whitespace-pre-wrap"
               >
                 {{ part.text }}
               </p>
+              <ChatMarkdown
+                v-else-if="part.type === 'text'"
+                :text="part.text"
+                :streaming="part.state === 'streaming'"
+              />
+              <UChatReasoning
+                v-else-if="part.type === 'reasoning'"
+                :text="part.text"
+                :streaming="part.state === 'streaming'"
+                data-test="ai-chat-thinking"
+              >
+                <ChatMarkdown
+                  :text="part.text"
+                  :streaming="part.state === 'streaming'"
+                />
+              </UChatReasoning>
               <UAlert
                 v-else-if="part.type === 'data-error'"
                 color="error"
@@ -198,6 +224,25 @@ async function stop(): Promise<void> {
                 :description="String(part.data)"
               />
             </template>
+            <ChatWorking
+              v-if="isRunningReply(message.id)"
+              :started-at="turnStartedAt"
+              class="mt-2"
+            />
+          </template>
+
+          <!-- Before the reply's first part. -->
+          <template #indicator>
+            <ChatWorking :started-at="turnStartedAt" />
+          </template>
+
+          <!-- Copy the final reply once its turn has ended. -->
+          <template #actions="{ message }">
+            <ChatCopyButton
+              v-if="message.role === 'assistant' && !isRunningReply(message.id) && finalReplyText(message)"
+              :text="finalReplyText(message)!"
+              label="Copy reply"
+            />
           </template>
         </UChatMessages>
 
