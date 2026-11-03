@@ -36,6 +36,8 @@ import { createSystemBrowserSignIn } from './system-browser-sign-in'
 import { createPluginStorage, type PluginStorage } from './plugin-storage'
 import { createSecretStore, type SecretStore } from './secret-store'
 import { devSeedFor } from './dev-seed'
+import { createPluginDataDirectories } from './plugin-data-directory'
+import { createFolderPicker } from './folder-picker'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
@@ -178,7 +180,8 @@ async function registerIpcHandlers(
 
   // Plugin handlers go through the same sender guard and may only use their declared channels.
   // They also get their own alert window, the system browser, the system-browser sign-in
-  // and their own namespace of the secret store and of the plain plugin storage.
+  // and their own namespace of the secret store and of the plain plugin storage, their own
+  // data directory and the folder picker.
   const signIn = createSystemBrowserSignIn({
     openBrowser: (url) => shell.openExternal(url),
     fetch: (input, init) => fetch(input, init),
@@ -186,6 +189,16 @@ async function registerIpcHandlers(
   })
   // Development sample data only for the plugins NUXTBUILDER_DEV_SEED lists, never when packaged.
   const devSeed = devSeedFor({ isPackaged: app.isPackaged, env: process.env })
+  // Each plugin's own folder for its files, and the system folder dialog over the focused window.
+  const dataDirectories = createPluginDataDirectories({
+    directory: join(app.getPath('userData'), 'plugin-data')
+  })
+  const pickFolder = createFolderPicker({
+    showOpenDialog: (options) => {
+      const parent = BrowserWindow.getFocusedWindow()
+      return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
+    }
+  })
   return registerPluginContributions({
     contributions,
     ipcMain,
@@ -196,7 +209,9 @@ async function registerIpcHandlers(
       signIn,
       secrets: secretStore.forPlugin(pluginId),
       storage: pluginStorage.forPlugin(pluginId),
-      devSeed: devSeed(pluginId)
+      devSeed: devSeed(pluginId),
+      dataDirectory: () => dataDirectories.forPlugin(pluginId),
+      pickFolder
     })
   })
 }
