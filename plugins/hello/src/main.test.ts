@@ -11,7 +11,9 @@ function fakeContext() {
     onResume: vi.fn(),
     tray: { set: vi.fn(), clear: vi.fn() },
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-    openExternal: vi.fn<(url: string) => Promise<void>>()
+    openExternal: vi.fn<(url: string) => Promise<void>>(),
+    signIn: vi.fn(),
+    secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
   }
 }
 

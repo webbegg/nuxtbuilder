@@ -177,6 +177,27 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
 `window.desktop` is typed twice, in `src/preload/desktop.d.ts` and in
 `packages/core/app/types/desktop.d.ts`; change both together with the preload.
 
+### Sign-in and secrets for plugins
+
+`registerPluginContributions` hands every plugin two host capabilities, built in `index.ts`:
+
+- **`signIn`**: `createSystemBrowserSignIn` (`src/main/system-browser-sign-in.ts`), given the
+  browser opener (`shell.openExternal`), `fetch` and the app name. Each call starts a one-shot
+  HTTP listener on `127.0.0.1:0`, opens the provider's authorization URL with PKCE (`S256`) and a
+  random `state`, and on `/callback` checks `state` (a mismatch is rejected without exchanging the
+  code), exchanges the code at the token endpoint from the main process (so the page CSP does not
+  apply), answers the tab and closes the listener. Other paths get a 404; later redirects are
+  ignored. After `SIGN_IN_TIMEOUT_MS` (5 minutes) the flow rejects with `code: 'timeout'`, aborts a
+  running token request and closes every socket. Failures are `SignInError`s with a `code`.
+- **`secrets`**: `createSecretStore` (`src/main/secret-store.ts`) over `safeStorage`, in
+  `<userData>/secrets/<plugin id>.bin` (one encrypted JSON document per plugin, written through a
+  temporary file and a rename; writes per plugin are serialized). `forPlugin(id)` binds the
+  plugin's namespace. When `safeStorage.isEncryptionAvailable()` is false, or on Linux when the
+  backend is `basic_text` or `unknown`, writing is refused; nothing is stored in plaintext.
+
+Both are tested with fakes: a fake browser that follows the redirect against the real loopback
+listener and a fake token endpoint, and a fake `safeStorage` over an in-memory file system.
+
 ### Shutdown
 
 The main process keeps the server handle. On `before-quit` it defers the quit, runs the plugins'

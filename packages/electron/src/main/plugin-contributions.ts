@@ -4,6 +4,9 @@ import type {
   DesktopMainContext,
   DesktopMainHandler,
   DesktopMainRegister,
+  DesktopSecrets,
+  DesktopSignInProvider,
+  DesktopSignInTokens,
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
@@ -44,6 +47,10 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   alertsFor?: (pluginId: string) => DesktopAlerts
   /** Opens a URL in the system browser (Electron's `shell.openExternal`). */
   openExternal?: (url: string) => Promise<void>
+  /** The host's system-browser sign-in, handed to every plugin as `signIn`. */
+  signIn?: (provider: DesktopSignInProvider) => Promise<DesktopSignInTokens>
+  /** Returns the secrets of plugin `pluginId` (the host's encrypted secret store). */
+  secrets?: (pluginId: string) => DesktopSecrets
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -116,9 +123,9 @@ function withTimeout<T>(message: string, ms: number, run: () => Promise<T>): Pro
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
  * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` and
- * `alerts` are bound to the plugin's own id and work at any time, so a plugin cannot
- * change another plugin's items or alert. `openExternal` works at any time and only
- * opens http(s) URLs.
+ * `alerts` and `secrets` are bound to the plugin's own id and work at any time, so a
+ * plugin cannot change another plugin's items or alert, or read its secrets. `signIn`
+ * and `openExternal` also work at any time; `openExternal` only opens http(s) URLs.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
@@ -127,7 +134,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
   log = console,
   alertsFor = unavailableAlerts,
-  openExternal = unavailableOpenExternal
+  openExternal = unavailableOpenExternal,
+  signIn = signInUnavailable,
+  secrets = secretsUnavailable
 }: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
@@ -190,7 +199,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
           )
         }
         await openExternal(url)
-      }
+      },
+      signIn: (provider) => signIn(provider),
+      secrets: secrets(id)
     }
     try {
       await withTimeout(
@@ -301,6 +312,15 @@ function unavailableAlerts(id: string): DesktopAlerts {
 
 async function unavailableOpenExternal(): Promise<void> {
   throw new Error('openExternal is not available in this host.')
+}
+
+const signInUnavailable = (): Promise<never> =>
+  Promise.reject(new Error('Sign-in is not available in this host.'))
+
+const secretsUnavailable = (): DesktopSecrets => {
+  const unavailable = (): Promise<never> =>
+    Promise.reject(new Error('The secret store is not available in this host.'))
+  return { get: unavailable, set: unavailable, delete: unavailable }
 }
 
 /** Copies a plugin's item into the host's menu shape, so later mutations do not leak in. */

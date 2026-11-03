@@ -16,7 +16,9 @@ describe('defineDesktopMain', () => {
       onResume: vi.fn(),
       tray: { set: vi.fn(), clear: vi.fn() },
       alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn()
+      openExternal: vi.fn(),
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     }
     const register = defineDesktopMain(({ handle }) => {
       handle('plugin:hello:ping', (_event, name) => `pong ${String(name)}`)
@@ -38,7 +40,9 @@ describe('defineDesktopMain', () => {
       onResume: vi.fn(),
       tray,
       alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn()
+      openExternal: vi.fn(),
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     }
     const register = defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
       onStart(() => tray.set([{ label: 'Sync now', enabled: false, click: () => {} }]))
@@ -57,6 +61,38 @@ describe('defineDesktopMain', () => {
     ])
   })
 
+  it('lets a register function sign in and keep the tokens in its secrets', async () => {
+    const values = new Map<string, string>()
+    const ctx: DesktopMainContext = {
+      handle: vi.fn(),
+      onStart: vi.fn(),
+      onStop: vi.fn(),
+      onResume: vi.fn(),
+      tray: { set: vi.fn(), clear: vi.fn() },
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn(),
+      signIn: vi.fn(async () => ({ accessToken: 'access', refreshToken: 'refresh' })),
+      secrets: {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    }
+    const register = defineDesktopMain(async ({ signIn, secrets }) => {
+      const tokens = await signIn({
+        authorizationEndpoint: 'https://accounts.example.com/auth',
+        tokenEndpoint: 'https://oauth2.example.com/token',
+        clientId: 'client',
+        scopes: ['openid']
+      })
+      if (tokens.refreshToken) await secrets.set('refresh-token', tokens.refreshToken)
+    })
+
+    await register(ctx)
+
+    expect(values.get('refresh-token')).toBe('refresh')
+  })
+
   it('lets a register function open its alert and a URL in the browser', async () => {
     const alerts = { open: vi.fn(), update: vi.fn(), close: vi.fn() }
     const openExternal = vi.fn(async () => {})
@@ -67,7 +103,9 @@ describe('defineDesktopMain', () => {
       onResume: vi.fn(),
       tray: { set: vi.fn(), clear: vi.fn() },
       alerts,
-      openExternal
+      openExternal,
+      signIn: vi.fn(),
+      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }
     }
     const register = defineDesktopMain(async ({ alerts, openExternal }) => {
       alerts.open('/hello/alert', { greeting: 'hi' })

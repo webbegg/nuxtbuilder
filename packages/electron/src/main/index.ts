@@ -9,6 +9,7 @@ import {
   nativeTheme,
   powerMonitor,
   screen,
+  safeStorage,
   session,
   Tray,
   type BrowserWindowConstructorOptions,
@@ -30,6 +31,8 @@ import { startMain, type IpcRegistration } from './startup'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
 import { registerPluginContributions, type RegisteredPlugins } from './plugin-contributions'
+import { createSystemBrowserSignIn } from './system-browser-sign-in'
+import { createSecretStore, type SecretStore } from './secret-store'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
@@ -114,7 +117,8 @@ function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHan
 // Only answer IPC calls coming from pages on the Nuxt origin.
 async function registerIpcHandlers(
   { trustedOrigin, initial, onApplied, loginItem }: IpcRegistration,
-  appearanceStore: ReturnType<typeof createAppearanceStore>
+  appearanceStore: ReturnType<typeof createAppearanceStore>,
+  secretStore: SecretStore
 ): Promise<RegisteredPlugins> {
   const guard = (event: IpcMainInvokeEvent): void => {
     if (!isTrustedSender(event.senderFrame?.url, trustedOrigin)) {
@@ -169,12 +173,20 @@ async function registerIpcHandlers(
   alertWindows = alerts
 
   // Plugin handlers go through the same sender guard and may only use their declared channels.
+  // They also get their own alert window, the system browser, the system-browser sign-in
+  // and their own namespace of the secret store.
   return registerPluginContributions({
     contributions,
     ipcMain,
     guard,
     alertsFor: (id) => alerts.forPlugin(id),
-    openExternal: (url) => shell.openExternal(url)
+    openExternal: (url) => shell.openExternal(url),
+    signIn: createSystemBrowserSignIn({
+      openBrowser: (url) => shell.openExternal(url),
+      fetch: (input, init) => fetch(input, init),
+      appName: app.getName()
+    }),
+    secrets: (pluginId) => secretStore.forPlugin(pluginId)
   })
 }
 
@@ -190,6 +202,11 @@ function applyContentSecurityPolicy(appOrigin: string): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+/** The open windows, alert windows excluded. */
+function appWindows(): BrowserWindow[] {
+  return BrowserWindow.getAllWindows().filter((window) => !alertWindows?.owns(window))
+}
+
 app.whenReady().then(async () => {
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -201,6 +218,14 @@ app.whenReady().then(async () => {
   const appearanceStore = createAppearanceStore({
     filePath: join(app.getPath('userData'), 'appearance.json'),
     fs
+  })
+
+  // Plugin secrets, encrypted with the OS keychain (safeStorage needs the app to be ready).
+  const secretStore = createSecretStore({
+    directory: join(app.getPath('userData'), 'secrets'),
+    fs,
+    safeStorage,
+    platform: process.platform
   })
 
   const appId = __NUXTBUILDER_APP_ID__
@@ -238,11 +263,12 @@ app.whenReady().then(async () => {
       }),
     app,
     nativeTheme,
-    // Alert windows have no title bar overlay to keep in step with the appearance.
-    getWindows: () => BrowserWindow.getAllWindows().filter((window) => !alertWindows?.owns(window)),
-    windowCount: () => BrowserWindow.getAllWindows().length,
+    // Only app windows: alerts have no title bar overlay to keep in step with the
+    // appearance, and an open alert must not stop activation from opening the app window.
+    getWindows: appWindows,
+    windowCount: () => appWindows().length,
     showErrorBox: (title, content) => dialog.showErrorBox(title, content),
-    registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore),
+    registerIpc: (registration) => registerIpcHandlers(registration, appearanceStore, secretStore),
     applyCsp: applyContentSecurityPolicy,
     createWindow,
     loginItem,

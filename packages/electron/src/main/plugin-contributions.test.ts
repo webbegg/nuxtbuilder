@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
-import type { DesktopMainContext, DesktopMainRegister } from '@nuxtbuilder/kit/main'
+import type {
+  DesktopMainContext,
+  DesktopMainRegister,
+  DesktopSecrets,
+  DesktopSignInProvider
+} from '@nuxtbuilder/kit/main'
 import {
   registerPluginContributions,
   type PluginContribution,
@@ -275,7 +280,9 @@ describe('registerPluginContributions', () => {
       'onResume',
       'tray',
       'alerts',
-      'openExternal'
+      'openExternal',
+      'signIn',
+      'secrets'
     ])
   })
 })
@@ -728,9 +735,13 @@ describe('registerPluginContributions: tray items', () => {
 })
 
 describe('registerPluginContributions: alerts', () => {
-  const fakeAlerts = () => ({ open: vi.fn(), update: vi.fn(), close: vi.fn() })
+  const fakeAlerts = (): { open: Mock; update: Mock; close: Mock } => ({
+    open: vi.fn(),
+    update: vi.fn(),
+    close: vi.fn()
+  })
 
-  it("hands each plugin the alert window of its own id, usable after registration", async () => {
+  it('hands each plugin the alert window of its own id, usable after registration', async () => {
     const { ipcMain, guard } = setup()
     const byId = new Map([
       ['a', fakeAlerts()],
@@ -765,7 +776,9 @@ describe('registerPluginContributions: alerts', () => {
 })
 
 describe('registerPluginContributions: openExternal', () => {
-  async function contextWith(openExternal: (url: string) => Promise<void>) {
+  async function contextWith(
+    openExternal: (url: string) => Promise<void>
+  ): Promise<DesktopMainContext> {
     const { ipcMain, guard } = setup()
     let ctx: DesktopMainContext | undefined
     await registerPluginContributions({
@@ -804,5 +817,68 @@ describe('registerPluginContributions: openExternal', () => {
       throw new Error('no browser')
     })
     await expect(ctx.openExternal('https://example.com')).rejects.toThrow('no browser')
+  })
+})
+
+describe('registerPluginContributions: sign-in and secrets', () => {
+  const PROVIDER: DesktopSignInProvider = {
+    authorizationEndpoint: 'https://accounts.example.com/auth',
+    tokenEndpoint: 'https://oauth2.example.com/token',
+    clientId: 'client',
+    scopes: ['openid']
+  }
+
+  /** Registers plugins `a` and `b`, keeping each one's context to use after registration. */
+  async function registerTwo(options: {
+    signIn?: (provider: DesktopSignInProvider) => Promise<{ accessToken: string }>
+    secrets?: (pluginId: string) => DesktopSecrets
+  }): Promise<Map<string, DesktopMainContext>> {
+    const { ipcMain, guard } = setup()
+    const contexts = new Map<string, DesktopMainContext>()
+    await registerPluginContributions({
+      contributions: ['a', 'b'].map((id) => plugin(id, [], (ctx) => void contexts.set(id, ctx))),
+      ipcMain,
+      guard,
+      ...options
+    })
+    return contexts
+  }
+
+  it("binds secrets to each plugin's own namespace, usable after registration", async () => {
+    const stores = new Map<string, Map<string, string>>()
+    const secrets = vi.fn((pluginId: string): DesktopSecrets => {
+      const values = stores.get(pluginId) ?? new Map<string, string>()
+      stores.set(pluginId, values)
+      return {
+        get: async (key) => values.get(key),
+        set: async (key, value) => void values.set(key, value),
+        delete: async (key) => void values.delete(key)
+      }
+    })
+    const contexts = await registerTwo({ secrets })
+
+    await contexts.get('a')!.secrets.set('session', 'a-tokens')
+
+    expect(secrets.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+    await expect(contexts.get('a')!.secrets.get('session')).resolves.toBe('a-tokens')
+    await expect(contexts.get('b')!.secrets.get('session')).resolves.toBeUndefined()
+  })
+
+  it("hands signIn to the host's sign-in capability, usable after registration", async () => {
+    const signIn = vi.fn(async () => ({ accessToken: 'access' }))
+    const contexts = await registerTwo({ signIn })
+
+    await expect(contexts.get('b')!.signIn(PROVIDER)).resolves.toEqual({ accessToken: 'access' })
+    expect(signIn).toHaveBeenCalledWith(PROVIDER)
+  })
+
+  it('rejects signIn and secrets when the host provides neither', async () => {
+    const contexts = await registerTwo({})
+    const ctx = contexts.get('a')!
+
+    await expect(ctx.signIn(PROVIDER)).rejects.toThrow('Sign-in is not available in this host.')
+    await expect(ctx.secrets.get('session')).rejects.toThrow(
+      'The secret store is not available in this host.'
+    )
   })
 })
