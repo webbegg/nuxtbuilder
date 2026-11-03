@@ -111,6 +111,51 @@ export default defineDesktopMain(({ tray }) => {
 })
 ```
 
+### `createOAuthSession(ctx, options)` (`@nuxtbuilder/kit/main`)
+
+Keeps a plugin signed in to an OAuth 2.0 provider, on top of `signIn` (which does PKCE, the
+loopback redirect and the code exchange). Call it while `register` runs: it adds an `onStart`
+hook that reads the stored session (and checks it with a refresh, without holding up the start)
+and an `onResume` hook that refreshes an expired access token. It returns an `OAuthSession`:
+
+| Member | Behavior |
+| --- | --- |
+| `account()` | The `OAuthAccount`: `unconfigured` (no `client` given), `signed-out` (with the `error` of a failed sign-in), `signing-in`, or `signed-in` with the identity (and an `error` while the provider refuses the client) |
+| `signIn()` | Signs in and stores `{ refreshToken, ...identity }` as JSON under `secretKey` (default `session`) in `secrets`. Starting again while a sign-in is pending cancels it (through `signIn`'s `signal`) and starts a fresh one; every caller gets the latest outcome. Tokens without a refresh token, or that `identity` throws for, are refused |
+| `accessToken({ refresh? })` | A current access token, refreshed at the token endpoint when it expires within `expiryMarginMs` (default 60 s), or always with `refresh`. Concurrent callers share one refresh. Each refresh request times out after `refreshTimeoutMs` (default 30 s). A rejected grant (400 `invalid_grant`) counts as revoked access: it signs out and clears the stored session. Another 400 or 401 keeps the session and sets the account's `error` (`clientRefused`). No answer (offline, the timeout) rejects with `OAuthTransientError` and keeps the session. `undefined` while not signed in or for any other error answer |
+| `signOut()` | Removes the stored session, then calls the provider's `revoke` with the refresh token without waiting (a failure is ignored). Rejects, still signed in, when the session cannot be removed |
+
+The provider is data (`OAuthProvider`): `name` (for messages), `authorizationEndpoint`,
+`tokenEndpoint`, `scopes`, `authorizationParams?`, `identity(tokens)` (reads the account
+identity, such as an email, from the sign-in's tokens), `storedIdentity(stored)` (reads it back
+from the stored session; `undefined` starts signed out), and optionally `revoke(refreshToken)` and
+`clientRefused(code)`. `options` also take `client` (`OAuthClient`), `onChange(account)` (after
+every change), and `fetch` and `now` for tests. `OAuthAccount<Identity>` is also exported by
+`@nuxtbuilder/kit/shared`, for the Settings section. The Google Calendar plugin
+(`plugins/google-calendar/src/session.ts`) supplies only Google's part:
+
+```ts
+export default defineDesktopMain(({ handle, onStart, onResume, signIn, secrets }) => {
+  const session = createOAuthSession({ onStart, onResume, signIn, secrets }, {
+    provider: {
+      name: 'Google',
+      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      scopes: ['openid', 'email', 'https://www.googleapis.com/auth/calendar.readonly'],
+      authorizationParams: { access_type: 'offline', prompt: 'consent' },
+      identity: ({ idToken }) => ({ email: emailOf(idToken) }), // throws without one
+      storedIdentity: ({ email }) => (typeof email === 'string' ? { email } : undefined),
+      revoke: (token) => fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token }) })
+    },
+    client: { clientId, clientSecret },
+    onChange: (account) => { /* update the tray item */ }
+  })
+  handle('plugin:google-calendar:account', () => session.account())
+  handle('plugin:google-calendar:sign-in', () => session.signIn())
+  handle('plugin:google-calendar:sign-out', () => session.signOut())
+})
+```
+
 ## `errorMessage` (`@nuxtbuilder/kit/shared`, `@nuxtbuilder/kit/main`)
 
 Turns a thrown value into a message: the `message` of an `Error`, and `String(value)` for

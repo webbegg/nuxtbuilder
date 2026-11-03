@@ -14,7 +14,7 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
 | Noticing wall-clock and time zone changes | `src/clock.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
-| Google session: sign-in, stored tokens, refresh, sign-out, the tray item | `src/session.ts` |
+| Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
 | Settings → General section: the account with Sign in or Sign out | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
@@ -124,6 +124,9 @@ If the records cannot be read the plugin starts with none, and if they cannot be
 saved they are kept in memory for this run; both are logged.
 
 ## Google sign-in
+
+The session is the kit's OAuth session (`createOAuthSession`, see the kit README); the plugin
+supplies Google's endpoints and scopes, the email from the id token, the revoke call and the tray item.
 
 - **Sign in** (`plugin:google-calendar:sign-in`, from Settings → General or the tray) runs the
   host's system-browser sign-in (`ctx.signIn`) with Google's endpoints, the `openid`, `email` and

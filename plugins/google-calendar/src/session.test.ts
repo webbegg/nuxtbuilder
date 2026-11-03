@@ -314,6 +314,18 @@ describe('google-calendar session: across restarts', () => {
     expect(ctx.signIn).not.toHaveBeenCalled()
   })
 
+  it('keeps a user signed in from the secrets the plugin wrote before it used the kit session', async () => {
+    // Exactly what earlier versions wrote under the secret key `session`.
+    const stored = new Map([[SESSION_KEY, '{"refreshToken":"refresh-0","email":"ada@example.com"}']])
+    const { session, requests, ctx } = await sessionStarted(stored, refreshed)
+
+    expect(await session.accessToken()).toBe('access-2')
+    expect(requests[0]!.form.get('refresh_token')).toBe('refresh-0')
+    expect(ctx.trayItems).toEqual([])
+    expect(ctx.signIn).not.toHaveBeenCalled()
+    expect(stored.get(SESSION_KEY)).toBe('{"refreshToken":"refresh-0","email":"ada@example.com"}')
+  })
+
   it('clears the session when Google refuses the refresh token (400 invalid_grant), and offers sign-in again', async () => {
     const { stored, call, trayItems, click, ctx } = await started({
       stored: storedSession(),
