@@ -60,6 +60,13 @@ interface DesktopApi {
     channel: import('#build/desktop/channels').DesktopChannel,
     ...args: unknown[]
   ): Promise<unknown>
+
+  /**
+   * Calls `listener` with each new data the host sends to this alert page (a plugin's
+   * `alerts.open` or `alerts.update` while the alert is open). Returns the unsubscribe
+   * function. Other windows never receive anything.
+   */
+  onAlertData(listener: (data: unknown) => void): () => void
 }
 
 interface Window {
