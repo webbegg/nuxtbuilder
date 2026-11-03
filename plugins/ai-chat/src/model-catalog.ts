@@ -1,0 +1,84 @@
+// The models the user's API key can use, read from the Claude Agent SDK once and kept until
+// the key changes. Ported from cclient's `listModels` in `src/main/claude.js`.
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { errorMessage } from '@nuxtbuilder/kit/shared'
+import { agentEnvironment, redact, type AgentQuery } from './engine'
+import { toModelList, type ModelEntry } from './models'
+
+export interface ModelCatalogDependencies {
+  query: AgentQuery
+  /** The plugin's data directory: the listing session runs in an empty folder there. */
+  dataDirectory: string
+  /** Reads the user's Anthropic API key; `undefined` when none is set. */
+  readApiKey: () => Promise<string | undefined>
+}
+
+export interface ModelCatalog {
+  /** The models the SDK offers; listed once, and again after a failure or `forget`. */
+  list(): Promise<ModelEntry[]>
+  /** Drops the list, so the next `list` reads it again (as when the API key changes). */
+  forget(): void
+}
+
+export function createModelCatalog({
+  query,
+  dataDirectory,
+  readApiKey
+}: ModelCatalogDependencies): ModelCatalog {
+  let listing: Promise<ModelEntry[]> | undefined
+
+  async function load(): Promise<ModelEntry[]> {
+    const apiKey = await readApiKey()
+    if (apiKey === undefined) {
+      throw new Error('Add your Anthropic API key in Settings to choose a model.')
+    }
+    const cwd = join(dataDirectory, 'models')
+    const configDirectory = join(dataDirectory, 'claude')
+    await mkdir(cwd, { recursive: true })
+    await mkdir(configDirectory, { recursive: true })
+
+    const controller = new AbortController()
+    // A prompt that never sends a message keeps the session open for `supportedModels`.
+    // eslint-disable-next-line require-yield
+    async function* noPrompt(): AsyncGenerator<SDKUserMessage> {
+      await new Promise((resolve) =>
+        controller.signal.addEventListener('abort', resolve, { once: true })
+      )
+    }
+    try {
+      const session = query({
+        prompt: noPrompt(),
+        options: {
+          cwd,
+          tools: [],
+          env: agentEnvironment(apiKey, configDirectory),
+          settingSources: [],
+          abortController: controller
+        }
+      })
+      return toModelList(await session.supportedModels())
+    } catch (error) {
+      // The key never reaches the page, even when an error repeats it: the cause, which may
+      // hold it, is left out on purpose.
+      // eslint-disable-next-line preserve-caught-error
+      throw new Error(redact(errorMessage(error), apiKey))
+    } finally {
+      controller.abort()
+    }
+  }
+
+  return {
+    list() {
+      listing ??= load().catch((error: unknown) => {
+        listing = undefined
+        throw error
+      })
+      return listing
+    },
+    forget() {
+      listing = undefined
+    }
+  }
+}

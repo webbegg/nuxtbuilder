@@ -7,6 +7,8 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import { createConversation, type Turn } from '../../conversation'
+import { MODEL_CHANNELS, type ModelEntry, type ModelSettings } from '../../models'
+import ModelPicker from '../components/ModelPicker.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -18,6 +20,31 @@ const messages = computed(() => conversation.messages())
 const status = computed(() => conversation.status())
 const input = ref('')
 
+// The model and effort the user picked, saved by the main module across restarts.
+const models = ref<ModelEntry[]>([])
+const settings = ref<ModelSettings>()
+const modelsError = ref<string>()
+
+async function loadModels(): Promise<void> {
+  if (!desktop) return
+  try {
+    models.value = (await desktop.invoke(MODEL_CHANNELS.list)) as ModelEntry[]
+    settings.value = (await desktop.invoke(MODEL_CHANNELS.settings)) as ModelSettings
+  } catch (cause) {
+    modelsError.value = errorMessage(cause)
+  }
+}
+
+async function pick(next: ModelSettings): Promise<void> {
+  settings.value = next
+  modelsError.value = undefined
+  try {
+    await desktop?.invoke(MODEL_CHANNELS.setSettings, { ...next })
+  } catch (cause) {
+    modelsError.value = errorMessage(cause)
+  }
+}
+
 let unsubscribe: (() => void) | undefined
 
 onMounted(async () => {
@@ -28,6 +55,7 @@ onMounted(async () => {
   })
   try {
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
+    if (state.value === 'set') await loadModels()
   } catch (cause) {
     error.value = errorMessage(cause)
   }
@@ -42,7 +70,10 @@ async function send(): Promise<void> {
   conversation.send(prompt)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
-    await desktop.invoke(CHAT_CHANNELS.send, { chatId, prompt } satisfies SendRequest)
+    const request: SendRequest = { chatId, prompt }
+    // A plain copy: a reactive object cannot cross IPC.
+    if (settings.value) request.settings = { ...settings.value }
+    await desktop.invoke(CHAT_CHANNELS.send, request)
   } catch (cause) {
     // The message was refused before the turn started: end it here.
     conversation.apply({ type: 'error', text: errorMessage(cause) })
@@ -147,7 +178,21 @@ async function stop(): Promise<void> {
           @submit="send"
         >
           <template #footer>
-            <span class="text-xs text-dimmed">Enter to send, Shift+Enter for a new line</span>
+            <ModelPicker
+              v-if="settings && models.length > 0"
+              :model-value="settings"
+              :models="models"
+              @update:model-value="pick"
+            />
+            <span
+              v-if="modelsError"
+              class="text-xs text-error"
+              data-test="ai-chat-models-error"
+            >{{ modelsError }}</span>
+            <span
+              v-else
+              class="text-xs text-dimmed"
+            >Enter to send, Shift+Enter for a new line</span>
             <UChatPromptSubmit
               :status="status"
               :disabled="input.trim() === ''"

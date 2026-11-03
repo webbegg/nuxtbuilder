@@ -78,6 +78,9 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:remove-api-key',
           'plugin:ai-chat:send',
           'plugin:ai-chat:stop',
+          'plugin:ai-chat:models',
+          'plugin:ai-chat:model-settings',
+          'plugin:ai-chat:set-model-settings',
           'plugin:ai-chat:event'
         ]
       }

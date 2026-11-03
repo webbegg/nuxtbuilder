@@ -1,6 +1,7 @@
 // The chat's channels and what travels on them, shared by the main module and the chat page,
 // so it stays free of Nuxt, Node and Electron imports.
 import type { ChatEvent, TurnStatus } from './events'
+import type { ModelSettings } from './models'
 
 export const CHAT_CHANNELS = {
   /** Runs one turn of a chat (`SendRequest`); answers the `TurnResult` once the turn ends. */
@@ -11,10 +12,14 @@ export const CHAT_CHANNELS = {
   event: 'plugin:ai-chat:event'
 } as const
 
-/** What `send` takes: the chat the turn belongs to and the user's message. */
+/**
+ * What `send` takes: the chat the turn belongs to, the user's message and, optionally, the
+ * picked model and effort (only listed values pass).
+ */
 export interface SendRequest {
   chatId: string
   prompt: string
+  settings?: ModelSettings
 }
 
 /** What `send` answers once the turn has ended. */
