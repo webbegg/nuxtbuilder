@@ -53,6 +53,15 @@ interface Ctx {
   clickTray(label: string): void
   /** Closes the last window, as Electron does: without a listener, the app quits. */
   closeAllWindows(): void
+  /** The clocks the host watches, moved by hand. */
+  clock: {
+    /** Lets `ms` of awake time pass, with the wall clock moved `jump` ms more, then checks. */
+    check(ms?: number, jump?: number): void
+    /** Changes the time zone (its name and offset). */
+    setZone(zone: string): void
+    /** Whether the host is watching the clocks. */
+    watching(): boolean
+  }
 }
 
 interface SetupOptions {
@@ -113,6 +122,11 @@ function setup(options: SetupOptions = {}): Ctx {
   const load = deferred<Appearance>()
   const resolveNuxt = deferred<NuxtServer>()
   const nuxt: NuxtServer = { url: URL_, close: vi.fn(async () => {}) }
+
+  let wall = Date.UTC(2026, 10, 3, 9, 0, 0)
+  let monotonic = 1_000
+  let zone = 'Europe/Madrid -60'
+  let tick: (() => void) | undefined
 
   const nativeTheme = {
     _source: 'system' as 'system' | 'light' | 'dark',
@@ -200,6 +214,16 @@ function setup(options: SetupOptions = {}): Ctx {
         listeners[`powerMonitor:${event}`] = listener
       })
     },
+    clock: {
+      wallNow: () => wall,
+      monotonicNow: () => monotonic,
+      timeZone: () => zone,
+      setInterval: vi.fn((fn: () => void) => {
+        tick = fn
+        return 'clock-interval'
+      }),
+      clearInterval: vi.fn(() => void (tick = undefined))
+    },
     tray: {
       create: vi.fn((trayOptions: TrayOptions) => {
         calls.push('tray.create')
@@ -226,6 +250,15 @@ function setup(options: SetupOptions = {}): Ctx {
       const item = trays[0].menus.at(-1)?.find((i) => i.type === 'normal' && i.label === label)
       if (item?.type !== 'normal') throw new Error(`No tray item labelled ${label}`)
       item.click()
+    },
+    clock: {
+      check(ms = 10_000, jump = 0) {
+        monotonic += ms
+        wall += ms + jump
+        tick?.()
+      },
+      setZone: (next) => void (zone = next),
+      watching: () => tick !== undefined
     },
     closeAllWindows: () => {
       windowTotal = 0
@@ -892,6 +925,7 @@ describe('startup: plugin start hooks', () => {
     expect(ctx.deps.applyCsp).not.toHaveBeenCalled()
     expect(ctx.deps.tray.create).not.toHaveBeenCalled()
     expect(ctx.deps.powerMonitor.on).not.toHaveBeenCalled()
+    expect(ctx.clock.watching()).toBe(false)
   })
 })
 
@@ -954,6 +988,53 @@ describe('startup: plugin resume hooks', () => {
     onResume()
     onResume()
     await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('startup: plugin clock-change hooks', () => {
+  const watched = (): { clockChange: Mock; started: () => Promise<Ctx> } => {
+    const clockChange = vi.fn()
+    return {
+      clockChange,
+      started: () =>
+        started({ plugins: [plugin('a', ({ onClockChange }) => onClockChange(clockChange))] })
+    }
+  }
+
+  it('runs the clock-change hooks when the wall clock jumps, forward or back', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.check(10_000, 60 * 60_000)
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledOnce())
+    ctx.clock.check(10_000, -5 * 60_000)
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledTimes(2))
+  })
+
+  it('runs the clock-change hooks when the time zone changes', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.setZone('America/New_York 300')
+    ctx.clock.check()
+    await vi.waitFor(() => expect(clockChange).toHaveBeenCalledOnce())
+  })
+
+  it('does not run them as time passes normally, small drift included', async () => {
+    const { clockChange, started } = watched()
+    const ctx = await started()
+    ctx.clock.check()
+    ctx.clock.check(10_000, 500)
+    ctx.clock.check(10_000, -500)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(clockChange).not.toHaveBeenCalled()
+  })
+
+  it('stops watching the clock when the app quits', async () => {
+    const { started } = watched()
+    const ctx = await started()
+    expect(ctx.clock.watching()).toBe(true)
+    quitNow(ctx)
+    await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalled())
+    expect(ctx.clock.watching()).toBe(false)
   })
 })
 

@@ -66,6 +66,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `onStart(hook)` | Runs once the host is ready (every plugin registered), with or without a window. A failure fails the startup |
 | `onStop(hook)` | Runs when the app quits, within the host's shutdown timeout. A failure is logged |
 | `onResume(hook)` | Runs when the system wakes from sleep. A failure is logged |
+| `onClockChange(hook)` | Runs when the wall clock jumps (set by the user or by network time) or the time zone changes, not as time passes normally. The host checks every 10 s, so a wake from sleep may run it once too. Re-plan wall-clock work there, as on `onResume`. A failure is logged |
 | `tray.set(items)` / `tray.clear()` | Sets (or updates) and clears the plugin's own group of tray items, `DesktopTrayItem` `{ label, enabled?, click }` (a `click` that throws is caught and logged). The group is keyed by the plugin id. Shown in background mode only |
 | `signIn(provider, options?)` | System-browser OAuth sign-in with PKCE, `state` and a one-shot `127.0.0.1` redirect. Takes a `DesktopSignInProvider` and optionally `{ signal }` to cancel it, resolves with `DesktopSignInTokens`, rejects with an error whose `code` is a `DesktopSignInErrorCode` |
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
@@ -94,6 +95,35 @@ export default defineDesktopMain(({ tray }) => {
   session.set([{ label: 'Sign in…', click: () => { /* ... */ } }])
   session.clear() // the status item stays
 })
+```
+
+### `DesktopTimers` and `nodeTimers` (`@nuxtbuilder/kit/main`)
+
+The timer seam: a plugin schedules its work through a `DesktopTimers`
+(`setTimeout(fn, ms)` returns a timer, `clearTimeout(timer)` cancels it) and takes it as an
+option, so its tests can pass the fake clock's timers instead. `nodeTimers` is the
+implementation on Node's timers. A delay above `MAX_TIMER_DELAY_MS` (2^31 - 1 ms, about
+24.8 days), which a plain `setTimeout` fires after 1 ms, is armed in steps until the whole
+delay has passed.
+
+Timers count the time the process is awake: they do not run during sleep and do not follow
+a change of the wall clock. Work tied to a wall-clock time re-plans from the wall clock on
+`onResume` and `onClockChange`:
+
+```ts
+export function createReminders({ timers = nodeTimers, now = Date.now } = {}) {
+  return defineDesktopMain(({ onStart, onStop, onResume, onClockChange }) => {
+    let timer: unknown
+    const plan = (): void => {
+      timers.clearTimeout(timer)
+      timer = timers.setTimeout(plan, nextReminderAt(now()) - now())
+    }
+    onStart(plan)
+    onResume(plan)
+    onClockChange(plan)
+    onStop(() => timers.clearTimeout(timer))
+  })
+}
 ```
 
 ## `errorMessage` (`@nuxtbuilder/kit/shared`, `@nuxtbuilder/kit/main`)
@@ -128,6 +158,7 @@ unless given. `fakeDesktopMainContext(overrides)` replaces any member, such as a
 | `secretValues` | The `Map<string, string>` that `secrets` reads and writes (and `ctx.secretValues` is). Give two contexts the same map to share the data, as two instances of a plugin would across a restart |
 | `storedValues` | The same for `storage`, a `Map<string, unknown>`. `storage` still stores and returns JSON copies |
 | `spy` | A `FakeSpy`, such as `vi.fn` or `jest.fn`, that wraps each `secrets` and `storage` method. The methods keep working on the maps, and a test can count, inspect and replace their calls through the spy. The kit imports no test runner: the test passes its own |
+| `clock` | A `FakeClock` (see below) whose `clockChanged()` runs this context's `onClockChange` hooks |
 
 ```ts
 const storedValues = new Map<string, unknown>([['handled', ['standup']]])
@@ -135,6 +166,30 @@ const ctx = fakeDesktopMainContext({}, { storedValues, spy: vi.fn })
 vi.mocked(ctx.storage.set).mockRejectedValueOnce(new Error('read-only disk'))
 await register(ctx)
 expect(ctx.storage.set).toHaveBeenCalledOnce()
+```
+
+### `fakeClock` (`@nuxtbuilder/kit/testing`)
+
+`fakeClock(start)` returns a `FakeClock` for the timer seam, with no test runner dependency.
+Its `now()` is the wall clock, starting at `start`; its `timers` (a `DesktopTimers`) run on a
+separate monotonic clock (`monotonicNow()`), like Node's:
+
+| Member | What it does |
+| --- | --- |
+| `advance(ms)` / `advanceTo(at)` | Lets awake time pass (until the wall clock reads `at`): both clocks move and due timers fire in order, each with the clocks at its own time, letting their promises settle |
+| `sleep(ms)` | Moves only the wall clock: timers do not run during sleep |
+| `setWall(at)` | Sets the wall clock, as a user or network time would, without reporting it |
+| `clockChanged()` | Reports a clock or time zone change: runs, and awaits, the `onClockChange` hooks of every fake context given this clock |
+| `pendingTimers()` | How many timers are set and not yet fired or cleared |
+
+```ts
+const clock = fakeClock(Date.UTC(2026, 0, 1, 9))
+const ctx = fakeDesktopMainContext({}, { clock })
+await createReminders({ timers: clock.timers, now: clock.now })(ctx)
+for (const hook of ctx.hooks.start) await hook()
+clock.setWall(Date.UTC(2026, 0, 1, 12))
+await clock.clockChanged()
+await clock.advance(60_000)
 ```
 
 ## Plugin presets (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`)

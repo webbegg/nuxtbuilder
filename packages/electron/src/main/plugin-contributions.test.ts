@@ -280,6 +280,7 @@ describe('registerPluginContributions', () => {
       'onStart',
       'onStop',
       'onResume',
+      'onClockChange',
       'tray',
       'alerts',
       'openExternal',
@@ -561,6 +562,7 @@ describe('registerPluginContributions: start hooks', () => {
     )
     expect(() => ctx?.onStop(() => {})).toThrow(/"late" called onStop\(\)/)
     expect(() => ctx?.onResume(() => {})).toThrow(/"late" called onResume\(\)/)
+    expect(() => ctx?.onClockChange(() => {})).toThrow(/"late" called onClockChange\(\)/)
   })
 
   it('starts, stops and resumes a plugin that only uses handle without doing anything', async () => {
@@ -569,6 +571,7 @@ describe('registerPluginContributions: start hooks', () => {
     ])
     await plugins.start()
     await plugins.resume()
+    await plugins.clockChange()
     await plugins.stop()
     expect(plugins.trayGroups()).toEqual([])
   })
@@ -652,6 +655,39 @@ describe('registerPluginContributions: resume hooks', () => {
     await expect(plugins.resume()).resolves.toBeUndefined()
     expect(other).toHaveBeenCalledOnce()
     expect(log.error).toHaveBeenCalledWith('[plugins] "broken" failed to resume', expect.any(Error))
+  })
+})
+
+describe('registerPluginContributions: clock-change hooks', () => {
+  it('runs every clock-change hook each time the clock changes', async () => {
+    const a = vi.fn()
+    const b = vi.fn()
+    const { plugins } = await registered([
+      plugin('a', [], ({ onClockChange }) => onClockChange(a)),
+      plugin('b', [], ({ onClockChange }) => onClockChange(b))
+    ])
+    await plugins.start()
+    await plugins.clockChange()
+    await plugins.clockChange()
+    expect(a).toHaveBeenCalledTimes(2)
+    expect(b).toHaveBeenCalledTimes(2)
+  })
+
+  it('logs a failing clock-change hook, still runs the others and never rejects', async () => {
+    const other = vi.fn()
+    const { plugins, log } = await registered([
+      plugin('broken', [], ({ onClockChange }) =>
+        onClockChange(() => Promise.reject(new Error('cannot plan')))
+      ),
+      plugin('other', [], ({ onClockChange }) => onClockChange(other))
+    ])
+    await plugins.start()
+    await expect(plugins.clockChange()).resolves.toBeUndefined()
+    expect(other).toHaveBeenCalledOnce()
+    expect(log.error).toHaveBeenCalledWith(
+      '[plugins] "broken" failed to handle a clock change',
+      expect.any(Error)
+    )
   })
 })
 

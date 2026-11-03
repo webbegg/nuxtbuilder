@@ -95,8 +95,13 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - `registerPluginContributions` resolves with the registered plugins, which `startMain` drives:
   right after registration it runs every start hook (manifest order, 10 s per plugin; a failure
   shows the same startup error, stops the plugins that started, closes the server and exits with
-  code 1), it runs the resume hooks on `powerMonitor` `resume`, and it runs the stop hooks in the
-  before-quit shutdown.
+  code 1), it runs the resume hooks on `powerMonitor` `resume`, the clock-change hooks when the
+  wall clock or the time zone changes, and the stop hooks in the before-quit shutdown.
+- Electron has no event for a clock change, so once the plugins started the host compares the
+  wall clock with a monotonic clock every 10 s (`watchClockChanges` in `src/main/clock-watch.ts`):
+  a jump of more than 2 s either way, or a different time zone name or offset, runs every plugin's
+  `onClockChange` hooks; normal time passing does not. A wake from sleep can count as a jump too,
+  which only means one more re-plan. The watching stops before the stop hooks run.
 - The preload exposes `window.desktop.invoke(channel, ...args)`. The allowlist is inlined into the
   preload bundle at build time (it may only `require('electron')`); a channel outside it rejects.
   The renderer types `channel` as the app's generated `DesktopChannel`.
