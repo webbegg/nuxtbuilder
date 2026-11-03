@@ -12,7 +12,8 @@ export type {
   DesktopAppConfig,
   DesktopMainContribution,
   DesktopPluginMain,
-  DesktopPluginMeta
+  DesktopPluginMeta,
+  DesktopSettingsSection
 } from './types'
 export { defineDesktopMain } from './main'
 export type {

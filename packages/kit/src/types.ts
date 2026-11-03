@@ -25,6 +25,18 @@ export interface DesktopPluginMain {
   channels: string[]
 }
 
+/**
+ * A section a plugin contributes to the Settings → General page, collected through the
+ * `desktop:general-settings-sections` Nuxt hook. Sections render below the built-in
+ * settings, in plugin order.
+ */
+export interface DesktopSettingsSection {
+  /** Id of the contributing plugin. */
+  id: string
+  /** Absolute path to the section's Vue component. */
+  component: string
+}
+
 /** The `meta` option of `defineDesktopPlugin`. */
 export interface DesktopPluginMeta {
   /** Lowercase kebab-case id, e.g. `my-notes`. Drives every namespace. */
