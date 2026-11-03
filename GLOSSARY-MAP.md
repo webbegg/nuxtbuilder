@@ -9,7 +9,8 @@ decisions live in `<package>/docs/adr/`, system-wide ones in `docs/adr/`.
 | core | `packages/core/GLOSSARY.md` | Nuxt layer: shell, appearance, settings |
 | electron | `packages/electron/GLOSSARY.md` | Host: main process, preload, trusted sender, embedded Nitro |
 | hello | `plugins/hello/GLOSSARY.md` | Example plugin |
+| google-calendar | `plugins/google-calendar/GLOSSARY.md` | Meeting alerts: meeting, alert, sync |
 | quickstart | `apps/quickstart/GLOSSARY.md` | Reference app |
-| indaface | `apps/indaface/GLOSSARY.md` | Meeting alerts: meeting, alert, sync |
+| indaface | `apps/indaface/GLOSSARY.md` | Desktop app that ships the meeting alerts |
 
 Shared framework terms are defined once, in kit. Other glossaries link there instead of redefining them.
