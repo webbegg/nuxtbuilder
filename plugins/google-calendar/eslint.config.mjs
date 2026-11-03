@@ -1,9 +1,4 @@
 // @ts-check
-import eslint from '@eslint/js'
-import tseslint from 'typescript-eslint'
+import plugin from '@nuxtbuilder/kit/eslint'
 
-export default tseslint.config(
-  { ignores: ['node_modules'] },
-  eslint.configs.recommended,
-  tseslint.configs.recommended
-)
+export default plugin

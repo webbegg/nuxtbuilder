@@ -53,6 +53,7 @@ describe('createNamespace', () => {
     const ns = createNamespace('my-notes')
     expect(ns.id).toBe('my-notes')
     expect(ns.apiPrefix).toBe('/api/_my-notes/')
+    expect(ns.pagePrefix).toBe('/my-notes/')
     expect(ns.componentPrefix).toBe('MyNotes')
     expect(ns.configKey).toBe('myNotes')
     expect(ns.channel('save')).toBe('plugin:my-notes:save')

@@ -3,7 +3,7 @@
 // app shell. It reads the listed meetings through the plugin's own channel and gets
 // every later change pushed by the host, so it only talks to its declared channels.
 import { CHANNELS, type AlertData } from '../../alert'
-import { errorMessage } from '../../error-message'
+import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const { data, error: loadError } = useAlertData<AlertData>(CHANNELS.alert)
 const meetings = computed(() => data.value?.meetings ?? [])

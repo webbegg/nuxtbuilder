@@ -1,27 +1,6 @@
-import { vi } from 'vitest'
 import { EVENTS_URL } from './sync'
 
 // Fakes shared by the plugin's main-module tests.
-
-/** A fake plain storage, kept in `values` so a second plugin instance can share it. */
-export function fakeStorage(values = new Map<string, unknown>()) {
-  return {
-    values,
-    get: vi.fn(async (key: string) => structuredClone(values.get(key))),
-    set: vi.fn(async (key: string, value: unknown) => void values.set(key, structuredClone(value))),
-    delete: vi.fn(async (key: string) => void values.delete(key))
-  }
-}
-
-/** A fake secret store, kept in `values` so a second plugin instance can share it. */
-export function fakeSecrets(values = new Map<string, string>()) {
-  return {
-    values,
-    get: vi.fn(async (key: string) => values.get(key)),
-    set: vi.fn(async (key: string, value: string) => void values.set(key, value)),
-    delete: vi.fn(async (key: string) => void values.delete(key))
-  }
-}
 
 /** Lets pending promise callbacks (such as storage writes) run. */
 export const flush = () => new Promise<void>((resolve) => setImmediate(resolve))

@@ -3,6 +3,7 @@
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
 export type { DesktopAppConfig, DesktopMainContribution } from './types'
+export { errorMessage } from './shared'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.
@@ -37,6 +38,42 @@ export interface DesktopTray {
   clear(): void
 }
 
+/** The plugin's one tray group split into parts, from `createTrayParts`. */
+export interface DesktopTrayParts {
+  /** Adds a part after the ones created before; its `set` and `clear` change only its own items. */
+  part(): DesktopTray
+}
+
+/**
+ * Splits the plugin's one tray group into parts that each set or clear their own items,
+ * such as a sign-in item and a status line kept by different parts of the plugin. The
+ * group shows every part's items in the order the parts were created, and is cleared
+ * when no part has items.
+ */
+export function createTrayParts(tray: DesktopTray): DesktopTrayParts {
+  const parts: DesktopTrayItem[][] = []
+  const show = (): void => {
+    const items = parts.flat()
+    if (items.length === 0) tray.clear()
+    else tray.set(items)
+  }
+  return {
+    part() {
+      const index = parts.push([]) - 1
+      return {
+        set(items) {
+          parts[index] = [...items]
+          show()
+        },
+        clear() {
+          parts[index] = []
+          show()
+        }
+      }
+    }
+  }
+}
+
 /**
  * The plugin's own alert window: frameless, above every window (full-screen apps
  * included), on every workspace, on the display under the cursor, shown without taking
@@ -54,13 +91,25 @@ export interface DesktopAlerts {
   /**
    * Shows the alert on `route` (an app path such as `/my-plugin/alert`) with `data`.
    * When the plugin's alert is already open it is reused: it navigates if `route`
-   * changed and receives `data`. Throws for a route that is not an app path.
+   * changed and receives `data`. Throws for a route that is not an app path or that is
+   * outside the plugin's own pages (`/<id>` and below).
+   *
+   * `size` sets the window's size in pixels when the alert opens (an open alert keeps
+   * its size). Each dimension left out takes the default, 420 × 360; the host keeps it
+   * within 280–960 wide and 160–800 high. Throws for a dimension that is not a finite
+   * number.
    */
-  open(route: string, data: unknown): void
+  open(route: string, data: unknown, size?: DesktopAlertSize): void
   /** Sends new `data` to the open alert page; does nothing when no alert is open. */
   update(data: unknown): void
   /** Closes the alert; does nothing when none is open. */
   close(): void
+}
+
+/** The size an alert opens at, in pixels; see `DesktopAlerts.open`. */
+export interface DesktopAlertSize {
+  width?: number
+  height?: number
 }
 
 /** Where and how to sign in, for `signIn`: an OAuth 2.0 provider with a loopback redirect. */

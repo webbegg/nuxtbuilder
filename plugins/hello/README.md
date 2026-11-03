@@ -5,7 +5,7 @@ all through `defineDesktopPlugin` from `@nuxtbuilder/kit`:
 
 | Contribution | Where | How |
 | --- | --- | --- |
-| Page `/hello` | `src/runtime/pages/hello.vue` | `extendPages` (plain `nuxt/kit`) |
+| Page `/hello` | `src/runtime/pages/hello.vue` | `ctx.addPage` |
 | Component `<HelloGreeting>` | `src/runtime/components/Greeting.vue` | `ctx.addComponentsDir` adds the `Hello` prefix |
 | Composable `useHello()` | `src/runtime/composables/useHello.ts` | `addImportsDir` (plain `nuxt/kit`) |
 | Route `GET /api/_hello/greeting` | `src/runtime/server/greeting.get.ts` | `ctx.addServerRoute` enforces the `/api/_hello/` prefix |
