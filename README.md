@@ -36,6 +36,8 @@ Build time:
    `desktop:main-contributions` hook.
 2. The `@nuxtbuilder/core` module collects and validates the contributions (unique ids and channels)
    and writes `.nuxt/desktop/main-contributions.mjs`, `channels.mjs` and `channels.d.ts` in the app.
+   Settings → General sections that plugins add (`ctx.addGeneralSettingsSection`) go to
+   `.nuxt/desktop/general-settings-sections.mjs`.
 3. The app's `electron.vite.config.ts` (`defineDesktopConfig`) bundles those files into the Electron
    main process and the preload.
 
@@ -47,6 +49,9 @@ Runtime, inside Electron:
   allows the channels declared by plugins, to the plugin's `ipcMain` handler behind the
   trusted-sender check.
 - Renderer to server: plain HTTP to the plugin's Nitro route under `/api/_<id>/`.
+- The host's own settings use built-in channels instead, such as `desktop:get-open-at-login` and
+  `desktop:set-open-at-login` behind the same trusted-sender check (see
+  [packages/electron](packages/electron/README.md#open-at-login)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
 
