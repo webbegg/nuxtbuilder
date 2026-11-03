@@ -65,7 +65,7 @@ describe('ai-chat plugin module', () => {
     expect(exists(sections[0]!.component)).toBe(true)
   })
 
-  it('contributes a main module that exists, with the API key and chat channels', async () => {
+  it('contributes a main module that exists, with the API key, chat and history channels', async () => {
     await aiChat({}, nuxt)
 
     expect(await collect('desktop:main-contributions')).toEqual([
@@ -78,6 +78,9 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:remove-api-key',
           'plugin:ai-chat:send',
           'plugin:ai-chat:stop',
+          'plugin:ai-chat:chats',
+          'plugin:ai-chat:open-chat',
+          'plugin:ai-chat:delete-chat',
           'plugin:ai-chat:event'
         ]
       }

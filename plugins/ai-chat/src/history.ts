@@ -1,0 +1,105 @@
+// The chat history's channels and what travels on them, shared by the main module and the
+// chat page, so it stays free of Nuxt, Node and Electron imports.
+import type { Turn, TurnItem } from './conversation'
+
+export const HISTORY_CHANNELS = {
+  /** Answers the saved chats (`ChatSummary[]`), most recently active first. */
+  list: 'plugin:ai-chat:chats',
+  /** Answers the saved chat whose id it is given (`SavedChat`), or `null` when there is none. */
+  open: 'plugin:ai-chat:open-chat',
+  /** Deletes the chat whose id it is given, stopping its running turn first. */
+  delete: 'plugin:ai-chat:delete-chat'
+} as const
+
+/** A saved chat, as the list shows it. */
+export interface ChatSummary {
+  id: string
+  /** From the chat's first message. */
+  title: string
+  /** When the chat's first turn started, in milliseconds since the epoch. */
+  createdAt: number
+  /** When the chat's latest turn started, in milliseconds since the epoch. */
+  updatedAt: number
+}
+
+/** What `open` answers: the chat and its turns, rebuilt from its saved transcript. */
+export interface SavedChat {
+  chat: ChatSummary
+  turns: Turn[]
+}
+
+/** The longest title, in characters. */
+const MAX_TITLE_LENGTH = 60
+
+/**
+ * The title of a chat whose first message is `prompt`: its first line, spaces collapsed, cut
+ * at `MAX_TITLE_LENGTH` characters. No model is asked for a title.
+ */
+export function chatTitle(prompt: string): string {
+  const line = prompt.trim().split('\n', 1)[0]!.replace(/\s+/g, ' ').trim()
+  if (line === '') return 'New chat'
+  return line.length <= MAX_TITLE_LENGTH ? line : `${line.slice(0, MAX_TITLE_LENGTH - 1)}…`
+}
+
+/** One transcript line, as the SDK's session store sees it: opaque but for a few fields. */
+interface TranscriptEntry {
+  type?: unknown
+  uuid?: unknown
+  isMeta?: unknown
+  isSidechain?: unknown
+  message?: { content?: unknown }
+}
+
+/**
+ * The turns of a saved transcript (the SDK's JSONL entries), for the chat page: each user
+ * message starts a turn, and the text and thinking blocks of the replies that follow are its
+ * items. Tool results, meta and subagent (sidechain) messages, and unreadable entries are
+ * skipped.
+ */
+export function transcriptTurns(entries: readonly unknown[]): Turn[] {
+  const turns: Turn[] = []
+  for (const value of entries) {
+    if (typeof value !== 'object' || value === null) continue
+    const entry = value as TranscriptEntry
+    if (entry.isMeta === true || entry.isSidechain === true) continue
+    const content = typeof entry.message === 'object' ? entry.message?.content : undefined
+
+    if (entry.type === 'user') {
+      const prompt = userText(content)
+      if (prompt !== undefined) {
+        turns.push({ id: `turn-${turns.length + 1}`, prompt, status: 'completed', items: [] })
+      }
+    } else if (entry.type === 'assistant' && Array.isArray(content)) {
+      const turn = turns.at(-1)
+      if (!turn) continue
+      content.forEach((block: unknown, index) => {
+        const item = replyItem(block, `${String(entry.uuid)}:${index}`)
+        if (item) turn.items.push(item)
+      })
+    }
+  }
+  return turns
+}
+
+/** The text of a user message, or `undefined` when it holds none (such as a tool result). */
+function userText(content: unknown): string | undefined {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return undefined
+  const texts = content.flatMap((block: unknown) => {
+    const { type, text } = (block ?? {}) as { type?: unknown; text?: unknown }
+    return type === 'text' && typeof text === 'string' ? [text] : []
+  })
+  return texts.length === 0 ? undefined : texts.join('\n')
+}
+
+/** The item a reply's content block shows as: text or thinking, or `undefined`. */
+function replyItem(block: unknown, id: string): TurnItem | undefined {
+  const { type, text, thinking } = (block ?? {}) as Record<string, unknown>
+  if (type === 'text' && typeof text === 'string') {
+    return { id, kind: 'text', text, streaming: false }
+  }
+  if (type === 'thinking' && typeof thinking === 'string') {
+    return { id, kind: 'thinking', text: thinking, streaming: false }
+  }
+  return undefined
+}
