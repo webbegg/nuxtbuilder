@@ -4,7 +4,7 @@ import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
 import { createMeetingSet, type Meeting, type MeetingSet } from './meetings'
-import { fakeClock as fakeClockAt, fakeStorage, type FakeClock } from './test-fakes'
+import { fakeClock as fakeClockAt, type FakeClock } from './test-fakes'
 
 const NOW = Date.UTC(2026, 10, 3, 9, 59, 30)
 const MINUTE = 60_000
@@ -34,13 +34,18 @@ const later: Meeting = {
   videoUrl: 'https://meet.google.com/later'
 }
 
-/** A fake main-module context; the alerts and the browser are mocks. */
-function fakeContext(storage = fakeStorage()) {
-  return fakeDesktopMainContext({
-    alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-    openExternal: vi.fn<(url: string) => Promise<void>>(async () => {}),
-    storage
-  })
+/**
+ * A fake main-module context; the alerts and the browser are mocks, and `storage` (spied on)
+ * is backed by `storedValues`, so a second plugin instance can share it.
+ */
+function fakeContext(storedValues = new Map<string, unknown>()) {
+  return fakeDesktopMainContext(
+    {
+      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
+      openExternal: vi.fn<(url: string) => Promise<void>>(async () => {})
+    },
+    { storedValues, spy: vi.fn }
+  )
 }
 
 /** A fake clock starting at `NOW` (see `test-fakes.ts`). */
@@ -51,12 +56,14 @@ async function started(
   meetings: readonly Meeting[] | MeetingSet,
   options: {
     clock?: FakeClock
-    storage?: ReturnType<typeof fakeStorage>
+    storedValues?: Map<string, unknown>
+    /** A context from `fakeContext`, for a test that replaces its calls before the start. */
+    ctx?: ReturnType<typeof fakeContext>
     log?: Pick<Console, 'error'>
   } = {}
 ) {
   const clock = options.clock ?? fakeClock()
-  const ctx = fakeContext(options.storage)
+  const ctx = options.ctx ?? fakeContext(options.storedValues)
   await createGoogleCalendarMain({
     meetings,
     now: clock.now,
@@ -362,13 +369,13 @@ describe('google-calendar main module: meeting set changes', () => {
   })
 
   it('does not alert a joined meeting again after a restart when it moved to another start', async () => {
-    const storage = fakeStorage()
-    const first = await started([standup], { storage })
+    const storedValues = new Map<string, unknown>()
+    const first = await started([standup], { storedValues })
     await first.call(CHANNELS.join, 'standup')
     await first.stop()
 
     const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
-    const second = await started([moved], { storage, clock: fakeClock(moved.start) })
+    const second = await started([moved], { storedValues, clock: fakeClock(moved.start) })
     expect(second.ctx.alerts.open).not.toHaveBeenCalled()
   })
 
@@ -392,71 +399,71 @@ describe('google-calendar main module: meeting set changes', () => {
 
 describe('google-calendar main module: handled meetings across restarts', () => {
   /** The ids the plugin still keeps as handled, from its persisted storage. */
-  const storedIds = (storage: ReturnType<typeof fakeStorage>) =>
-    Object.keys((storage.values.get('handled') as object | undefined) ?? {})
+  const storedIds = (storedValues: Map<string, unknown>) =>
+    Object.keys((storedValues.get('handled') as object | undefined) ?? {})
 
   it.each([
     ['joined', (call: (channel: string, ...args: unknown[]) => unknown) => call(CHANNELS.join, 'standup')],
     ['dismissed', (call: (channel: string, ...args: unknown[]) => unknown) => call(CHANNELS.dismiss)]
   ])('does not alert a %s meeting again after a restart', async (_case, handleIt) => {
-    const storage = fakeStorage()
-    const first = await started([standup], { storage })
+    const storedValues = new Map<string, unknown>()
+    const first = await started([standup], { storedValues })
     await handleIt(first.call)
     await first.stop()
 
-    const second = await started([standup], { storage, clock: fakeClock(NOW + MINUTE) })
+    const second = await started([standup], { storedValues, clock: fakeClock(NOW + MINUTE) })
     expect(second.ctx.alerts.open).not.toHaveBeenCalled()
     expect(await second.call(CHANNELS.alert)).toEqual({ meetings: [] })
   })
 
   it('still alerts the meetings that were not handled after a restart', async () => {
-    const storage = fakeStorage()
-    const first = await started([standup, review], { storage })
+    const storedValues = new Map<string, unknown>()
+    const first = await started([standup, review], { storedValues })
     await first.call(CHANNELS.join, 'standup')
 
-    const second = await started([standup, review], { storage })
+    const second = await started([standup, review], { storedValues })
     expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review))
   })
 
   it('drops the record of a handled meeting once the meeting ends', async () => {
-    const storage = fakeStorage()
-    const { call, clock } = await started([standup, review], { storage })
+    const storedValues = new Map<string, unknown>()
+    const { call, clock } = await started([standup, review], { storedValues })
     await call(CHANNELS.dismiss)
-    expect(storedIds(storage).sort()).toEqual(['review', 'standup'])
+    expect(storedIds(storedValues).sort()).toEqual(['review', 'standup'])
     await clock.advanceTo(standup.end)
-    expect(storedIds(storage)).toEqual(['review'])
+    expect(storedIds(storedValues)).toEqual(['review'])
     await clock.advanceTo(review.end)
-    expect(storedIds(storage)).toEqual([])
+    expect(storedIds(storedValues)).toEqual([])
   })
 
   it('drops the record of a moved handled meeting once the moved meeting ends', async () => {
-    const storage = fakeStorage()
+    const storedValues = new Map<string, unknown>()
     const meetings = createMeetingSet([standup])
-    const { call, clock } = await started(meetings, { storage })
+    const { call, clock } = await started(meetings, { storedValues })
     await call(CHANNELS.dismiss)
     const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
     meetings.replace([moved])
     await clock.advanceTo(standup.end)
-    expect(storedIds(storage)).toEqual(['standup'])
+    expect(storedIds(storedValues)).toEqual(['standup'])
     await clock.advanceTo(moved.end)
-    expect(storedIds(storage)).toEqual([])
+    expect(storedIds(storedValues)).toEqual([])
   })
 
   it('drops records of meetings that ended while the app was not running', async () => {
-    const storage = fakeStorage()
-    const first = await started([standup], { storage })
+    const storedValues = new Map<string, unknown>()
+    const first = await started([standup], { storedValues })
     await first.call(CHANNELS.dismiss)
     await first.stop()
 
-    await started([], { storage, clock: fakeClock(standup.end) })
-    expect(storedIds(storage)).toEqual([])
+    await started([], { storedValues, clock: fakeClock(standup.end) })
+    expect(storedIds(storedValues)).toEqual([])
   })
 
   it('starts and alerts as usual when the stored records cannot be read', async () => {
-    const storage = fakeStorage()
-    storage.get.mockRejectedValueOnce(new Error('disk on fire'))
+    const ctx = fakeContext()
+    vi.mocked(ctx.storage.get).mockRejectedValueOnce(new Error('disk on fire'))
     const log = { error: vi.fn() }
-    const { ctx } = await started([standup], { storage, log })
+    await started([standup], { ctx, log })
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
     expect(log.error).toHaveBeenCalledWith(
       expect.stringContaining('google-calendar'),
@@ -465,16 +472,16 @@ describe('google-calendar main module: handled meetings across restarts', () => 
   })
 
   it('ignores stored records it does not understand', async () => {
-    const storage = fakeStorage(new Map([['handled', ['standup']]]))
-    const { ctx } = await started([standup], { storage })
+    const storedValues = new Map<string, unknown>([['handled', ['standup']]])
+    const { ctx } = await started([standup], { storedValues })
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
   })
 
   it('still joins and dismisses when the records cannot be saved', async () => {
-    const storage = fakeStorage()
-    storage.set.mockRejectedValue(new Error('read-only disk'))
+    const ctx = fakeContext()
+    vi.mocked(ctx.storage.set).mockRejectedValue(new Error('read-only disk'))
     const log = { error: vi.fn() }
-    const { ctx, call } = await started([standup, review], { storage, log })
+    const { call } = await started([standup, review], { ctx, log })
     await call(CHANNELS.join, 'standup')
     expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(review))
     await call(CHANNELS.dismiss)
