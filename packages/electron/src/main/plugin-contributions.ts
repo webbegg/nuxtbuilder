@@ -42,7 +42,7 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   guard: (event: E) => void
   /** Time allowed per plugin to load its module and finish `register`, and to run its start hooks. */
   timeoutMs?: number
-  /** Where failing stop and resume hooks, and tray clicks that throw, are reported. */
+  /** Where failing stop, resume and clock-change hooks, and tray clicks that throw, are reported. */
   log?: Pick<Console, 'error'>
   /**
    * The host services of plugin `pluginId`, called once per plugin before its `register`.
@@ -82,6 +82,8 @@ export interface RegisteredPlugins {
   stop(): Promise<void>
   /** Runs every resume hook, concurrently. Never rejects: a failing hook is logged. */
   resume(): Promise<void>
+  /** Runs every clock-change hook, concurrently. Never rejects: a failing hook is logged. */
+  clockChange(): Promise<void>
   /** Each plugin's tray items, one group per plugin that has items, in manifest order. */
   trayGroups(): TrayMenuGroup[]
   /** Calls `listener` whenever a plugin sets or clears its tray items. */
@@ -94,6 +96,7 @@ interface PluginState {
   start: DesktopLifecycleHook[]
   stop: DesktopLifecycleHook[]
   resume: DesktopLifecycleHook[]
+  clockChange: DesktopLifecycleHook[]
   tray: TrayMenuGroup['items']
 }
 
@@ -124,7 +127,7 @@ class PluginContributionError extends Error {
  * that fails or times out therefore leaves nothing registered, and a `register` that
  * resumes after that point gets an error from `handle` instead of registering late.
  * (Its remaining code cannot be cancelled; the failed startup exits the process.)
- * `onStart`, `onStop` and `onResume` follow the same rule as `handle`; `tray` and
+ * `onStart`, `onStop`, `onResume` and `onClockChange` follow the same rule as `handle`; `tray` and
  * `alerts`, `secrets` and `storage` are bound to the plugin's own id and work at any time,
  * so a plugin cannot change another plugin's items or alert, or read its secrets or
  * stored values. `signIn`
@@ -143,7 +146,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   const trayChanged = (): void => trayListeners.forEach((listener) => listener())
 
   for (const { id, channels, load } of contributions) {
-    const state: PluginState = { id, start: [], stop: [], resume: [], tray: [] }
+    const state: PluginState = { id, start: [], stop: [], resume: [], clockChange: [], tray: [] }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
     let open = true
@@ -167,7 +170,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       handlers.set(channel, handler)
     }
     const hook =
-      (name: 'onStart' | 'onStop' | 'onResume', into: DesktopLifecycleHook[]) =>
+      (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>
       (fn: DesktopLifecycleHook): void => {
         if (!open) {
           throw new PluginContributionError(
@@ -184,6 +187,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       onStart: hook('onStart', state.start),
       onStop: hook('onStop', state.stop),
       onResume: hook('onResume', state.resume),
+      onClockChange: hook('onClockChange', state.clockChange),
       tray: {
         set: (items) => {
           state.tray = items.map((item) =>
@@ -294,6 +298,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     },
     stop: () => settleAll(started, (plugin) => plugin.stop, 'stop'),
     resume: () => settleAll(plugins, (plugin) => plugin.resume, 'resume'),
+    clockChange: () => settleAll(plugins, (plugin) => plugin.clockChange, 'handle a clock change'),
     trayGroups: () =>
       plugins
         .filter((plugin) => plugin.tray.length > 0)

@@ -1,8 +1,16 @@
-import { describe, expect, it, vi } from 'vitest'
-import { CLOCK_CHECK_MS, CLOCK_TOLERANCE_MS, watchClockChanges } from './clock'
+import { describe, expect, it, vi, type Mock } from 'vitest'
+import { CLOCK_CHECK_MS, CLOCK_TOLERANCE_MS, watchClockChanges } from './clock-watch'
+
+interface Setup {
+  onChange: Mock<() => void>
+  stop: () => void
+  clearInterval: Mock<(interval: unknown) => void>
+  check(ms?: number, jump?: number): void
+  setZone(next: string): void
+}
 
 /** Fake clock sources and one fake interval, ticked by hand. */
-function setup() {
+function setup(): Setup {
   let wall = Date.UTC(2026, 10, 3, 9, 0, 0)
   let monotonic = 1_000
   let zone = 'Europe/Madrid +60'

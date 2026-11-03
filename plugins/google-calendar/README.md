@@ -12,7 +12,6 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 | Which Calendar events are meetings, and their Join link | `src/events.ts` |
 | The plugin's one tray group, shared by the session item and the next meeting | `src/main.ts` (kit: `createTrayParts`) |
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
-| Noticing wall-clock and time zone changes | `src/clock.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
@@ -39,16 +38,16 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 
 Alert times come from the meetings' absolute start times (UTC) minus 60 seconds, never from a
 countdown. The plugin re-plans at start, after every change to the meeting set, on wake from sleep
-(`onResume`) and when the wall clock or the time zone changes. Each plan reads the wall clock,
+(`onResume`) and when the wall clock or the time zone changes (`onClockChange`). Each plan reads the wall clock,
 shows what is due, and sets one timer for the next moment the alert changes (an alert time or the
 end of a listed or handled meeting); the next plan replaces it, so no timer is trusted across sleep
 or a clock change. After waking, every meeting whose alert time passed during sleep and that has
 not ended is listed; meetings that ended during sleep are not.
 
-Electron has no event for a clock or time zone change, so `watchClockChanges` (`src/clock.ts`)
-compares the wall clock with the monotonic clock every 10 seconds; a drift above 2 seconds, or a
-different time zone name or offset, re-plans. A time zone change never moves an alert time, which is
-absolute, but it is re-planned all the same.
+The host notices a clock or time zone change and runs `onClockChange` (see the kit README). A time
+zone change never moves an alert time, which is absolute, but it is re-planned all the same. The
+timer is the kit's timer seam (`nodeTimers`), so an alert time more than about 24.8 days ahead is
+not fired at once.
 
 The meeting set is a `MeetingSet` (`createMeetingSet` in `src/meetings.ts`): Google Calendar sync
 calls `replace` with the meetings it fetched, and the main module re-plans on each change. A
@@ -183,13 +182,13 @@ Google Calendar. A packaged app never seeds, whatever the environment.
 ## Tests
 
 `pnpm test` here covers the module (page, settings section, channels) and the main module with a
-fake context, a fake clock (wall and monotonic time, timers, sleep, clock changes) and a fake
-storage: the alert at T−60 s, grouping, adding to an open alert, sleep and wake, clock changes,
-meeting set changes, handled meetings across restarts, Join and Dismiss. `src/clock.test.ts`
-covers the clock watcher with hand-driven clocks, and `src/session.test.ts` the Google session,
+fake context, the kit's fake clock (wall and monotonic time, timers, sleep, clock changes) and a
+fake storage: the alert at T−60 s, grouping, adding to an open alert, sleep and wake, clock changes,
+meeting set changes, handled meetings across restarts, Join and Dismiss. `src/session.test.ts`
+covers the Google session,
 with a fake sign-in, a Map-backed secret store and a fake token endpoint. `src/sync.test.ts`
 covers sync at the main module, with a fake Google Calendar API (`fakeGoogleCalendar` in
 `src/test-fakes.ts`: paging, sync tokens, cancelled entries in incremental syncs, 410, failures)
-and the fake clock: each sync rule, the meeting rules, the Join link, changes reaching an open
+and the kit's fake clock: each sync rule, the meeting rules, the Join link, changes reaching an open
 alert, the tray item, restarts and signing out. `src/runtime` is
 type-checked by Indaface (`pnpm typecheck` in `apps/indaface`).

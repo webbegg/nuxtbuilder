@@ -1,4 +1,5 @@
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
+import { watchClockChanges, type ClockSources } from './clock-watch'
 import type { Appearance, AppearanceStore } from './appearance-store'
 import { errorMessage } from '@nuxtbuilder/kit/main'
 import type { LoginItem, LoginItemDefaultMarker } from './login-item'
@@ -68,6 +69,8 @@ export interface StartupDeps {
   tray: { create(options: TrayOptions): TrayHandle }
   /** Electron's `powerMonitor`: `resume` fires when the system wakes from sleep. */
   powerMonitor: { on(event: 'resume', listener: () => void): void }
+  /** The clocks watched for wall-clock and time zone changes (`systemClockSources`). */
+  clock: ClockSources
   log: Pick<Console, 'log' | 'error'>
 }
 
@@ -159,11 +162,19 @@ export async function startMain(deps: StartupDeps): Promise<void> {
 
   // Set once the plugins registered; until then there are no stop hooks to run.
   let plugins: RegisteredPlugins | undefined
+  // Replaced once the plugins started; the clock watching stops before their stop hooks run.
+  let stopWatchingClock = (): void => {}
   const server: ShutdownPart = { name: 'the Nuxt server', close: () => nuxt.close() }
   // Stops the plugins and closes the server (Nitro `close` hooks) side by side, so a stop
   // hook that hangs cannot keep the server from closing; a timeout names what still runs.
   const shutdown: ShutdownPart[] = [
-    { name: 'the plugin stop hooks', close: async () => plugins?.stop() },
+    {
+      name: 'the plugin stop hooks',
+      close: async () => {
+        stopWatchingClock()
+        await plugins?.stop()
+      }
+    },
     server
   ]
 
@@ -211,6 +222,7 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   }
   const registered = plugins
   deps.powerMonitor.on('resume', () => void registered.resume())
+  stopWatchingClock = watchClockChanges(() => void registered.clockChange(), deps.clock)
 
   await applyOpenAtLoginDefault(deps)
 

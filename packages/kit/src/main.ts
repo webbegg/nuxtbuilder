@@ -227,6 +227,14 @@ export interface DesktopMainContext {
   onStop(hook: DesktopLifecycleHook): void
   /** Runs `hook` when the system wakes from sleep. A failure is logged. */
   onResume(hook: DesktopLifecycleHook): void
+  /**
+   * Runs `hook` when the wall clock jumps (set by the user or by network time) or the time
+   * zone changes, but not as time passes normally. Re-plan work tied to wall-clock times
+   * there, as on `onResume`; timers keep counting awake time and do not follow the change.
+   * The host notices a change within seconds, so a wake from sleep may also run it once.
+   * A failure is logged.
+   */
+  onClockChange(hook: DesktopLifecycleHook): void
   /** The plugin's own items in the tray menu; usable at any time. */
   tray: DesktopTray
   /** The plugin's own alert window; usable at any time. */
@@ -259,7 +267,7 @@ export interface DesktopMainContext {
 }
 
 /**
- * A plugin's `register`. `handle`, `onStart`, `onStop` and `onResume` may only be called
+ * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
  * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets` and `storage` work at
  * any time. `devSeed` is fixed for the whole run.
  */
@@ -276,4 +284,48 @@ export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<vo
  */
 export function defineDesktopMain(register: DesktopMainRegister): DesktopMainRegister {
   return register
+}
+
+/** The longest delay Node's `setTimeout` accepts (2^31 - 1 ms, about 24.8 days). */
+export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
+
+/**
+ * The timer seam: schedules a plugin's work, injected so tests can run on a fake clock
+ * (`fakeClock` in `@nuxtbuilder/kit/testing`). Delays count time the process is awake,
+ * like Node's timers: they do not run during sleep, so re-plan from the wall clock on
+ * `onResume` and `onClockChange`.
+ */
+export interface DesktopTimers {
+  /** Runs `fn` once after `ms` milliseconds; returns a timer to give `clearTimeout`. */
+  setTimeout(fn: () => void, ms: number): unknown
+  /** Cancels `timer`; does nothing for a timer that already fired or was cleared. */
+  clearTimeout(timer: unknown): void
+}
+
+/** A `nodeTimers` timer: the Node timeout armed for the current step. */
+interface NodeTimer {
+  current: ReturnType<typeof setTimeout>
+}
+
+/**
+ * `DesktopTimers` on Node's timers. A delay above `MAX_TIMER_DELAY_MS`, which Node would
+ * fire after 1 ms instead, is armed in steps of at most that limit until the whole delay
+ * has passed.
+ */
+export const nodeTimers: DesktopTimers = {
+  setTimeout(fn, ms) {
+    const timer = {} as NodeTimer
+    const arm = (remaining: number): void => {
+      timer.current =
+        remaining > MAX_TIMER_DELAY_MS
+          ? setTimeout(() => arm(remaining - MAX_TIMER_DELAY_MS), MAX_TIMER_DELAY_MS)
+          : setTimeout(fn, remaining)
+    }
+    arm(ms)
+    return timer
+  },
+  clearTimeout(timer) {
+    const current = (timer as Partial<NodeTimer> | undefined)?.current
+    if (current !== undefined) clearTimeout(current)
+  }
 }
