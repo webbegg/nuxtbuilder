@@ -1,4 +1,5 @@
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
+import type { RuntimeDeps } from './deps'
 import { meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
@@ -34,13 +35,7 @@ const REQUEST_TIMEOUT_MS = 30_000
 /** The storage key of what the last sync left. */
 const KEY = 'sync'
 
-/** Timer functions, injected so tests can run on a fake clock. */
-export interface SyncTimers {
-  setTimeout(fn: () => void, ms: number): unknown
-  clearTimeout(timer: unknown): void
-}
-
-export interface CalendarSyncOptions {
+export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
   meetings: MutableMeetingSet
   /**
@@ -50,10 +45,6 @@ export interface CalendarSyncOptions {
   accessToken(options?: { refresh?: boolean }): Promise<string | undefined>
   /** Keeps the sync token and the last known meetings across restarts. */
   storage: DesktopStorage
-  fetch: typeof fetch
-  now: () => number
-  timers: SyncTimers
-  log: Pick<Console, 'error'>
 }
 
 export interface CalendarSync {

@@ -1,5 +1,7 @@
 import type { DesktopMainContext, DesktopSignInProvider, DesktopSignInTokens } from '@nuxtbuilder/kit/main'
 import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
+import type { RuntimeDeps } from './deps'
+import { errorMessage } from './error-message'
 import { GoogleUnreachable } from './unreachable'
 
 /** A Google Cloud "Desktop app" OAuth client. Its secret is not confidential and may ship. */
@@ -14,13 +16,9 @@ export type GoogleSessionContext = Pick<
   'handle' | 'onStart' | 'onResume' | 'tray' | 'signIn' | 'secrets'
 >
 
-export interface GoogleSessionOptions {
+export interface GoogleSessionOptions extends Pick<RuntimeDeps, 'fetch' | 'now' | 'log'> {
   /** The OAuth client; without one, sign-in is not possible and the account is `unconfigured`. */
   client?: GoogleClient
-  fetch: typeof fetch
-  now: () => number
-  /** Where a failed sign-in started from the tray is reported. */
-  log: Pick<Console, 'error'>
   /** Called after every change of the account (signed in, signed out, signing in). */
   onChange?: (account: GoogleAccount) => void
 }
@@ -299,7 +297,7 @@ export function registerGoogleSession(
     } catch (error) {
       // Settings shows why, also for a sign-in started from the tray.
       if (!signal.aborted) {
-        setState({ status: 'signed-out', error: error instanceof Error ? error.message : String(error) })
+        setState({ status: 'signed-out', error: errorMessage(error) })
       }
       throw error
     }

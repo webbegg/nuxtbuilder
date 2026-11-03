@@ -8,7 +8,6 @@ import { ACCOUNT_CHANNELS } from './account'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
 import {
-  EVENTS_URL,
   fakeClock,
   fakeGoogleCalendar,
   fakeStorage,
@@ -17,6 +16,7 @@ import {
   type FakeGoogleCalendar,
   type GoogleEvent
 } from './test-fakes'
+import { EVENTS_URL } from './sync'
 
 // Google Calendar sync, exercised at the plugin's main-module seam: a fake context (with a
 // stored Google session), a fake clock and a fake Google Calendar API behind a fake `fetch`.

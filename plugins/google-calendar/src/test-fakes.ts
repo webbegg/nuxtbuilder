@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { EVENTS_URL } from './sync'
 
 // Fakes shared by the plugin's main-module tests.
 
@@ -109,8 +110,6 @@ export interface GoogleEvent {
  * HTTP status; `pass` lets that request through as usual.
  */
 export type CalendarFailure = 'pass' | 'network' | { status: number; body?: unknown }
-
-export const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
 
 /**
  * A fake Google Calendar API v3 `events.list` on the primary calendar, following Google's

@@ -3,6 +3,7 @@
 // with Sign out, or a Sign in button. It talks only to the plugin's account channels; the main
 // module owns the session (src/session.ts).
 import { ACCOUNT_CHANNELS, type GoogleAccount } from '../../account'
+import { errorMessage } from '../../error-message'
 
 const account = ref<GoogleAccount>()
 /** A sign-out under way. A sign-in under way shows as the account's `signing-in` status. */
@@ -18,7 +19,7 @@ async function run(channel: string): Promise<void> {
     const next = await invoke(channel)
     if (next) account.value = next
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    error.value = errorMessage(cause)
     // A failed sign-in or sign-out may still have changed the session (for example, cleared).
     await load()
   }
@@ -28,7 +29,7 @@ async function load(): Promise<void> {
   try {
     account.value = await invoke(ACCOUNT_CHANNELS.account)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    error.value = errorMessage(cause)
   }
 }
 

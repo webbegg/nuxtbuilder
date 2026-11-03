@@ -1,6 +1,7 @@
 import { defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { watchClockChanges } from './clock'
+import type { RuntimeDeps, Timers } from './deps'
 import { devSeedMeetings } from './dev-seed'
 import { createHandledMeetings } from './handled'
 import {
@@ -14,34 +15,21 @@ import { registerGoogleSession, type GoogleClient } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
 import { createTrayParts } from './tray'
 
-/** Timer functions, injected so tests can run on a fake clock. */
-export interface Timers {
-  setTimeout(fn: () => void, ms: number): unknown
-  clearTimeout(timer: unknown): void
-}
-
-export interface GoogleCalendarMainOptions {
+/** The runtime deps default to the real clock, timers, console and fetch. */
+export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
   /**
    * Alerts on these meetings instead of syncing them from Google Calendar: a fixed list, or a
    * `MeetingSet` whose every change re-plans the alerts. For the dev seed and tests; without
    * it, the meetings come from the signed-in account's primary calendar.
    */
   meetings?: readonly Meeting[] | MeetingSet
-  /** The wall clock, in milliseconds since the epoch. */
-  now?: () => number
-  /** Runs the one timer that wakes the plugin at its next alert time. */
-  timers?: Timers
   /**
    * Calls `onChange` whenever the wall clock or the time zone changes, until the returned
    * function is called. Defaults to `watchClockChanges` (see `clock.ts`).
    */
   watchClock?: (onChange: () => void) => () => void
-  /** Where failures (saving handled meetings, syncing, signing in from the tray) are reported. */
-  log?: Pick<Console, 'error'>
   /** The Google OAuth client; without one, sign-in is not possible. */
   google?: GoogleClient
-  /** Reaches Google's token, revoke and calendar endpoints. */
-  fetch?: typeof fetch
   /**
    * How the tray shows the next meeting's start time; `now` is the current time. Defaults to
    * the system's locale and time zone, with the weekday when it is not today.
