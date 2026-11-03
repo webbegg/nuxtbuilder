@@ -132,7 +132,7 @@ the rest is optional.
 | `onResume(hook)` | Runs each time the system wakes from sleep. Re-sync and re-plan timers there: a timer does not account for the time the machine slept. A failure is logged |
 | `tray.set(items)` | Shows `items` as the plugin's own group of the tray menu, replacing what it set before. Each item is `{ label, enabled?, click }` |
 | `tray.clear()` | Removes the plugin's group from the tray menu |
-| `signIn(provider)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
+| `signIn(provider, options?)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
 | `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
 | `storage.get(key)` / `storage.set(key, value)` / `storage.delete(key)` | The plugin's own plain JSON values, for state that is not secret (see below) |
 | `alerts.open(route, data)` | Shows the plugin's alert window on `route`, an app path such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path |
@@ -191,8 +191,11 @@ access token is up to the plugin (a `refresh_token` grant to the same token endp
 finished within 5 minutes), `denied` (the provider redirected with an error, such as a refused
 consent), `state-mismatch` (the redirect did not carry the `state` that was sent; the code is never
 exchanged), `invalid-response` (no code), `token-exchange` (the token endpoint failed or answered
-with an error, which is in the message), `browser` (it could not be opened) or `loopback`. Every
-outcome closes the listener, so calling `signIn` again starts a fresh flow.
+with an error, which is in the message), `browser` (it could not be opened), `loopback` or
+`cancelled` (the `signal` passed as `signIn(provider, { signal })` aborted). Every outcome closes
+the listener, so calling `signIn` again starts a fresh flow. To let the user start over while a
+sign-in is pending (a closed browser tab never redirects), abort the pending one's signal and call
+`signIn` again.
 
 `secrets` stores strings under keys, in the plugin's own namespace: one file per plugin,
 `<userData>/secrets/<plugin id>.bin`, encrypted with Electron `safeStorage` (the macOS Keychain,

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import type {
   DesktopSignInErrorCode,
+  DesktopSignInOptions,
   DesktopSignInProvider,
   DesktopSignInTokens
 } from '@nuxtbuilder/kit/main'
@@ -41,20 +42,30 @@ const base64url = (bytes: Buffer): string => bytes.toString('base64url')
 const timedOut = (): SignInError =>
   new SignInError('timeout', 'The sign-in was not completed in time.')
 
+const cancelled = (): SignInError => new SignInError('cancelled', 'The sign-in was cancelled.')
+
+/** The host's system-browser sign-in, as plugins get it (`ctx.signIn`). */
+export type SystemBrowserSignIn = (
+  provider: DesktopSignInProvider,
+  options?: DesktopSignInOptions
+) => Promise<DesktopSignInTokens>
+
 /**
  * Creates the host's system-browser sign-in (OAuth 2.0 authorization code with PKCE and
  * a loopback redirect, RFC 8252). Each call opens its own one-shot listener on
  * `127.0.0.1` on a random port; the listener closes once the redirect is answered, the
- * flow fails, or the timeout passes, so an abandoned sign-in never blocks the next one.
+ * flow fails, the timeout passes or the caller's `signal` aborts, so an abandoned sign-in
+ * never blocks the next one.
  */
 export function createSystemBrowserSignIn({
   openBrowser,
   fetch,
   appName,
   timeoutMs = SIGN_IN_TIMEOUT_MS
-}: SystemBrowserSignInOptions): (provider: DesktopSignInProvider) => Promise<DesktopSignInTokens> {
-  return (provider) =>
+}: SystemBrowserSignInOptions): SystemBrowserSignIn {
+  return (provider, { signal } = {}) =>
     new Promise<DesktopSignInTokens>((resolve, reject) => {
+      if (signal?.aborted) return reject(cancelled())
       const verifier = base64url(randomBytes(32))
       const challenge = base64url(createHash('sha256').update(verifier).digest())
       const state = base64url(randomBytes(32))
@@ -69,6 +80,8 @@ export function createSystemBrowserSignIn({
         void onRequest(request, response)
       })
       const timer = setTimeout(() => fail(timedOut()), timeoutMs)
+      const onAbort = (): void => fail(cancelled())
+      signal?.addEventListener('abort', onAbort, { once: true })
 
       /**
        * Stops listening. Once the redirect was answered, its response (sent with
@@ -77,6 +90,7 @@ export function createSystemBrowserSignIn({
        */
       function close(): void {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         exchangeAbort.abort()
         server.close()
         if (received) server.closeIdleConnections()

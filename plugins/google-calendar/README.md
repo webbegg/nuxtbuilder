@@ -118,9 +118,11 @@ saved they are kept in memory for this run; both are logged.
 - **Sign in** (`plugin:google-calendar:sign-in`, from Settings → General or the tray) runs the
   host's system-browser sign-in (`ctx.signIn`) with Google's endpoints, the `openid`, `email` and
   `calendar.readonly` scopes, and `access_type=offline` with `prompt=consent` so Google always
-  returns a refresh token. Meanwhile the tray item reads "Signing in to Google…" (disabled); a
-  second request shares the sign-in under way. A cancelled, failed or abandoned sign-in leaves the
-  plugin signed out, ready to try again.
+  returns a refresh token. Meanwhile the tray item reads "Restart Google sign-in…" and the
+  Settings button "Restart sign-in": signing in again cancels the sign-in under way (through the
+  `signal` option of `ctx.signIn`) and opens a fresh one, so a closed or lost browser tab never
+  leaves the plugin stuck, and every caller gets the outcome of the latest sign-in. A failed sign-in
+  leaves the plugin signed out, ready to try again.
 - The refresh token and the account email (read from the id token) are stored as `session` in the
   plugin's secret store (`ctx.secrets`), so the plugin stays signed in across restarts. The access
   token is kept in memory only.

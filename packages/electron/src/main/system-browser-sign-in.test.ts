@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DesktopSignInProvider, DesktopSignInTokens } from '@nuxtbuilder/kit/main'
+import type {
+  DesktopSignInOptions,
+  DesktopSignInProvider,
+  DesktopSignInTokens
+} from '@nuxtbuilder/kit/main'
 import { createSystemBrowserSignIn } from './system-browser-sign-in'
 
 const PROVIDER: DesktopSignInProvider = {
@@ -89,7 +93,10 @@ function setup(
 ): {
   browser: FakeBrowser
   tokens: { requests: TokenRequest[] }
-  signIn: (provider: DesktopSignInProvider) => Promise<DesktopSignInTokens>
+  signIn: (
+    provider: DesktopSignInProvider,
+    options?: DesktopSignInOptions
+  ) => Promise<DesktopSignInTokens>
 } {
   const browser = fakeBrowser()
   const tokens = fakeTokenEndpoint(options.respond)
@@ -222,6 +229,35 @@ describe('system-browser sign-in', () => {
     expect(auth.searchParams.get('state')).not.toBe(firstAuth.searchParams.get('state'))
     await browser.redirect({ code: 'code-2', state: auth.searchParams.get('state')! })
     await expect(retry).resolves.toMatchObject({ accessToken: 'access-1' })
+  })
+
+  it('cancels a sign-in when its signal aborts, closes its listener, and a new sign-in works', async () => {
+    const { browser, signIn } = setup()
+    const controller = new AbortController()
+
+    const cancelled = signIn(PROVIDER, { signal: controller.signal })
+    const firstAuth = await browser.authorizationUrl()
+    controller.abort()
+    await expect(cancelled).rejects.toMatchObject({
+      code: 'cancelled',
+      message: 'The sign-in was cancelled.'
+    })
+    await expect(fetch(firstAuth.searchParams.get('redirect_uri')!)).rejects.toThrow()
+
+    browser.opened.length = 0
+    const retry = signIn(PROVIDER)
+    const auth = await browser.authorizationUrl()
+    await browser.redirect({ code: 'code-2', state: auth.searchParams.get('state')! })
+    await expect(retry).resolves.toMatchObject({ accessToken: 'access-1' })
+  })
+
+  it('does not start a sign-in whose signal already aborted', async () => {
+    const { browser, signIn } = setup()
+
+    await expect(signIn(PROVIDER, { signal: AbortSignal.abort() })).rejects.toMatchObject({
+      code: 'cancelled'
+    })
+    expect(browser.open).not.toHaveBeenCalled()
   })
 
   it('answers other paths with 404 and keeps waiting for the redirect', async () => {

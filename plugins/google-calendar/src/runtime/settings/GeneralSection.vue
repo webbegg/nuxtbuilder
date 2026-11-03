@@ -5,6 +5,7 @@
 import { ACCOUNT_CHANNELS, type GoogleAccount } from '../../account'
 
 const account = ref<GoogleAccount>()
+/** A sign-out under way. A sign-in under way shows as the account's `signing-in` status. */
 const busy = ref(false)
 const error = ref<string>()
 
@@ -12,7 +13,6 @@ const invoke = async (channel: string) =>
   (await useDesktop()?.invoke(channel)) as GoogleAccount | undefined
 
 async function run(channel: string): Promise<void> {
-  busy.value = true
   error.value = undefined
   try {
     const next = await invoke(channel)
@@ -21,8 +21,6 @@ async function run(channel: string): Promise<void> {
     error.value = cause instanceof Error ? cause.message : String(cause)
     // A failed sign-in or sign-out may still have changed the session (for example, cleared).
     await load()
-  } finally {
-    busy.value = false
   }
 }
 
@@ -34,8 +32,19 @@ async function load(): Promise<void> {
   }
 }
 
-const signIn = () => run(ACCOUNT_CHANNELS.signIn)
-const signOut = () => run(ACCOUNT_CHANNELS.signOut)
+// Pressed again while signing in, it cancels that sign-in and opens a fresh one.
+const signIn = () => {
+  account.value = { status: 'signing-in' }
+  return run(ACCOUNT_CHANNELS.signIn)
+}
+const signOut = async () => {
+  busy.value = true
+  try {
+    await run(ACCOUNT_CHANNELS.signOut)
+  } finally {
+    busy.value = false
+  }
+}
 
 // The tray can sign in too, and Google can end the session: read it again on focus.
 const reload = () => {
@@ -90,8 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
       />
       <UButton
         v-else-if="account?.status !== 'unconfigured'"
-        label="Sign in"
-        :loading="busy || account?.status === 'signing-in'"
+        :label="account?.status === 'signing-in' ? 'Restart sign-in' : 'Sign in'"
         :disabled="account === undefined"
         @click="signIn"
       />

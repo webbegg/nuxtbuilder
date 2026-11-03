@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
   DesktopLifecycleHook,
   DesktopMainHandler,
+  DesktopSignInOptions,
   DesktopSignInProvider,
   DesktopSignInTokens,
   DesktopTrayItem
@@ -71,7 +72,9 @@ function fakeContext(stored: Map<string, string>) {
     tray: { set: vi.fn<(items: readonly DesktopTrayItem[]) => void>(), clear: vi.fn() },
     alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
     openExternal: vi.fn(async () => {}),
-    signIn: vi.fn<(provider: DesktopSignInProvider) => Promise<DesktopSignInTokens>>(
+    signIn: vi.fn<
+      (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<DesktopSignInTokens>
+    >(
       async () => tokens()
     ),
     secrets: {
@@ -168,7 +171,7 @@ describe('google-calendar session: signing in', () => {
       clientSecret: CLIENT.clientSecret,
       scopes: ['openid', 'email', 'https://www.googleapis.com/auth/calendar.readonly'],
       authorizationParams: { access_type: 'offline', prompt: 'consent' }
-    })
+    }, { signal: expect.any(AbortSignal) })
   })
 
   it('stores the session in its secret store and clears its tray item once signed in', async () => {
@@ -193,20 +196,64 @@ describe('google-calendar session: signing in', () => {
 })
 
 describe('google-calendar session: signing in, failures', () => {
-  it('shows a disabled "Signing in to Google…" while the browser sign-in runs, and shares one sign-in', async () => {
+  it('shows "Restart Google sign-in…" while the browser sign-in runs', async () => {
     const { ctx, call, trayItems } = await started()
     let finish!: (value: DesktopSignInTokens) => void
     ctx.signIn.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
 
-    const first = call(ACCOUNT_CHANNELS.signIn)
-    const second = call(ACCOUNT_CHANNELS.signIn)
+    const pending = call(ACCOUNT_CHANNELS.signIn)
 
-    expect(trayItems()).toEqual([{ label: 'Signing in to Google…', enabled: false }])
+    expect(trayItems()).toEqual([{ label: 'Restart Google sign-in…', enabled: true }])
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signing-in' })
     finish(tokens())
-    expect(await first).toEqual({ status: 'signed-in', email: 'ada@example.com' })
-    expect(await second).toEqual({ status: 'signed-in', email: 'ada@example.com' })
-    expect(ctx.signIn).toHaveBeenCalledOnce()
+    expect(await pending).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+  })
+
+  /** Makes every `signIn` hang until its signal aborts, then reject as the host does. */
+  const hangUntilCancelled = (ctx: ReturnType<typeof fakeContext>): void => {
+    ctx.signIn.mockImplementation(
+      (_provider, options) =>
+        new Promise((_resolve, reject) =>
+          options?.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('The sign-in was cancelled.'), { code: 'cancelled' }))
+          )
+        )
+    )
+  }
+
+  it.each([
+    ['the tray', (s: Started) => s.click('Restart Google sign-in…')],
+    ['Settings', (s: Started) => void s.call(ACCOUNT_CHANNELS.signIn)]
+  ])('starts over from %s while a sign-in is pending: cancels it and starts a fresh one', async (_from, again) => {
+    const s = await started()
+    hangUntilCancelled(s.ctx)
+    const abandoned = s.call(ACCOUNT_CHANNELS.signIn)
+    const firstSignal = s.ctx.signIn.mock.calls[0]![1]?.signal
+
+    s.ctx.signIn.mockImplementationOnce(async () => tokens('grace@example.com'))
+    again(s)
+
+    await vi.waitFor(() => expect(s.ctx.signIn).toHaveBeenCalledTimes(2))
+    expect(firstSignal?.aborted).toBe(true)
+    // The first caller gets the outcome of the sign-in that replaced its own.
+    expect(await abandoned).toEqual({ status: 'signed-in', email: 'grace@example.com' })
+    expect(await s.call(ACCOUNT_CHANNELS.account)).toEqual({
+      status: 'signed-in',
+      email: 'grace@example.com'
+    })
+    expect(JSON.parse(s.stored.get(SESSION_KEY)!)).toMatchObject({ email: 'grace@example.com' })
+  })
+
+  it('does not let a cancelled sign-in sign out the one that replaced it', async () => {
+    const s = await started()
+    hangUntilCancelled(s.ctx)
+    void s.call(ACCOUNT_CHANNELS.signIn).catch(() => {})
+
+    void s.call(ACCOUNT_CHANNELS.signIn).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(await s.call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signing-in' })
+    expect(s.trayItems()).toEqual([{ label: 'Restart Google sign-in…', enabled: true }])
   })
 
   it('reports a failed sign-in and stays signed out, ready to try again', async () => {

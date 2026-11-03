@@ -5,8 +5,6 @@ import type {
   DesktopMainHandler,
   DesktopMainRegister,
   DesktopSecrets,
-  DesktopSignInProvider,
-  DesktopSignInTokens,
   DesktopStorage,
   DesktopTrayItem,
   IpcMainInvokeEventLike
@@ -49,7 +47,7 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
   /** Opens a URL in the system browser (Electron's `shell.openExternal`). */
   openExternal?: (url: string) => Promise<void>
   /** The host's system-browser sign-in, handed to every plugin as `signIn`. */
-  signIn?: (provider: DesktopSignInProvider) => Promise<DesktopSignInTokens>
+  signIn?: DesktopMainContext['signIn']
   /** Returns the secrets of plugin `pluginId` (the host's encrypted secret store). */
   secrets?: (pluginId: string) => DesktopSecrets
   /** Returns the plain JSON storage of plugin `pluginId` (the host's plugin storage). */
@@ -205,7 +203,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         }
         await openExternal(url)
       },
-      signIn: (provider) => signIn(provider),
+      signIn: (provider, options) => signIn(provider, options),
       secrets: secrets(id),
       storage: storage(id)
     }

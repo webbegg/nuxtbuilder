@@ -92,9 +92,19 @@ export interface DesktopSignInTokens {
   tokenType?: string
 }
 
+/** Options of one `signIn`. */
+export interface DesktopSignInOptions {
+  /**
+   * Aborting it cancels the sign-in: the host stops listening for the redirect and
+   * `signIn` rejects with code `cancelled`. Use it to start over when the user asks to
+   * sign in again while a sign-in is pending (an abandoned browser tab).
+   */
+  signal?: AbortSignal
+}
+
 /**
  * Why a `signIn` failed, on the rejected error's `code`: the user did not finish in time
- * (`timeout`), the provider redirected with an error such as a refused consent (`denied`),
+ * (`timeout`), the plugin aborted it through its `signal` (`cancelled`), the provider redirected with an error such as a refused consent (`denied`),
  * the redirect did not carry the `state` the host sent (`state-mismatch`), the redirect
  * had no code (`invalid-response`), the token endpoint failed or answered with an error
  * (`token-exchange`), the browser could not be opened (`browser`), or the host could not
@@ -102,6 +112,7 @@ export interface DesktopSignInTokens {
  */
 export type DesktopSignInErrorCode =
   | 'timeout'
+  | 'cancelled'
   | 'denied'
   | 'state-mismatch'
   | 'invalid-response'
@@ -172,8 +183,9 @@ export interface DesktopMainContext {
    * with PKCE and a `state` value, receives the redirect once on a `127.0.0.1` port, shows
    * a "you can return to the app" page and exchanges the code for tokens. Rejects with an
    * error whose `code` is a `DesktopSignInErrorCode`; trying again starts a new flow.
+   * Aborting `options.signal` cancels the flow and frees its port.
    */
-  signIn(provider: DesktopSignInProvider): Promise<DesktopSignInTokens>
+  signIn(provider: DesktopSignInProvider, options?: DesktopSignInOptions): Promise<DesktopSignInTokens>
   /** The plugin's own encrypted secret store; usable at any time. */
   secrets: DesktopSecrets
   /** The plugin's own plain (unencrypted) JSON storage; usable at any time. */

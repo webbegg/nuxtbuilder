@@ -188,7 +188,8 @@ The renderer reaches it through two built-in channels, both behind the trusted-s
   code), exchanges the code at the token endpoint from the main process (so the page CSP does not
   apply), answers the tab and closes the listener. Other paths get a 404; later redirects are
   ignored. After `SIGN_IN_TIMEOUT_MS` (5 minutes) the flow rejects with `code: 'timeout'`, aborts a
-  running token request and closes every socket. Failures are `SignInError`s with a `code`.
+  running token request and closes every socket. An aborted `signal` option rejects with
+  `code: 'cancelled'` and closes the same way. Failures are `SignInError`s with a `code`.
 - **`secrets`**: `createSecretStore` (`src/main/secret-store.ts`) over `safeStorage`, in
   `<userData>/secrets/<plugin id>.bin` (one encrypted JSON document per plugin, written through a
   temporary file and a rename; writes per plugin are serialized). `forPlugin(id)` binds the

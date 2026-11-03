@@ -37,7 +37,7 @@ const EXPIRY_MARGIN_MS = 60_000
 const DEFAULT_LIFETIME_S = 3600
 
 export const SIGN_IN_LABEL = 'Sign in to Google…'
-const SIGNING_IN_LABEL = 'Signing in to Google…'
+const RESTART_SIGN_IN_LABEL = 'Restart Google sign-in…'
 const UNCONFIGURED_LABEL = 'Google sign-in is not configured'
 
 /** What is kept across restarts: the refresh token, and the email shown in Settings. */
@@ -51,6 +51,13 @@ type State =
   | { status: 'signed-out' }
   | { status: 'signing-in' }
   | { status: 'signed-in'; session: StoredSession }
+
+/** A browser sign-in under way, and the one that replaced it when it was started again. */
+interface SignInFlow {
+  controller: AbortController
+  result: Promise<GoogleAccount>
+  replacedBy?: SignInFlow
+}
 
 /** `revoked` means the refresh token no longer works; `unavailable` that Google could not be reached. */
 type RefreshResult = 'refreshed' | 'revoked' | 'unavailable'
@@ -113,7 +120,7 @@ export function registerGoogleSession(
 ): GoogleSession {
   let state: State = client ? { status: 'signed-out' } : { status: 'unconfigured' }
   let access: { token: string; expiresAt: number } | undefined
-  let signingIn: Promise<GoogleAccount> | undefined
+  let signingIn: SignInFlow | undefined
   let refreshing: Promise<RefreshResult> | undefined
 
   const account = (): GoogleAccount =>
@@ -133,7 +140,8 @@ export function registerGoogleSession(
         tray.set([{ label: SIGN_IN_LABEL, click: () => void startSignIn().catch(() => {}) }])
         break
       case 'signing-in':
-        tray.set([{ label: SIGNING_IN_LABEL, enabled: false, click: () => {} }])
+        // A browser tab closed or lost mid sign-in must not leave the plugin stuck.
+        tray.set([{ label: RESTART_SIGN_IN_LABEL, click: () => void startSignIn().catch(() => {}) }])
         break
       case 'signed-in':
         tray.clear()
@@ -198,22 +206,38 @@ export function registerGoogleSession(
     return result === 'refreshed' ? access?.token : undefined
   }
 
-  const runSignIn = async (oauthClient: GoogleClient): Promise<GoogleAccount> => {
+  const runSignIn = async (oauthClient: GoogleClient, signal: AbortSignal): Promise<GoogleAccount> => {
     setState({ status: 'signing-in' })
     try {
-      const tokens = await signIn(provider(oauthClient))
+      const tokens = await signIn(provider(oauthClient), { signal })
+      // A sign-in started again meanwhile replaced this one, even if this one finished.
+      if (signal.aborted) throw signal.reason
       const session = sessionFrom(tokens)
       await secrets.set(SESSION_KEY, JSON.stringify(session))
       keepAccess(tokens.accessToken, tokens.expiresIn)
       setState({ status: 'signed-in', session })
       return account()
     } catch (error) {
-      setState({ status: 'signed-out' })
+      if (!signal.aborted) setState({ status: 'signed-out' })
       throw error
     }
   }
 
-  /** Signs in; a sign-in already under way is shared rather than started twice. */
+  /** The outcome of `flow`, or of the sign-in that replaced it. */
+  const outcome = async (flow: SignInFlow): Promise<GoogleAccount> => {
+    try {
+      return await flow.result
+    } catch (error) {
+      if (flow.replacedBy) return outcome(flow.replacedBy)
+      throw error
+    }
+  }
+
+  /**
+   * Signs in. Starting again while a sign-in is under way cancels it and opens a fresh one, so
+   * a browser tab that was closed or lost does not leave the plugin stuck; every caller gets
+   * the outcome of the latest sign-in.
+   */
   const startSignIn = (): Promise<GoogleAccount> => {
     if (!client) {
       return Promise.reject(
@@ -223,15 +247,18 @@ export function registerGoogleSession(
       )
     }
     if (state.status === 'signed-in') return Promise.resolve(account())
-    if (!signingIn) {
-      const flow = runSignIn(client)
-      signingIn = flow
-      flow.then(
-        () => (signingIn = undefined),
-        () => (signingIn = undefined)
-      )
+    const controller = new AbortController()
+    const flow: SignInFlow = { controller, result: runSignIn(client, controller.signal) }
+    if (signingIn) {
+      signingIn.replacedBy = flow
+      signingIn.controller.abort()
     }
-    return signingIn
+    signingIn = flow
+    const forget = () => {
+      if (signingIn === flow) signingIn = undefined
+    }
+    flow.result.then(forget, forget)
+    return outcome(flow)
   }
 
   const signOut = async (): Promise<GoogleAccount> => {

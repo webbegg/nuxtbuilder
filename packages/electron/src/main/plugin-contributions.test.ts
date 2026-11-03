@@ -3,6 +3,7 @@ import type {
   DesktopMainContext,
   DesktopMainRegister,
   DesktopSecrets,
+  DesktopSignInOptions,
   DesktopSignInProvider,
   DesktopStorage
 } from '@nuxtbuilder/kit/main'
@@ -832,7 +833,7 @@ describe('registerPluginContributions: sign-in and secrets', () => {
 
   /** Registers plugins `a` and `b`, keeping each one's context to use after registration. */
   async function registerTwo(options: {
-    signIn?: (provider: DesktopSignInProvider) => Promise<{ accessToken: string }>
+    signIn?: (provider: DesktopSignInProvider, options?: DesktopSignInOptions) => Promise<{ accessToken: string }>
     secrets?: (pluginId: string) => DesktopSecrets
     storage?: (pluginId: string) => DesktopStorage
   }): Promise<Map<string, DesktopMainContext>> {
@@ -892,7 +893,16 @@ describe('registerPluginContributions: sign-in and secrets', () => {
     const contexts = await registerTwo({ signIn })
 
     await expect(contexts.get('b')!.signIn(PROVIDER)).resolves.toEqual({ accessToken: 'access' })
-    expect(signIn).toHaveBeenCalledWith(PROVIDER)
+    expect(signIn).toHaveBeenCalledWith(PROVIDER, undefined)
+  })
+
+  it("passes the plugin's cancel signal on to the host's sign-in", async () => {
+    const signIn = vi.fn(async () => ({ accessToken: 'access' }))
+    const contexts = await registerTwo({ signIn })
+    const { signal } = new AbortController()
+
+    await contexts.get('a')!.signIn(PROVIDER, { signal })
+    expect(signIn).toHaveBeenCalledWith(PROVIDER, { signal })
   })
 
   it('rejects signIn and secrets when the host provides neither', async () => {
