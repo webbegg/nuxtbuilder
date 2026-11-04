@@ -143,25 +143,25 @@ onMounted(async () => {
 onBeforeUnmount(() => unsubscribe?.())
 
 /**
- * Runs a history channel: resolves with its answer as `{ value }`, or with `undefined` once a
- * toast has said why it failed.
+ * Invokes `channel`: resolves with its answer as `{ value }`, or with `undefined` once a toast
+ * titled `failure` has said why it failed.
  */
-async function history<T>(
+async function invokeOrToast<T>(
   failure: string,
-  channel: (typeof HISTORY_CHANNELS)[keyof typeof HISTORY_CHANNELS],
+  channel: Parameters<NonNullable<typeof desktop>['invoke']>[0],
   ...args: unknown[]
 ): Promise<{ value: T } | undefined> {
   if (!desktop) return undefined
   try {
     return { value: (await desktop.invoke(channel, ...args)) as T }
   } catch (cause) {
-    toast.add({ title: failure, description: errorMessage(cause), color: 'error', icon: 'i-lucide-circle-alert' })
+    failed(failure, cause)
     return undefined
   }
 }
 
 async function refreshChats(): Promise<void> {
-  const answer = await history<ChatSummary[]>('Cannot list the chats', HISTORY_CHANNELS.list)
+  const answer = await invokeOrToast<ChatSummary[]>('Cannot list the chats', HISTORY_CHANNELS.list)
   if (answer) chats.value = answer.value
 }
 
@@ -172,7 +172,7 @@ function newChat(): void {
 /** Shows saved chat `id`, loading its turns unless it is open already. */
 async function openChat(id: string): Promise<void> {
   if (!openChats.isOpen(id)) {
-    const answer = await history<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
+    const answer = await invokeOrToast<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
     if (!answer) return
     openChats.open(id, answer.value?.turns ?? [])
     const saved = answer.value?.link
@@ -202,7 +202,7 @@ function confirmDelete(): void {
 }
 
 async function removeChat(id: string): Promise<void> {
-  if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
+  if (!(await invokeOrToast('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
   openChats.close(id)
   delete links.value[id]
   delete branchLists.value[id]
@@ -339,7 +339,11 @@ async function setAccess(access: AccessMode): Promise<void> {
   }
 }
 
-/** Allows or denies a pending action of the shown chat; its card goes once it settles. */
+/**
+ * Allows or denies a pending action of the shown chat; its card goes once it settles. This and
+ * `answer` reject on failure, unlike the other channels: the card shows why and lets the user
+ * try again.
+ */
 async function decide(requestId: string, allow: boolean): Promise<void> {
   const decision: ApprovalDecision = { chatId: chatId.value, requestId, allow }
   await desktop?.invoke(APPROVAL_CHANNELS.approve, decision)
