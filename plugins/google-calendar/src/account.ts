@@ -13,6 +13,9 @@ export const ACCOUNT_CHANNELS = {
   signOut: 'plugin:google-calendar:sign-out'
 } as const
 
+/** One of the account channels. */
+export type AccountChannel = (typeof ACCOUNT_CHANNELS)[keyof typeof ACCOUNT_CHANNELS]
+
 /**
  * The Google account, in the kit's four OAuth account states. Signed in, it carries the email
  * read from Google's identity token. `unconfigured`: no OAuth client was configured at build
@@ -29,8 +32,8 @@ export type GoogleAccount = OAuthAccount<{ email: string }>
  * read fails too, its error is thrown instead. The settings section runs it as its action.
  */
 export async function requestAccount(
-  invoke: (channel: string) => Promise<GoogleAccount | undefined>,
-  channel: string,
+  invoke: (channel: AccountChannel) => Promise<GoogleAccount | undefined>,
+  channel: AccountChannel,
   show: (account: GoogleAccount | undefined) => void
 ): Promise<void> {
   let next: GoogleAccount | undefined

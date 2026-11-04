@@ -33,5 +33,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
 
     // The Google account in Settings → General: its email with Sign out, or Sign in.
     ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
+
+    // components/Agenda.vue becomes <GoogleCalendarAgenda>: today's events, for an app page.
+    ctx.addComponentsDir('./runtime/components')
   }
 })

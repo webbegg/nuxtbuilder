@@ -8,6 +8,9 @@ export const AGENDA_CHANNELS = {
   join: 'plugin:google-calendar:join-event'
 } as const
 
+/** One of the agenda channels. */
+export type AgendaChannel = (typeof AGENDA_CHANNELS)[keyof typeof AGENDA_CHANNELS]
+
 /** An all-day event, as synced: its dates are local calendar dates, `endDate` exclusive. */
 export interface AllDayEvent {
   id: string

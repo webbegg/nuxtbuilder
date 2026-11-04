@@ -5,9 +5,8 @@
     </template>
 
     <template #body>
-      <p class="text-muted">
-        Welcome to Indaface.
-      </p>
+      <!-- Today's Google Calendar events, from the google-calendar plugin. -->
+      <GoogleCalendarAgenda />
     </template>
   </UDashboardPanel>
 </template>
