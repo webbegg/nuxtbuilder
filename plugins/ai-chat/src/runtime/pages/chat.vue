@@ -634,6 +634,13 @@ async function addDroppedReferences(files: File[]): Promise<void> {
         @drop.prevent="onDrop"
         @keydown.capture="onPromptKeydown"
       >
+        <ChatMentionMenu
+          :entries="mentionMenu.entries"
+          :active="mentionMenu.active"
+          :anchor="prompt?.textareaRef ?? undefined"
+          @choose="chooseMention"
+          @hover="index => (mentionMenu.active = index)"
+        />
         <UChatPrompt
           ref="prompt"
           v-model="input"
@@ -648,18 +655,10 @@ async function addDroppedReferences(files: File[]): Promise<void> {
           @keyup="followCaret"
         >
           <template
-            v-if="attachments.images.length > 0 || attachments.errors.length > 0 || mentionMenu.entries.length > 0"
+            v-if="attachments.images.length > 0 || attachments.errors.length > 0"
             #header
           >
-            <ChatMentionMenu
-              v-if="mentionMenu.entries.length > 0"
-              :entries="mentionMenu.entries"
-              :active="mentionMenu.active"
-              @choose="chooseMention"
-              @hover="index => (mentionMenu.active = index)"
-            />
             <ChatAttachments
-              v-if="attachments.images.length > 0 || attachments.errors.length > 0"
               :images="attachments.images"
               :errors="attachments.errors"
               @remove="attachments.remove"
