@@ -2,13 +2,20 @@
 // then DOMPurify. Top-level code blocks come out as their own blocks, so the page renders
 // them with a copy button and Shiki highlighting (see `highlight.ts`).
 // Runs in the page: DOMPurify needs the DOM.
-import createDOMPurify, { type DOMPurify } from 'dompurify'
+import createDOMPurify, { type DOMPurify, type ElementHook, type NodeHook } from 'dompurify'
 import { Marked, type Token, type TokensList } from 'marked'
 
 /** A piece of a rendered reply: sanitized HTML, or a code block to highlight. */
 export type MarkdownBlock =
   | { kind: 'html'; html: string }
   | { kind: 'code'; code: string; lang?: string }
+
+/** A web address: the host sends a new-window link to one to the system browser. */
+const WEB_ADDRESS = /^https?:\/\//i
+
+// DOM types as DOMPurify's typings name them: the plugin's typecheck has no DOM library.
+type ReplyElement = Parameters<ElementHook>[0]
+type ReplyNode = Parameters<NodeHook>[0]
 
 const marked = new Marked({ gfm: true, breaks: true, async: false })
 
@@ -18,13 +25,14 @@ function purify(): DOMPurify {
   // Our own instance: the hook below must not reach other DOMPurify users in the app.
   purifier = createDOMPurify()
   purifier.addHook('afterSanitizeAttributes', (node) => {
+    // DOMPurify walks on to the stand-in next, so its link goes through the rule below too.
+    if (node.tagName === 'IMG') return node.replaceWith(imageStandIn(node))
     if (node.tagName !== 'A') return
     // A plain link click would navigate the app window away. The host sends new-window
     // http(s) links to the system browser, so web links open in a new window; any other
     // link keeps its text only.
-    if (/^https?:\/\//i.test(node.getAttribute('href') ?? '')) {
-      node.setAttribute('target', '_blank')
-      node.setAttribute('rel', 'noopener noreferrer')
+    if (WEB_ADDRESS.test(node.getAttribute('href') ?? '')) {
+      opensInBrowser(node)
     } else {
       node.removeAttribute('href')
       node.removeAttribute('target')
@@ -33,13 +41,56 @@ function purify(): DOMPurify {
   return purifier
 }
 
-// What a reply may not hold, on top of DOMPurify's defaults: styles, which could restyle or
-// cover the app, and forms, which could ask for the API key.
-const FORBID_TAGS = ['style', 'form', 'input', 'textarea', 'select', 'option', 'button']
+function opensInBrowser(link: ReplyElement): void {
+  link.setAttribute('target', '_blank')
+  link.setAttribute('rel', 'noopener noreferrer')
+}
 
-/** Sanitizes a reply's HTML for `v-html`: no scripts, styles or forms; links as above. */
+/**
+ * What a reply shows for one of its images: none loads, since a remote image would load on its
+ * own and its address could carry data out of the chat. A web image becomes a link to it, named
+ * by its alt text (or its address); any other image, or one already inside a link, keeps only
+ * its alt text.
+ */
+function imageStandIn(image: ReplyElement): ReplyNode {
+  const document = image.ownerDocument
+  const address = image.getAttribute('src') ?? ''
+  const alt = image.getAttribute('alt') ?? ''
+  if (!WEB_ADDRESS.test(address) || image.closest('a')) return document.createTextNode(alt)
+  const link = document.createElement('a')
+  link.setAttribute('href', address)
+  opensInBrowser(link)
+  link.textContent = alt || address
+  return link
+}
+
+// What a reply may not hold, on top of DOMPurify's defaults: styles, which could restyle or
+// cover the app; forms, which could ask for the API key; and media, which would load from the
+// web on its own (images are handled by `imageStandIn`).
+const FORBID_TAGS = [
+  'style',
+  'form',
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'button',
+  'image',
+  'feimage',
+  'video',
+  'audio',
+  'source',
+  'track'
+]
+/** Attributes of a reply that would load from the web on their own. */
+const LOADING_ATTRIBUTES = ['background', 'poster']
+
+/**
+ * Sanitizes a reply's HTML for `v-html`: no scripts, styles, forms, media or images (see
+ * `imageStandIn`); links as above.
+ */
 export function sanitizeHtml(html: string): string {
-  return purify().sanitize(html, { FORBID_TAGS, FORBID_ATTR: ['style'] })
+  return purify().sanitize(html, { FORBID_TAGS, FORBID_ATTR: ['style', ...LOADING_ATTRIBUTES] })
 }
 
 /**

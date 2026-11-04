@@ -24,9 +24,76 @@ describe('renderMarkdown', () => {
   })
 
   it('drops scripts and event handlers', () => {
-    const [block] = renderMarkdown('<img src="x.png" onerror="alert(1)"><script>alert(2)</script>')
+    const [block] = renderMarkdown('<b onmouseover="alert(1)">Hi</b><script>alert(2)</script>')
 
-    expect(block).toEqual({ kind: 'html', html: '<p><img src="x.png"></p>\n' })
+    expect(block).toEqual({ kind: 'html', html: '<p><b>Hi</b></p>\n' })
+  })
+
+  // A remote image would load on its own, and its address could carry data out of the chat.
+  it('shows a web image as a link to it, named by its alt text', () => {
+    const [block] = renderMarkdown('![chart](https://example.com/c.png?d=1&e=2)')
+
+    expect(block).toEqual({
+      kind: 'html',
+      html:
+        '<p><a href="https://example.com/c.png?d=1&amp;e=2" rel="noopener noreferrer" target="_blank">' +
+        'chart</a></p>\n'
+    })
+  })
+
+  it('names a web image link by its address when the image has no alt text', () => {
+    const [block] = renderMarkdown('<img src="http://example.com/c.png" onerror="alert(1)">')
+
+    expect(block).toEqual({
+      kind: 'html',
+      html:
+        '<a href="http://example.com/c.png" rel="noopener noreferrer" target="_blank">' +
+        'http://example.com/c.png</a>'
+    })
+  })
+
+  it('keeps only the alt text of a web image inside a link, so the link stays one', () => {
+    const [block] = renderMarkdown('[![logo](https://example.com/l.png)](https://example.com)')
+
+    expect(block).toEqual({
+      kind: 'html',
+      html: '<p><a href="https://example.com" target="_blank" rel="noopener noreferrer">logo</a></p>\n'
+    })
+  })
+
+  it('keeps only the alt text of an image that is not on the web', () => {
+    const [block] = renderMarkdown(
+      '![local](file:///etc/hosts) ![inline](data:image/png;base64,AAAA) ![](x.png)'
+    )
+
+    expect(block).toEqual({ kind: 'html', html: '<p>local inline </p>\n' })
+  })
+
+  it('drops the other elements and attributes that would load from the web', () => {
+    const [block] = renderMarkdown(
+      '<svg><image href="https://e.com/a.png"/><filter><feImage href="https://e.com/b.png"/></filter></svg>' +
+        '<video poster="https://e.com/c.png" src="https://e.com/d.mp4"><source src="https://e.com/e.mp4">' +
+        '<track src="https://e.com/f.vtt">no video</video><audio src="https://e.com/g.mp3">no audio</audio>' +
+        '<table background="https://e.com/h.png"><tr><td background="https://e.com/i.png">cell</td></tr></table>'
+    )
+
+    expect(block).toEqual({ kind: 'html', html: expect.not.stringContaining('e.com') })
+    expect(block).toEqual({ kind: 'html', html: expect.stringContaining('cell') })
+  })
+
+  it('keeps no image inside a template either', () => {
+    const [block] = renderMarkdown('<template><img src="https://example.com/t.png"></template>')
+
+    expect(block).toEqual({ kind: 'html', html: expect.not.stringContaining('<img') })
+  })
+
+  it('keeps the text of elements whose is attribute it drops', () => {
+    const [block] = renderMarkdown('<b is="x-foo">custom</b> <p is="fancy">para</p>')
+
+    expect(block).toEqual({
+      kind: 'html',
+      html: '<p><b is="">custom</b> </p><p is="">para</p><p></p>\n'
+    })
   })
 
   it('drops styles, which could restyle or cover the app', () => {
