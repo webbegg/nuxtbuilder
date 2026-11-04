@@ -67,10 +67,10 @@ const isPending = (item: TurnItem): item is Extract<TurnItem, { kind: 'approval'
 
 export interface Conversation {
   /**
-   * Starts a turn with the user's `prompt` and attached `images`; its events are then
-   * `apply`'d to it.
+   * Starts a turn with the user's `prompt` and attached `images`, sent `at` (now by default);
+   * its events are then `apply`'d to it.
    */
-  send(prompt: string, images?: string[]): void
+  send(prompt: string, images?: string[], at?: number): void
   /** Applies one event of the latest turn. */
   apply(event: ChatEvent): void
   /** The messages to show: per turn, the user's message, then the reply once it has parts. */
@@ -82,6 +82,11 @@ export interface Conversation {
   status(): ChatStatus
   /** How the latest turn ended, `running`, or `undefined` before the first one. */
   lastTurnStatus(): Turn['status'] | undefined
+  /**
+   * When the running turn started (when it was sent, until the main module says), or
+   * `undefined` when no turn is running.
+   */
+  runningSince(): number | undefined
 }
 
 export function createConversation(turns: Turn[] = []): Conversation {
@@ -205,8 +210,15 @@ export function createConversation(turns: Turn[] = []): Conversation {
   ]
 
   return {
-    send(prompt, images = []) {
-      turns.push({ id: `turn-${turns.length + 1}`, prompt, images, status: 'running', items: [] })
+    send(prompt, images = [], at = Date.now()) {
+      turns.push({
+        id: `turn-${turns.length + 1}`,
+        prompt,
+        images,
+        status: 'running',
+        items: [],
+        startedAt: at
+      })
     },
     apply,
     messages: () =>
@@ -227,7 +239,11 @@ export function createConversation(turns: Turn[] = []): Conversation {
       if (!turn || turn.status !== 'running') return 'ready'
       return turn.items.length === 0 ? 'submitted' : 'streaming'
     },
-    lastTurnStatus: () => latest()?.status
+    lastTurnStatus: () => latest()?.status,
+    runningSince() {
+      const turn = latest()
+      return turn?.status === 'running' ? turn.startedAt : undefined
+    }
   }
 }
 

@@ -83,8 +83,8 @@ const attachments = createAttachments(
 )
 const fileInput = ref<HTMLInputElement>()
 const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
-// When the running turn was sent, for the working indicator's elapsed time.
-const turnStartedAt = ref(Date.now())
+// When the open chat's running turn started, for the working indicator's elapsed time.
+const turnStartedAt = computed(() => conversation.value.runningSince() ?? Date.now())
 
 /** Whether `id` is the reply of the running turn. */
 const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
@@ -218,7 +218,6 @@ async function send(): Promise<void> {
   const id = chatId.value
   const chat = openChats.open(id)
   const images = attachments.take()
-  turnStartedAt.value = Date.now()
   chat.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
