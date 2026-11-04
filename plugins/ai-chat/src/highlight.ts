@@ -32,22 +32,39 @@ const CODE_THEME = createCssVariablesTheme({
   variableDefaults: NUXT_UI_COLORS
 })
 
+/**
+ * The most lines a block is colored for: Shiki colors a block in one go on the page, so a longer
+ * one could freeze the chat; it keeps the plain block.
+ */
+const MOST_HIGHLIGHTED_LINES = 2000
+
 let highlighter: Promise<HighlighterCore> | undefined
 function getHighlighter(): Promise<HighlighterCore> {
   highlighter ??= createHighlighterCore({
     themes: [CODE_THEME],
     langs: [],
     engine: createJavaScriptRegexEngine()
+  }).catch((error: unknown) => {
+    // Not kept: the next block starts Shiki again.
+    highlighter = undefined
+    throw error
   })
   return highlighter
 }
 
+function lineCount(code: string): number {
+  let lines = 1
+  for (const character of code) if (character === '\n') lines++
+  return lines
+}
+
 /**
- * Sanitized Shiki HTML for `code`, or `undefined` for a language Shiki doesn't know, to keep
- * the plain block.
+ * Sanitized Shiki HTML for `code`, or `undefined` to keep the plain block: for a language Shiki
+ * doesn't know, or a block over `MOST_HIGHLIGHTED_LINES` lines.
  */
 export async function highlightCode(code: string, lang: string): Promise<string | undefined> {
   if (!Object.hasOwn(bundledLanguages, lang)) return undefined
+  if (lineCount(code) > MOST_HIGHLIGHTED_LINES) return undefined
   const shiki = await getHighlighter()
   if (!shiki.getLoadedLanguages().includes(lang)) {
     await shiki.loadLanguage(bundledLanguages[lang as keyof typeof bundledLanguages])
