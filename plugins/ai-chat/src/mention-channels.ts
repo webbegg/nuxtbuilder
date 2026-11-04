@@ -21,7 +21,7 @@ export interface MentionChannelsOptions {
 }
 
 /** Handles `MENTION_CHANNELS`. */
-export function handleMentionChannels({ handle, links }: MentionChannelsOptions): void {
+export function registerMentionChannels({ handle, links }: MentionChannelsOptions): void {
   const entries = createEntriesSearch()
 
   /** The link of `chatId`, or an error saying `action` is refused. */

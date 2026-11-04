@@ -21,32 +21,18 @@ export default defineDesktopPlugin({
 
   main: {
     entry: './main.ts',
+    // Every channel the main module handles, plus `CHAT_CHANNELS.event`, which it pushes on.
     channels: [
-      API_KEY_CHANNELS.status,
-      API_KEY_CHANNELS.set,
-      API_KEY_CHANNELS.remove,
-      CHAT_CHANNELS.send,
-      CHAT_CHANNELS.stop,
-      HISTORY_CHANNELS.list,
-      HISTORY_CHANNELS.open,
-      HISTORY_CHANNELS.delete,
-      MODEL_CHANNELS.list,
-      MODEL_CHANNELS.settings,
-      MODEL_CHANNELS.setSettings,
-      LINK_CHANNELS.link,
-      LINK_CHANNELS.setAccess,
-      APPROVAL_CHANNELS.approve,
-      APPROVAL_CHANNELS.answer,
-      MENTION_CHANNELS.search,
-      MENTION_CHANNELS.describeDropped,
-      WORKSPACE_CHANNELS.branches,
-      WORKSPACE_CHANNELS.switchBranch,
-      WORKSPACE_CHANNELS.createBranch,
-      WORKSPACE_CHANNELS.setMode,
-      CHANGES_CHANNELS.diff,
-      // Pushed on (`ctx.push`), not handled.
-      CHAT_CHANNELS.event
-    ]
+      API_KEY_CHANNELS,
+      CHAT_CHANNELS,
+      HISTORY_CHANNELS,
+      MODEL_CHANNELS,
+      LINK_CHANNELS,
+      APPROVAL_CHANNELS,
+      MENTION_CHANNELS,
+      WORKSPACE_CHANNELS,
+      CHANGES_CHANNELS
+    ].flatMap((channels) => Object.values(channels))
   },
 
   setup(_options, _nuxt, ctx) {

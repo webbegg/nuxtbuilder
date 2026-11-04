@@ -20,7 +20,7 @@ import {
   normalizeSettings,
   type ModelSettings
 } from './models'
-import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
+import { DEFAULT_ACCESS_MODE } from './access'
 import {
   APPROVAL_CHANNELS,
   approvalDecisionProblem,
@@ -28,11 +28,11 @@ import {
   type ApprovalDecision,
   type QuestionAnswer
 } from './approval'
-import { LINK_CHANNELS, type ChatLink } from './linking'
+import { LINK_CHANNELS, accessRequestProblem, type AccessRequest, type ChatLink } from './linking'
 import { createPendingApprovals } from './pending-approvals'
 import { registerWorkspaceChannels } from './workspace-main'
 import { workingFolderOf } from './workspace'
-import { handleMentionChannels } from './mention-channels'
+import { registerMentionChannels } from './mention-channels'
 import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
 
@@ -43,6 +43,19 @@ const API_KEY_SECRET = 'anthropic-api-key'
 
 /** The `storage` key the user's model and effort pick is saved under. */
 const MODEL_SETTINGS_KEY = 'model-settings'
+
+/** The error a channel throws when it refuses to `action` (such as "send the message"). */
+const refusal = (action: string, reason: string) =>
+  new Error(`Plugin "ai-chat" cannot ${action}: ${reason}`)
+
+/**
+ * `value` as a `T`, once its validator found no `problem`; otherwise the error refusing to
+ * `action`. Every argument from the renderer goes through a validator before it is used.
+ */
+function accepted<T>(value: unknown, problem: string | undefined, action: string): T {
+  if (problem !== undefined) throw refusal(action, problem)
+  return value as T
+}
 
 /** What the main module is built from: the SDK's `query`, which tests replace with a fake. */
 export interface AiChatMainDependencies {
@@ -69,11 +82,8 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
 
     handle(API_KEY_CHANNELS.set, async (_event, key) => {
       // The key comes from the renderer: check it, and never echo it in an error.
-      const problem = apiKeyProblem(key)
-      if (problem !== undefined || typeof key !== 'string') {
-        throw new Error(`Plugin "ai-chat" cannot store the API key: ${problem}`)
-      }
-      await secrets.set(API_KEY_SECRET, key.trim())
+      const checked = accepted<string>(key, apiKeyProblem(key), 'store the API key')
+      await secrets.set(API_KEY_SECRET, checked.trim())
       models.forget()
       return status()
     })
@@ -107,35 +117,25 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     })
 
     handle(CHAT_CHANNELS.send, async (_event, request) => {
-      const problem = sendRequestProblem(request)
-      if (problem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot send the message: ${problem}`)
-      }
-      const { chatId, prompt, images, settings } = request as SendRequest
+      const { chatId, prompt, images, settings } = accepted<SendRequest>(
+        request,
+        sendRequestProblem(request),
+        'send the message'
+      )
       if (settings === undefined) return engine.send(chatId, prompt, images)
       // Only a model and an effort the SDK listed reach it.
       const listed = await models.list()
-      const settingsProblem = modelSettingsProblem(listed, settings)
-      if (settingsProblem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot send the message: ${settingsProblem}`)
-      }
+      accepted(settings, modelSettingsProblem(listed, settings), 'send the message')
       return engine.send(chatId, prompt, images, modelOptions(listed, settings))
     })
 
-    handle(CHAT_CHANNELS.stop, (_event, chatId) => {
-      if (!isChatId(chatId)) {
-        throw new Error('Plugin "ai-chat" cannot stop the reply: the chat id is invalid.')
-      }
-      engine.stop(chatId)
-    })
-
     /** `chatId`, checked to be a chat id, or an error saying `action` is refused. */
-    const checkedChatId = (chatId: unknown, action: string): string => {
-      if (!isChatId(chatId)) {
-        throw new Error(`Plugin "ai-chat" cannot ${action}: the chat id is invalid.`)
-      }
-      return chatId
-    }
+    const checkedChatId = (chatId: unknown, action: string): string =>
+      accepted<string>(chatId, isChatId(chatId) ? undefined : 'the chat id is invalid.', action)
+
+    handle(CHAT_CHANNELS.stop, (_event, chatId) => {
+      engine.stop(checkedChatId(chatId, 'stop the reply'))
+    })
 
     handle(HISTORY_CHANNELS.list, () => history.list())
 
@@ -168,7 +168,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     handle(LINK_CHANNELS.link, async (_event, chatId) => {
       const id = checkedChatId(chatId, 'link a folder')
       await workspace.checkRelink(id).catch((error: unknown) => {
-        throw new Error(`Plugin "ai-chat" cannot link a folder: ${errorMessage(error)}`)
+        throw refusal('link a folder', errorMessage(error))
       })
       const before = await history.linkOf(id)
       const folder = await pickFolder({ title: 'Link a folder' })
@@ -183,53 +183,51 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     })
 
     handle(LINK_CHANNELS.setAccess, async (_event, request) => {
-      const { chatId, access } = (request ?? {}) as Partial<Record<string, unknown>>
-      const id = checkedChatId(chatId, 'set the access mode')
-      if (!isAccessMode(access)) {
-        throw new Error('Plugin "ai-chat" cannot set the access mode: the access mode is unknown.')
-      }
-      const linked = await history.linkOf(id)
-      if (!linked) {
-        throw new Error('Plugin "ai-chat" cannot set the access mode: Link a folder to the chat first.')
-      }
+      const { chatId, access } = accepted<AccessRequest>(
+        request,
+        accessRequestProblem(request),
+        'set the access mode'
+      )
+      const linked = await history.linkOf(chatId)
+      if (!linked) throw refusal('set the access mode', 'Link a folder to the chat first.')
       // The chat keeps its worktree, if any.
       const link: ChatLink = { ...linked, access }
-      await history.link(id, link)
+      await history.link(chatId, link)
       return link
     })
 
     handle(APPROVAL_CHANNELS.approve, (_event, decision) => {
-      const problem = approvalDecisionProblem(decision)
-      if (problem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot settle the approval: ${problem}`)
-      }
-      const { chatId, requestId, allow } = decision as ApprovalDecision
+      const { chatId, requestId, allow } = accepted<ApprovalDecision>(
+        decision,
+        approvalDecisionProblem(decision),
+        'settle the approval'
+      )
       approvals.decide(chatId, requestId, allow)
     })
 
     handle(APPROVAL_CHANNELS.answer, (_event, answer) => {
-      const problem = questionAnswerProblem(answer)
-      if (problem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot answer the question: ${problem}`)
-      }
-      const { chatId, requestId, replies } = answer as QuestionAnswer
+      const { chatId, requestId, replies } = accepted<QuestionAnswer>(
+        answer,
+        questionAnswerProblem(answer),
+        'answer the question'
+      )
       approvals.answer(chatId, requestId, replies)
     })
 
     // The @ menu and the files dropped into a linked chat's prompt, from its folder only.
-    handleMentionChannels({ handle, links: history })
+    registerMentionChannels({ handle, links: history })
 
     // The diff of a file a turn changed, read in the folder the chat works in (its worktree's, if any).
     handle(CHANGES_CHANNELS.diff, async (_event, request) => {
-      const problem = diffRequestProblem(request)
-      if (problem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot show the diff: ${problem}`)
-      }
-      const { chatId, from, to, path } = request as DiffRequest
+      const { chatId, from, to, path } = accepted<DiffRequest>(
+        request,
+        diffRequestProblem(request),
+        'show the diff'
+      )
       const linked = await history.linkOf(chatId)
       if (!linked) return ''
       if (!turnSnapshots.has(chatId, from, to)) {
-        throw new Error('Plugin "ai-chat" cannot show the diff: The snapshots are not a turn of this chat.')
+        throw refusal('show the diff', 'The snapshots are not a turn of this chat.')
       }
       return fileDiff(workingFolderOf(linked), from, to, path)
     })
@@ -241,11 +239,11 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     )
 
     handle(MODEL_CHANNELS.setSettings, async (_event, settings) => {
-      const problem = modelSettingsProblem(await models.list(), settings)
-      if (problem !== undefined) {
-        throw new Error(`Plugin "ai-chat" cannot save the model: ${problem}`)
-      }
-      const { model, effort } = settings as ModelSettings
+      const { model, effort } = accepted<ModelSettings>(
+        settings,
+        modelSettingsProblem(await models.list(), settings),
+        'save the model'
+      )
       await storage.set(MODEL_SETTINGS_KEY, { model, effort })
       return { model, effort } satisfies ModelSettings
     })

@@ -78,6 +78,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:remove-api-key',
           'plugin:ai-chat:send',
           'plugin:ai-chat:stop',
+          'plugin:ai-chat:event',
           'plugin:ai-chat:chats',
           'plugin:ai-chat:open-chat',
           'plugin:ai-chat:delete-chat',
@@ -94,8 +95,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:switch-branch',
           'plugin:ai-chat:create-branch',
           'plugin:ai-chat:set-branch-mode',
-          'plugin:ai-chat:diff',
-          'plugin:ai-chat:event'
+          'plugin:ai-chat:diff'
         ]
       }
     ])
