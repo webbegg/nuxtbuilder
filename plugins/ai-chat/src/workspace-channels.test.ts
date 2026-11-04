@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DesktopMainContext } from '@nuxtbuilder/kit/main'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
@@ -447,6 +447,51 @@ describe('a chat in its own worktree', () => {
 
     expect(second.options().cwd).toBe(repo.dir)
     expect(existsSync(join(worktree!.cwd, 'work.txt'))).toBe(true)
+  })
+
+  it.each([
+    ['a trailing slash', (path: string) => `${path}/`],
+    ['a dot folder', (path: string) => `${dirname(path)}/./${basename(path)}`]
+  ])("ignores a saved worktree that is another chat's, written with %s", async (_name, spell) => {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(), storedValues)
+    await first.link()
+    const { worktree } = await first.setMode('worktree')
+    await first.send()
+    await first.link(repo.dir, 'chat-2')
+    await first.send('Hi', 'chat-2')
+    await writeFile(join(worktree!.cwd, 'work.txt'), 'work\n')
+    const index = storedValues.get('chats') as { chats: { id: string; link: ChatLink }[] }
+    index.chats.find(({ id }) => id === 'chat-2')!.link.worktree = {
+      ...worktree!,
+      path: spell(worktree!.path),
+      cwd: spell(worktree!.cwd)
+    }
+
+    const second = await setup(agent(), storedValues)
+    await second.send('Hi', 'chat-2')
+    await second.call('plugin:ai-chat:delete-chat', 'chat-2')
+
+    expect(second.options().cwd).toBe(repo.dir)
+    expect(existsSync(join(worktree!.cwd, 'work.txt'))).toBe(true)
+  })
+
+  it('keeps, at start, a saved worktree written with a trailing slash', async () => {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(), storedValues)
+    await first.link()
+    const saved = (await first.setMode('worktree')).worktree!
+    await first.send()
+    const index = storedValues.get('chats') as { chats: { link: ChatLink }[] }
+    index.chats[0]!.link.worktree = { ...saved, path: `${saved.path}/`, cwd: `${saved.cwd}/` }
+
+    const second = await setup(agent(), storedValues)
+    for (const hook of second.ctx.hooks.start) await hook()
+    await second.send()
+
+    expect(existsSync(saved.cwd)).toBe(true)
+    expect(repo.git('worktree', 'list')).toContain(saved.path)
+    expect(second.options().cwd).toBe(saved.cwd)
   })
 
   it('removes the worktree of a chat never sent when the app stops', async () => {
