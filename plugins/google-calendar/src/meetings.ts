@@ -8,6 +8,8 @@ export interface Meeting {
   organizer: string
   /** The Google Meet link or the first video conference entry point, if any. */
   videoUrl?: string
+  /** Set on Google's special events (out of office, working location, focus time). */
+  special?: true
 }
 
 /**

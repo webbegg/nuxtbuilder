@@ -20,6 +20,8 @@ export interface AllDayEvent {
   date: string
   /** `YYYY-MM-DD`, the day after the last one. */
   endDate: string
+  /** Set on Google's special events (an all-day working location or out of office). */
+  special?: true
 }
 
 /**

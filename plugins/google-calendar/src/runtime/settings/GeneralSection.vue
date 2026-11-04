@@ -1,10 +1,17 @@
 <script setup lang="ts">
 // Registered with `ctx.addGeneralSettingsSection` in module.ts: the signed-in Google account
-// with Sign out and its calendars to select, or a Sign in button. It talks only to the plugin's
+// with Sign out, its calendars to select and how Google's special events show, or a Sign in button. It talks only to the plugin's
 // account and calendar channels; the main module owns the session (src/session.ts) and the
 // selection (src/sync.ts).
 import { ACCOUNT_CHANNELS, requestAccount, type GoogleAccount } from '../../account'
-import { CALENDAR_CHANNELS, type CalendarChannel, type CalendarChoice } from '../../calendars'
+import {
+  CALENDAR_CHANNELS,
+  DEFAULT_SPECIAL_EVENTS,
+  isSpecialEvents,
+  type CalendarChannel,
+  type CalendarChoice,
+  type SpecialEvents
+} from '../../calendars'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const account = ref<GoogleAccount>()
@@ -31,11 +38,21 @@ const { run: runSelection, busy: selecting, error: selectionError } = useAsyncAc
 const invokeCalendars = async <T>(channel: CalendarChannel, ...args: unknown[]) =>
   (await useDesktop()?.invoke(channel, ...args)) as T | undefined
 
+/** How Google's special events (out of office, working location, focus time) show. */
+const specialEvents = ref<SpecialEvents>(DEFAULT_SPECIAL_EVENTS)
+const SPECIAL_EVENT_ITEMS: Array<{ label: string; value: SpecialEvents }> = [
+  { label: 'Hide', value: 'hide' },
+  { label: 'Show in agenda only', value: 'agenda' },
+  { label: 'Show and alert', value: 'alert' }
+]
+
 async function loadCalendars(): Promise<void> {
-  calendars.value =
-    account.value?.status === 'signed-in'
-      ? ((await invokeCalendars<CalendarChoice[]>(CALENDAR_CHANNELS.calendars)) ?? [])
-      : []
+  if (account.value?.status !== 'signed-in') {
+    calendars.value = []
+    return
+  }
+  calendars.value = (await invokeCalendars<CalendarChoice[]>(CALENDAR_CHANNELS.calendars)) ?? []
+  specialEvents.value = (await invokeCalendars<SpecialEvents>(CALENDAR_CHANNELS.specialEvents)) ?? DEFAULT_SPECIAL_EVENTS
 }
 
 async function load(): Promise<void> {
@@ -55,6 +72,14 @@ const toggle = (id: string, selected: boolean | 'indeterminate') =>
       .map((calendar) => calendar.id)
     await invokeCalendars(CALENDAR_CHANNELS.select, ids)
     calendars.value = calendars.value.map((calendar) => ({ ...calendar, selected: ids.includes(calendar.id) }))
+  })
+
+/** Sets how special events show: the main module applies it right away. */
+const setSpecialEvents = (value: unknown) =>
+  runSelection(async () => {
+    if (!isSpecialEvents(value)) return
+    await invokeCalendars(CALENDAR_CHANNELS.setSpecialEvents, value)
+    specialEvents.value = value
   })
 
 /** Why the last sign-in failed (also one from the tray), or why Google refuses the session. */
@@ -155,6 +180,19 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
         :description="calendar.primary ? 'Primary calendar' : undefined"
         :disabled="selecting"
         @update:model-value="toggle(calendar.id, $event)"
+      />
+    </div>
+
+    <div
+      v-if="account?.status === 'signed-in'"
+      class="mt-4 space-y-2"
+    >
+      <URadioGroup
+        :model-value="specialEvents"
+        :items="SPECIAL_EVENT_ITEMS"
+        legend="Out of office, working location and focus time"
+        :disabled="selecting"
+        @update:model-value="setSpecialEvents"
       />
     </div>
 

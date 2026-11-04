@@ -12,7 +12,15 @@ export interface CalendarEvent {
   attendees?: Array<{ self?: unknown; responseStatus?: unknown }>
   hangoutLink?: unknown
   conferenceData?: { entryPoints?: Array<{ entryPointType?: unknown; uri?: unknown }> }
+  eventType?: unknown
 }
+
+/** Google's special event types: shown and alerted as the user sets (`SpecialEvents`). */
+const SPECIAL_EVENT_TYPES: readonly unknown[] = ['outOfOffice', 'workingLocation', 'focusTime']
+
+/** `{ special: true }` for one of Google's special events, else nothing. */
+const specialOf = (event: CalendarEvent): { special?: true } =>
+  SPECIAL_EVENT_TYPES.includes(event.eventType) ? { special: true } : {}
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined
@@ -52,7 +60,8 @@ export function meetingFromEvent(event: CalendarEvent): Meeting | undefined {
     start,
     end,
     organizer: text(event.organizer?.displayName) ?? text(event.organizer?.email) ?? '',
-    ...(videoUrl === undefined ? {} : { videoUrl })
+    ...(videoUrl === undefined ? {} : { videoUrl }),
+    ...specialOf(event)
   }
 }
 
@@ -79,6 +88,7 @@ export function allDayEventFromEvent(event: CalendarEvent): AllDayEvent | undefi
     title: text(event.summary) ?? '(No title)',
     organizer: text(event.organizer?.displayName) ?? text(event.organizer?.email) ?? '',
     date,
-    endDate
+    endDate,
+    ...specialOf(event)
   }
 }

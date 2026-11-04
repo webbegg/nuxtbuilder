@@ -24,6 +24,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
       AGENDA_CHANNELS.join,
       CALENDAR_CHANNELS.calendars,
       CALENDAR_CHANNELS.select,
+      CALENDAR_CHANNELS.specialEvents,
+      CALENDAR_CHANNELS.setSpecialEvents,
       ACCOUNT_CHANNELS.account,
       ACCOUNT_CHANNELS.signIn,
       ACCOUNT_CHANNELS.signOut

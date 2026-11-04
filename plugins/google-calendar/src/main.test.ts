@@ -537,4 +537,12 @@ describe('google-calendar calendar selection, from given meetings', () => {
       'Plugin "google-calendar" cannot select calendars: it does not sync with Google Calendar.'
     )
   })
+
+  it('shows special events in the agenda only, and refuses to change that: it does not sync with Google Calendar', async () => {
+    const { call } = await started([later])
+    expect(await call(CALENDAR_CHANNELS.specialEvents)).toBe('agenda')
+    await expect(call(CALENDAR_CHANNELS.setSpecialEvents, 'hide')).rejects.toThrow(
+      'Plugin "google-calendar" cannot set special events: it does not sync with Google Calendar.'
+    )
+  })
 })

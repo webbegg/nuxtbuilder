@@ -796,7 +796,7 @@ describe('google-calendar sync: across restarts', () => {
     const { storedValues, secretValues } = await started({ calendar })
     expect(storedValues.has('sync')).toBe(false)
     expect(JSON.parse(secretValues.get('sync')!)).toEqual({
-      meetingRules: 4,
+      meetingRules: 5,
       fullSyncAt: NOW,
       calendars: [{ id: PRIMARY_CALENDAR, name: PRIMARY_CALENDAR, primary: true, ticked: true }],
       synced: [
@@ -1344,5 +1344,87 @@ describe('google-calendar sync: a selection made before the first sync after the
         'Plugin "google-calendar" cannot select calendars: Google has not listed the account\'s calendars yet.'
       )
     }
+  })
+})
+
+describe("google-calendar sync: Google's special events (out of office, working location, focus time)", () => {
+  /** Standup, plus an out-of-office, a focus time and an all-day working location today. */
+  const account = () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    calendar.put(event('ooo', NOW + 10 * MINUTE, { summary: 'Out of office', eventType: 'outOfOffice', attendees: undefined }))
+    calendar.put(event('focus', NOW + HOUR, { summary: 'Focus time', eventType: 'focusTime', attendees: undefined }))
+    calendar.put(
+      event('home', 0, {
+        summary: 'Home',
+        eventType: 'workingLocation',
+        start: { date: '2026-11-03' },
+        end: { date: '2026-11-04' }
+      })
+    )
+    return calendar
+  }
+  const ids = async (call: (channel: string) => unknown) => {
+    const { timed, allDay } = (await call(AGENDA_CHANNELS.today)) as TodayAgenda
+    return { timed: timed.map((entry) => entry.id), allDay: allDay.map((entry) => entry.id) }
+  }
+
+  it('shows them in the agenda but does not alert them, by default', async () => {
+    const { call, clock, alerted } = await started({ calendar: account() })
+    expect(await call(CALENDAR_CHANNELS.specialEvents)).toBe('agenda')
+    expect(await ids(call)).toEqual({ timed: ['standup', 'ooo', 'focus'], allDay: ['home'] })
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('alerts them too when set to "alert", at once', async () => {
+    const { call, clock, alerted } = await started({ calendar: account(), clock: fakeClock(NOW + 9 * MINUTE) })
+    expect(alerted()).toEqual(['standup'])
+    await call(CALENDAR_CHANNELS.setSpecialEvents, 'alert')
+    expect(alerted()).toEqual(['standup', 'ooo'])
+    await clock.advanceTo(NOW + HOUR - MINUTE)
+    expect(alerted()).toContain('focus')
+  })
+
+  it('hides them from the agenda and alerts when set to "hide", at once', async () => {
+    const { call, clock, alerted } = await started({ calendar: account() })
+    await call(CALENDAR_CHANNELS.setSpecialEvents, 'hide')
+    expect(await ids(call)).toEqual({ timed: ['standup'], allDay: [] })
+    await call(CALENDAR_CHANNELS.setSpecialEvents, 'agenda')
+    expect(await ids(call)).toEqual({ timed: ['standup', 'ooo', 'focus'], allDay: ['home'] })
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('keeps the setting across restarts and sign-out', async () => {
+    const calendar = account()
+    const storedValues = new Map<string, unknown>()
+    const first = await started({ calendar, storedValues })
+    await first.call(CALENDAR_CHANNELS.setSpecialEvents, 'hide')
+    await first.call(ACCOUNT_CHANNELS.signOut)
+    await first.stop()
+    const second = await started({ calendar, storedValues })
+    expect(await second.call(CALENDAR_CHANNELS.specialEvents)).toBe('hide')
+    expect(await ids(second.call)).toEqual({ timed: ['standup'], allDay: [] })
+  })
+
+  it('refuses any other value, and keeps the current one', async () => {
+    const { call } = await started({ calendar: account() })
+    await expect(call(CALENDAR_CHANNELS.setSpecialEvents, 'never')).rejects.toThrow(
+      'Plugin "google-calendar" cannot set special events to "never": it must be "hide", "agenda" or "alert".'
+    )
+    expect(await call(CALENDAR_CHANNELS.specialEvents)).toBe('agenda')
+  })
+
+  it('lists the window again after a sync stored before special events were told apart', async () => {
+    const calendar = account()
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    secretValues.set('sync', JSON.stringify({ ...stored, meetingRules: 4 }))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    const relists = second.queries().filter((query) => 'timeMin' in query && !('pageToken' in query))
+    expect(relists).toHaveLength(1)
   })
 })
