@@ -7,6 +7,7 @@ import {
 } from '@nuxtbuilder/kit/main'
 import { AGENDA_CHANNELS, isToday, todayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { CALENDAR_CHANNELS } from './calendars'
 import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
 import { createHandledMeetings } from './handled'
@@ -26,7 +27,7 @@ export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
   /**
    * Alerts on these meetings instead of syncing them from Google Calendar: a fixed list, or a
    * `MeetingSet` whose every change re-plans the alerts. For tests; without it, the meetings
-   * come from the signed-in account's primary calendar, or from the development seed when the
+   * come from the signed-in account's selected calendars, or from the development seed when the
    * framework seeds the plugin (`ctx.devSeed`).
    */
   meetings?: readonly Meeting[] | MeetingSet
@@ -77,7 +78,7 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
 })
 
 /**
- * The plugin's main module. Once signed in to Google, it syncs the primary calendar into its
+ * The plugin's main module. Once signed in to Google, it syncs the selected calendars into its
  * meeting set (see `sync.ts`), unless `meetings` were given or the framework seeds the plugin
  * (`NUXTBUILDER_DEV_SEED=google-calendar`, development only: then it alerts on the meetings
  * of `dev-seed.ts`), and shows the next meeting in the tray, in the plugin's tray group
@@ -89,7 +90,9 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
  * listed meeting handled and closes the alert. Handled meetings are persisted in the
  * plugin's storage until they end, so they do not alert again, even after a restart.
  * Today's agenda (`AGENDA_CHANNELS`, for the app's Home page) lists today's events; its Join
- * opens one of them and marks it handled, as the alert's Join does.
+ * opens one of them and marks it handled, as the alert's Join does. The calendar selection
+ * (`CALENDAR_CHANNELS`, for Settings) lists the account's calendars and selects the ones whose
+ * events alert and show in the agenda.
  */
 export function createGoogleCalendarMain({
   meetings,
@@ -248,6 +251,15 @@ export function createGoogleCalendarMain({
       // Skips its alert; an event that ended alerts no more anyway.
       const meeting = meetingSet.current().find((candidate) => candidate.id === event.id)
       if (meeting) await markHandled([meeting])
+    })
+
+    handle(CALENDAR_CHANNELS.calendars, async () => (sync ? await sync.calendars() : []))
+
+    handle(CALENDAR_CHANNELS.select, async (_event, ids) => {
+      if (!sync) {
+        throw new Error('Plugin "google-calendar" cannot select calendars: it does not sync with Google Calendar.')
+      }
+      await sync.select(ids)
     })
 
     const session = registerGoogleSession(

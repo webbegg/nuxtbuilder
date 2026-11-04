@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fakeClock as fakeClockAt, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { AGENDA_CHANNELS, type TodayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { CALENDAR_CHANNELS } from './calendars'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
 import { createMeetingSet, type Meeting, type MeetingSet } from './meetings'
@@ -525,5 +526,15 @@ describe("google-calendar today's agenda, from given meetings", () => {
     })
     await call(AGENDA_CHANNELS.join, 'later')
     expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://meet.google.com/later')
+  })
+})
+
+describe('google-calendar calendar selection, from given meetings', () => {
+  it('lists no calendars, and refuses a selection: it does not sync with Google Calendar', async () => {
+    const { call } = await started([later])
+    expect(await call(CALENDAR_CHANNELS.calendars)).toEqual([])
+    await expect(call(CALENDAR_CHANNELS.select, [])).rejects.toThrow(
+      'Plugin "google-calendar" cannot select calendars: it does not sync with Google Calendar.'
+    )
   })
 })

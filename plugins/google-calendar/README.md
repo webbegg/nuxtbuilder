@@ -2,7 +2,7 @@
 
 Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
 every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
-syncs the meetings from the account's primary calendar; the tray shows the next one. It also
+syncs the meetings from the account's selected calendars; the tray shows the next one. It also
 offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indaface's Home.
 
 | Part | Where |
@@ -18,6 +18,7 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 | Route, channels and the data the alert page gets | `src/alert.ts` |
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
+| The account's calendars and the selection, and their channels | `src/calendars.ts` |
 | Settings → General section: the account with Sign in or Sign out | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
 | Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
@@ -79,9 +80,30 @@ qualifying meeting leaves it, and an empty alert closes.
 
 ## Google Calendar sync
 
-Sync (`src/sync.ts`) reads the primary calendar with the Calendar API v3 `events.list`
-(`https://www.googleapis.com/calendar/v3/calendars/primary/events`, `singleEvents=true`, so each
-occurrence of a recurring event is its own event), with the session's access token.
+Sync (`src/sync.ts`) reads each selected calendar with the Calendar API v3 `events.list`
+(`https://www.googleapis.com/calendar/v3/calendars/<calendar id>/events`, `singleEvents=true`, so
+each occurrence of a recurring event is its own event), with the session's access token.
+
+- **Calendars.** A full sync first lists the account's calendars (`calendarList.list`,
+  `https://www.googleapis.com/calendar/v3/users/me/calendarList`, `minAccessRole=reader`, so
+  calendars shared as free/busy only are left out), through every page. The selected calendars
+  are the ones ticked in Google Calendar (`selected`), until the user selects others in
+  Settings → General; from then on that selection holds, until sign-out. Linked calendars, such
+  as a work account's, are listed like any other. The `calendar.readonly` scope covers them: no
+  new sign-in is needed.
+- **Selection** (Settings → General → Calendars, one checkbox per calendar, the primary one
+  first, then by name):
+  - `plugin:google-calendar:calendars` answers the calendars (`CalendarChoice[]` in
+    `src/calendars.ts`): each one's id, name (the one the user set, else Google's), whether it is
+    the primary one and whether it is selected. It lists them from Google again, so a calendar
+    ticked in Google Calendar since then syncs at once. Offline, it answers the ones last listed.
+  - `plugin:google-calendar:select-calendars` (with a list of calendar ids) selects them. The
+    meetings of a calendar no longer selected stop alerting at once, and a newly selected one
+    syncs at once. Anything but a list of the account's calendar ids is refused.
+- **Merged.** Alerts and today's agenda show the events of every selected calendar. An event in
+  two of them (an invitation on both the primary and the work calendar) shows and alerts once.
+  Each calendar's own copy decides "declined by me", so a work meeting declined from the work
+  account stays hidden.
 
 - **Window.** A full sync lists the events from the start of the local day, for today's agenda,
   to **7 days** ahead of now (`timeMin` and `timeMax`),
@@ -94,13 +116,17 @@ occurrence of a recurring event is its own event), with the session's access tok
 - **When.** Only while signed in: at start once the stored session is found, or right after
   sign-in; then every 90 seconds (counted after each sync ends), and at once on wake from sleep.
   A sync under way is shared, never run twice.
-- **410 GONE** (the sync token is no longer valid) runs a full sync at once.
+- **410 GONE** (a calendar's sync token is no longer valid) lists that calendar's window again at
+  once.
 - **401** (Google no longer accepts the access token, even one not yet expired) refreshes the
   access token and runs the sync once more with the new one. A second 401 fails the sync; a
   refresh that finds the session revoked signs out, so the tray asks to sign in again.
 - **Failures.** A network error, an HTTP error, a request taking over 30 seconds, a failing later
   page or no access token changes nothing: the last known meetings stay and the next tick tries
-  again. A sync applies only once every page arrived.
+  again. A calendar applies only once every page arrived. When one selected calendar fails with
+  an HTTP error (`[google-calendar] cannot sync the calendar "<name>"` is logged), the others
+  still sync and it keeps its last known meetings until the next tick; when every one fails, or
+  Google cannot be reached, the sync fails as a whole.
 - **Back online.** When a sync could not reach Google at all (offline, or a request or token
   refresh timing out), the next one runs after 15 seconds instead of 90, and so on until one
   reaches Google, so syncing resumes within 15 seconds of the network coming back. Only the first
@@ -115,17 +141,20 @@ occurrence of a recurring event is its own event), with the session's access tok
 - **Join link**: the event's Google Meet link (`hangoutLink`), else the first `video` entry point
   of its conference (`conferenceData.entryPoints`). Without either, the meeting alerts without
   Join.
-- **Stored.** After each sync, the sync token, the time of the last full sync, the meetings (those
-  that ended today included, for the agenda) and the all-day events are saved encrypted in the plugin's secret store (key `sync`, in
+- **Stored.** After each sync, the time of the last full sync, the account's calendars, the
+  user's selection (if any) and, for each selected calendar, its sync token, meetings (those that
+  ended today included, for the agenda) and all-day events are saved encrypted in the plugin's secret store (key `sync`, in
   `<userData>/secrets/google-calendar.bin`), because they hold the meetings' titles, start and
   end times, organizers and video links. After a restart the last known meetings alert even
   offline, and the next sync is incremental, unless the stored sync was made under other rules
   for which events are meetings (its `meetingRules` differs): then the next sync lists the window
-  again, so events the old rules skipped come in. When the operating system offers no encryption,
+  again, so events the old rules skipped come in. A sync stored before calendars were selected
+  (rules 3 and earlier, the primary calendar only) still alerts offline and is listed again in
+  full, calendars first. When the operating system offers no encryption,
   they are kept in memory only (each start runs a full sync) and the failure is logged.
   A `sync` key an earlier version left in plain storage is deleted at startup.
 - **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
-  alert closes) and deletes the stored `sync`; a sync under way is dropped. Signing in again runs
+  alert closes), the calendars and the selection, and deletes the stored `sync`; a sync under way is dropped. Signing in again runs
   a full sync.
 - A 401 from Calendar (the access token was revoked before it expired) fails like any HTTP error
   until the access token expires, within the hour, and is refreshed.

@@ -8,9 +8,11 @@ import {
   fakeGoogleCalendar,
   flush,
   type FakeGoogleCalendar,
+  PRIMARY_CALENDAR,
   type GoogleEvent
 } from './test-fakes'
-import { EVENTS_URL } from './sync'
+import { CALENDAR_CHANNELS, type CalendarChoice } from './calendars'
+import { CALENDAR_API, eventsUrl } from './sync'
 
 // Google Calendar sync, exercised at the plugin's main-module seam: a fake context (with a
 // stored Google session), a fake clock and a fake Google Calendar API behind a fake `fetch`.
@@ -102,7 +104,7 @@ function fakeFetch(calendar: FakeGoogleCalendar, network: Network): typeof fetch
         ? json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' })
         : json(200, { access_token: network.accessToken ?? 'access-1', expires_in: 3600 })
     }
-    if (url.href.startsWith(EVENTS_URL)) await network.hold
+    if (url.href.startsWith(CALENDAR_API)) await network.hold
     const answer = calendar.respond(url, new Headers(init?.headers))
     if (answer === undefined) return json(404, {})
     if (answer === 'network') throw new TypeError('fetch failed')
@@ -179,7 +181,7 @@ async function started(options: Options = {}) {
 describe('google-calendar sync: first sync', () => {
   it('lists the primary calendar from the start of the local day to seven days ahead, expanding recurring events', async () => {
     const { calendar, queries } = await started()
-    expect(calendar.requests.map((url) => `${url.origin}${url.pathname}`)).toEqual([EVENTS_URL])
+    expect(calendar.requests.map((url) => `${url.origin}${url.pathname}`)).toEqual([eventsUrl(PRIMARY_CALENDAR)])
     expect(queries()).toEqual([
       { singleEvents: 'true', timeMin: iso(DAY_START), timeMax: iso(NOW + 7 * DAY) }
     ])
@@ -729,13 +731,19 @@ describe('google-calendar sync: across restarts', () => {
     calendar.put(event('focus', NOW + HOUR, { attendees: [me] }))
     const secretValues = new Map<string, string>()
     await (await started({ calendar, secretValues })).stop()
-    const earlier = JSON.parse(secretValues.get('sync')!)
-    delete earlier.meetingRules
-    secretValues.set('sync', JSON.stringify({ ...earlier, ...(meetingRules === undefined ? {} : { meetingRules }), meetings: [] }))
+    // Before calendars were selected, it stored the primary calendar's sync at the top level.
+    const { fullSyncAt, synced } = JSON.parse(secretValues.get('sync')!)
+    const earlier = { syncToken: synced[0].syncToken, fullSyncAt, meetings: [], ...(meetingRules === 3 ? { allDay: [] } : {}) }
+    secretValues.set('sync', JSON.stringify({ ...(meetingRules === undefined ? {} : { meetingRules }), ...earlier }))
     return { calendar, secretValues }
   }
 
-  it.each([['no meeting rules', undefined], ['other meeting rules', 1], ['the rules before the agenda', 2]])(
+  it.each([
+    ['no meeting rules', undefined],
+    ['other meeting rules', 1],
+    ['the rules before the agenda', 2],
+    ['the rules before calendars were selected', 3]
+  ])(
     'lists the window again after a restart when the stored sync has %s',
     async (_, meetingRules) => {
       const { calendar, secretValues } = await storedByEarlierRules(meetingRules)
@@ -788,11 +796,17 @@ describe('google-calendar sync: across restarts', () => {
     const { storedValues, secretValues } = await started({ calendar })
     expect(storedValues.has('sync')).toBe(false)
     expect(JSON.parse(secretValues.get('sync')!)).toEqual({
-      meetingRules: 3,
-      syncToken: 'sync-0-1',
+      meetingRules: 4,
       fullSyncAt: NOW,
-      meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })],
-      allDay: []
+      calendars: [{ id: PRIMARY_CALENDAR, name: PRIMARY_CALENDAR, primary: true, ticked: true }],
+      synced: [
+        {
+          id: PRIMARY_CALENDAR,
+          syncToken: 'sync-0-1',
+          meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })],
+          allDay: []
+        }
+      ]
     })
   })
 
@@ -1139,5 +1153,169 @@ describe("google-calendar sync: today's agenda", () => {
     const day = { id: 'd', title: '', organizer: '', date: '2026-10-25', endDate: '2026-10-26' }
     expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 22, 59))).toBe(true)
     expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 23, 0))).toBe(false)
+  })
+})
+
+describe('google-calendar sync: the selected calendars', () => {
+  const WORK = 'me@work.example'
+  const query = (url: URL) => Object.fromEntries(url.searchParams)
+  const today = async (call: (channel: string) => unknown) => (await call(AGENDA_CHANNELS.today)) as TodayAgenda
+  const choices = async (call: (channel: string) => unknown) =>
+    (await call(CALENDAR_CHANNELS.calendars)) as CalendarChoice[]
+  /** A meeting as the work calendar has it: its own attendee is the work account. */
+  const workEvent = (id: string, start: number, responseStatus: 'accepted' | 'declined' = 'accepted') =>
+    event(id, start, {
+      attendees: [
+        { email: WORK, self: true, responseStatus },
+        { email: 'ada@example.com', organizer: true, responseStatus: 'accepted' }
+      ]
+    })
+  /** The account: the primary calendar, a ticked work one, an unticked one and a free/busy one. */
+  const account = () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const work = calendar.addCalendar({ id: WORK, summary: WORK, summaryOverride: 'Work' })
+    work.put(workEvent('review', NOW + 10 * MINUTE))
+    const birthdays = calendar.addCalendar({ id: 'birthdays', summary: 'Birthdays', selected: false })
+    birthdays.put(event('party', NOW + 10 * MINUTE))
+    calendar.addCalendar({ id: 'busy', summary: 'Busy', accessRole: 'freeBusyReader' })
+    return { calendar, work, birthdays }
+  }
+
+  it('alerts and lists today the events of every calendar ticked in Google Calendar', async () => {
+    const { calendar, work, birthdays } = account()
+    const { call, clock, alerted } = await started({ calendar })
+    expect(calendar.listRequests.map(query)).toEqual([
+      { minAccessRole: 'reader' },
+      { minAccessRole: 'reader', pageToken: '2' }
+    ])
+    expect(work.requests.map(query)).toEqual([
+      { singleEvents: 'true', timeMin: iso(DAY_START), timeMax: iso(NOW + 7 * DAY) }
+    ])
+    expect(birthdays.requests).toEqual([])
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup', 'review'])
+  })
+
+  it('syncs each calendar from its own sync token', async () => {
+    const { calendar, work } = account()
+    const { call, clock } = await started({ calendar })
+    work.put(workEvent('retro', NOW + HOUR))
+    await clock.advance(SYNC_MS)
+    expect(work.requests.map(query).at(-1)).toEqual({ singleEvents: 'true', syncToken: 'sync-0-1' })
+    expect(calendar.listRequests).toHaveLength(2)
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review', 'retro'])
+  })
+
+  it('shows and alerts an event in two selected calendars once', async () => {
+    const { calendar } = account()
+    calendar.put(event('review', NOW + 10 * MINUTE))
+    const { call, clock, alerted } = await started({ calendar })
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup', 'review'])
+  })
+
+  it('hides a work meeting declined from the work account, also when declined later', async () => {
+    const { calendar, work } = account()
+    work.put(workEvent('offsite', NOW + 2 * HOUR, 'declined'))
+    const { call, clock, alerted } = await started({ calendar })
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
+    work.put(workEvent('review', NOW + 10 * MINUTE, 'declined'))
+    await clock.advance(SYNC_MS)
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup'])
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('lists the calendars for Settings from Google: the primary first, the ticked ones selected', async () => {
+    const { calendar } = account()
+    const { call } = await started({ calendar })
+    calendar.addCalendar({ id: 'family', summary: 'Family', selected: false })
+    expect(await choices(call)).toEqual([
+      { id: PRIMARY_CALENDAR, name: PRIMARY_CALENDAR, primary: true, selected: true },
+      { id: 'birthdays', name: 'Birthdays', primary: false, selected: false },
+      { id: 'family', name: 'Family', primary: false, selected: false },
+      { id: WORK, name: 'Work', primary: false, selected: true }
+    ])
+  })
+
+  it('follows the ticks in Google Calendar until a calendar is selected here', async () => {
+    const { calendar } = account()
+    const { call } = await started({ calendar })
+    calendar.updateCalendar(WORK, { selected: false })
+    calendar.updateCalendar('birthdays', { selected: true })
+    await choices(call)
+    await flush()
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'party'])
+  })
+
+  it('alerts and lists the selected calendars only, at once and after a restart', async () => {
+    const { calendar } = account()
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.call(CALENDAR_CHANNELS.select, [PRIMARY_CALENDAR, 'birthdays'])
+    expect((await today(first.call)).timed.map((entry) => entry.id)).toEqual(['standup', 'party'])
+    await first.stop()
+
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE), offline: true })
+    expect((await choices(second.call)).filter((entry) => entry.selected).map((entry) => entry.id)).toEqual([
+      PRIMARY_CALENDAR,
+      'birthdays'
+    ])
+    await second.clock.advanceTo(NOW + 9 * MINUTE)
+    expect(second.alerted()).toEqual(['standup', 'party'])
+  })
+
+  it('stops alerting the events of a calendar as soon as it is no longer selected', async () => {
+    const { calendar } = account()
+    const { call, clock, alerted } = await started({ calendar, clock: fakeClock(NOW + 9 * MINUTE) })
+    expect(alerted()).toEqual(['standup', 'review'])
+    await call(CALENDAR_CHANNELS.select, [WORK])
+    expect(alerted()).toEqual(['review'])
+    await call(CALENDAR_CHANNELS.select, [])
+    expect(alerted()).toEqual([])
+    await clock.advance(SYNC_MS)
+    expect((await today(call)).timed).toEqual([])
+  })
+
+  it('refuses a selection that is not a list of the account\'s calendars, and keeps the current one', async () => {
+    const { calendar } = account()
+    const { call } = await started({ calendar })
+    await expect(call(CALENDAR_CHANNELS.select, ['busy'])).rejects.toThrow(
+      'Plugin "google-calendar" cannot select "busy": it is not one of the account\'s calendars.'
+    )
+    await expect(call(CALENDAR_CHANNELS.select, WORK)).rejects.toThrow(
+      `Plugin "google-calendar" cannot select ${JSON.stringify(WORK)}: the selection must be a list of calendar ids.`
+    )
+    expect((await choices(call)).filter((entry) => entry.selected).map((entry) => entry.id)).toEqual([
+      PRIMARY_CALENDAR,
+      WORK
+    ])
+  })
+
+  it('forgets the selection when signing out', async () => {
+    const { calendar } = account()
+    const { call } = await started({ calendar })
+    await call(CALENDAR_CHANNELS.select, ['birthdays'])
+    await call(ACCOUNT_CHANNELS.signOut)
+    expect(await choices(call)).toEqual([])
+    await call(ACCOUNT_CHANNELS.signIn)
+    await flush()
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
+  })
+
+  it('keeps syncing the other calendars when one fails, and tries that one again on the next tick', async () => {
+    const { calendar, work } = account()
+    work.fail({ status: 403, body: { error: { code: 403, message: 'Forbidden' } } })
+    const { call, clock, log } = await started({ calendar })
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup'])
+    expect(log.error).toHaveBeenCalledWith(
+      '[google-calendar] cannot sync the calendar "Work"',
+      expect.objectContaining({ message: 'Google Calendar answered HTTP 403: Forbidden' })
+    )
+    await clock.advance(SYNC_MS)
+    expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
   })
 })

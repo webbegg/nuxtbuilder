@@ -1,12 +1,20 @@
 import type { DesktopSecrets, DesktopStorage } from '@nuxtbuilder/kit/main'
 import { localDate, startOfLocalDay, type AllDayEvent } from './agenda'
 import type { RuntimeDeps } from './deps'
+import { byPrimaryThenName, calendarFromEntry, type CalendarChoice, type CalendarInfo, type CalendarListEntry } from './calendars'
 import { allDayEventFromEvent, meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
 
-/** The primary calendar's events (Google Calendar API v3 `events.list`). */
-export const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
+/** Google Calendar API v3. */
+export const CALENDAR_API = 'https://www.googleapis.com/calendar/v3'
+
+/** The account's calendars (`calendarList.list`). */
+export const CALENDAR_LIST_URL = `${CALENDAR_API}/users/me/calendarList`
+
+/** A calendar's events (`events.list`). */
+export const eventsUrl = (calendarId: string): string =>
+  `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`
 
 const DAY_MS = 24 * 60 * 60_000
 
@@ -41,8 +49,9 @@ const KEY = 'sync'
  * rules lists the window again: an incremental sync returns only changed events, so an event
  * the old rules skipped would stay missing. 2: events with no one else invited count. 3: the
  * window starts at the start of the local day, and all-day events are kept, for today's agenda.
+ * 4: every selected calendar is synced, not only the primary one.
  */
-const MEETING_RULES = 3
+const MEETING_RULES = 4
 
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
@@ -69,6 +78,18 @@ export interface CalendarSync {
    * and every `SYNC_INTERVAL_MS`.
    */
   start(): void
+  /**
+   * The account's calendars, listed again from Google when it can be reached, and whether each
+   * is selected; none while signed out. A newly selected calendar (ticked in Google Calendar)
+   * is synced right away.
+   */
+  calendars(): Promise<CalendarChoice[]>
+  /**
+   * Selects the calendars whose events alert and show in today's agenda, from then on instead
+   * of the ones ticked in Google Calendar, and syncs them. Rejects anything but a list of the
+   * account's calendar ids.
+   */
+  select(ids: unknown): Promise<void>
   /** Syncs now, when started (on wake from sleep). */
   sync(): Promise<void>
   /** Stops syncing and forgets the meetings and the sync token (call it once signed out). */
@@ -88,44 +109,60 @@ class SyncTokenExpired extends Error {}
 /** Google answers 401 when it no longer accepts the access token, even one not yet expired. */
 class AccessTokenRefused extends Error {}
 
-interface EventsPage {
-  items?: CalendarEvent[]
+interface Page<Item> {
+  items?: Item[]
   nextPageToken?: unknown
   nextSyncToken?: unknown
 }
 
 /**
- * What a sync leaves: the token for the next one, when the window was last listed, the meetings
- * (timed events, ended ones of today included) and the all-day events.
+ * What a sync left of one calendar: the token for its next sync, its meetings (timed events,
+ * ended ones of today included) and its all-day events.
  */
-interface SyncState {
+interface CalendarEvents {
   syncToken: string
-  fullSyncAt: number
   meetings: Map<string, Meeting>
   allDay: Map<string, AllDayEvent>
 }
 
-/** `SyncState` as stored. */
+/** What a sync leaves: when the window was last listed, and each synced calendar. */
+interface SyncState {
+  fullSyncAt: number
+  synced: Map<string, CalendarEvents>
+}
+
+/** `SyncState` as stored, with the account's calendars and the user's selection. */
 interface StoredState {
   meetingRules: number
-  syncToken: string
   fullSyncAt: number
-  meetings: Meeting[]
-  allDay: AllDayEvent[]
+  calendars: CalendarInfo[]
+  chosen?: string[]
+  synced: { id: string; syncToken: string; meetings: Meeting[]; allDay: AllDayEvent[] }[]
+}
+
+/** What `load` reads back. */
+interface Loaded {
+  state: SyncState
+  calendars: CalendarInfo[]
+  chosen: string[] | undefined
 }
 
 /**
- * Syncs the signed-in account's primary calendar into `meetings`. The first sync lists the
- * events from the start of the local day to `LOOK_AHEAD_MS` ahead of now (`singleEvents`, so each occurrence of a recurring
- * event is its own event) and keeps the `nextSyncToken` of the last page; later syncs send it
- * and apply only what changed: a qualifying event is set, anything else (cancelled, declined,
- * no longer qualifying) is removed. A 410 GONE answer runs a full sync instead, and so does a
- * day passing since the last one. A 401 refreshes the access token and runs the sync once more.
- * A failed sync (network, HTTP error, no access token) changes nothing and is tried again on
- * the next tick, or after `RETRY_INTERVAL_MS` when Google could not be reached at all. The
- * state is stored after each sync, so the last known meetings alert after a restart even
- * offline. `meetings` gets the meetings that have not ended; `events` also gives the ones that
- * ended today, and the all-day events, for today's agenda.
+ * Syncs the signed-in account's selected calendars into `meetings`: the ones the user selected
+ * here, or else the ones ticked in Google Calendar. A full sync lists the account's calendars
+ * (free/busy-only ones left out), then each selected calendar's events from the start of the
+ * local day to `LOOK_AHEAD_MS` ahead of now (`singleEvents`, so each occurrence of a recurring
+ * event is its own event), and keeps each calendar's `nextSyncToken`; later syncs send it and
+ * apply only what changed: a qualifying event is set, anything else (cancelled, declined, no
+ * longer qualifying) is removed. A 410 GONE answer lists that calendar's window again, and a
+ * day passing since the last full sync runs a full sync. A 401 refreshes the access token and
+ * runs the sync once more. A calendar that fails keeps what it had and is tried again on the
+ * next tick; when every selected calendar fails (network, HTTP error, no access token), the
+ * sync changes nothing and is tried again on the next tick, or after `RETRY_INTERVAL_MS` when
+ * Google could not be reached at all. The state is stored after each sync, so the last known
+ * meetings alert after a restart even offline. `meetings` gets the meetings that have not
+ * ended, an event in two selected calendars once; `events` also gives the ones that ended
+ * today, and the all-day events, for today's agenda.
  */
 export function createCalendarSync({
   meetings,
@@ -138,6 +175,10 @@ export function createCalendarSync({
   log
 }: CalendarSyncOptions): CalendarSync {
   let state: SyncState | undefined
+  /** The account's calendars, as last listed. */
+  let calendars: CalendarInfo[] = []
+  /** The calendars the user selected, or `undefined` to follow Google Calendar's ticks. */
+  let chosen: string[] | undefined
   /** Whether something may be stored, so a reset must delete it. */
   let stored = false
   let active = false
@@ -155,15 +196,23 @@ export function createCalendarSync({
     })
   }
 
-  /** Lists every page of `params`; resolves with every event and the next sync token. */
-  const listAll = async (
+  /** The selected calendars, primary first. */
+  const selected = (list: readonly CalendarInfo[] = calendars): CalendarInfo[] =>
+    list.filter((calendar) => (chosen ? chosen.includes(calendar.id) : calendar.ticked))
+
+  /**
+   * Lists every page of `url` with `params`; resolves with every item and the sync token of
+   * the last page, if any.
+   */
+  const listPages = async <Item>(
+    base: string,
     token: string,
     params: Record<string, string>
-  ): Promise<{ events: CalendarEvent[]; syncToken: string }> => {
-    const events: CalendarEvent[] = []
+  ): Promise<{ items: Item[]; syncToken: string | undefined }> => {
+    const items: Item[] = []
     let pageToken: string | undefined
     for (;;) {
-      const url = new URL(EVENTS_URL)
+      const url = new URL(base)
       for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
       if (pageToken !== undefined) url.searchParams.set('pageToken', pageToken)
       let response: Response
@@ -181,23 +230,40 @@ export function createCalendarSync({
         const reason = await googleReason(response)
         throw new Error(`Google Calendar answered HTTP ${response.status}${reason ? `: ${reason}` : ''}`)
       }
-      const page = (await response.json()) as EventsPage
-      events.push(...(Array.isArray(page.items) ? page.items : []))
-      if (typeof page.nextPageToken === 'string') {
-        pageToken = page.nextPageToken
-      } else if (typeof page.nextSyncToken === 'string') {
-        return { events, syncToken: page.nextSyncToken }
-      } else {
-        throw new Error('Google Calendar answered a page with neither nextPageToken nor nextSyncToken')
+      const page = (await response.json()) as Page<Item>
+      items.push(...(Array.isArray(page.items) ? page.items : []))
+      if (typeof page.nextPageToken !== 'string') {
+        return { items, syncToken: typeof page.nextSyncToken === 'string' ? page.nextSyncToken : undefined }
       }
+      pageToken = page.nextPageToken
     }
+  }
+
+  /** The account's calendars it can read events of, primary first. */
+  const listCalendars = async (token: string): Promise<CalendarInfo[]> => {
+    const { items } = await listPages<CalendarListEntry>(CALENDAR_LIST_URL, token, { minAccessRole: 'reader' })
+    const list = items.flatMap((entry) => calendarFromEntry(entry) ?? [])
+    return [...new Map(list.map((calendar) => [calendar.id, calendar])).values()].sort(byPrimaryThenName)
+  }
+
+  /** Lists every page of a calendar's events; resolves with every event and the next sync token. */
+  const listEvents = async (
+    calendarId: string,
+    token: string,
+    params: Record<string, string>
+  ): Promise<{ events: CalendarEvent[]; syncToken: string }> => {
+    const { items, syncToken } = await listPages<CalendarEvent>(eventsUrl(calendarId), token, params)
+    if (syncToken === undefined) {
+      throw new Error('Google Calendar answered a page with neither nextPageToken nor nextSyncToken')
+    }
+    return { events: items, syncToken }
   }
 
   /**
    * Applies `events` (changed or listed) to `into`: a qualifying event is set, as a meeting or
    * an all-day event, and removed from the other map; any other event is removed from both.
    */
-  const apply = (into: Pick<SyncState, 'meetings' | 'allDay'>, events: readonly CalendarEvent[]): void => {
+  const apply = (into: Pick<CalendarEvents, 'meetings' | 'allDay'>, events: readonly CalendarEvent[]): void => {
     for (const event of events) {
       const meeting = meetingFromEvent(event)
       const allDay = meeting ? undefined : allDayEventFromEvent(event)
@@ -209,34 +275,80 @@ export function createCalendarSync({
     }
   }
 
-  /** Lists the look-ahead window from the start of the local day: every event, and a new sync token. */
-  const fullSync = async (token: string): Promise<SyncState> => {
-    const at = now()
-    const { events, syncToken } = await listAll(token, {
+  /** Lists a calendar's window from the start of the local day: every event, and a new sync token. */
+  const listWindow = async (calendarId: string, token: string, at: number): Promise<CalendarEvents> => {
+    const { events, syncToken } = await listEvents(calendarId, token, {
       singleEvents: 'true',
       timeMin: new Date(startOfLocalDay(at)).toISOString(),
       timeMax: new Date(at + LOOK_AHEAD_MS).toISOString()
     })
     const next = { meetings: new Map<string, Meeting>(), allDay: new Map<string, AllDayEvent>() }
     apply(next, events)
-    return { syncToken, fullSyncAt: at, ...next }
+    return { syncToken, ...next }
   }
 
-  /** Fetches what changed since the last sync; an expired token falls back to a full sync. */
-  const fetchChanges = async (token: string): Promise<SyncState> => {
-    if (!state || now() - state.fullSyncAt >= FULL_SYNC_EVERY_MS) return fullSync(token)
+  /** Fetches what changed in a calendar since `last`; an expired token lists its window again. */
+  const syncCalendar = async (
+    calendarId: string,
+    token: string,
+    at: number,
+    last: CalendarEvents | undefined
+  ): Promise<CalendarEvents> => {
+    if (!last) return listWindow(calendarId, token, at)
     try {
-      const { events, syncToken } = await listAll(token, {
+      const { events, syncToken } = await listEvents(calendarId, token, {
         singleEvents: 'true',
-        syncToken: state.syncToken
+        syncToken: last.syncToken
       })
-      const next = { meetings: new Map(state.meetings), allDay: new Map(state.allDay) }
+      const next = { meetings: new Map(last.meetings), allDay: new Map(last.allDay) }
       apply(next, events)
-      return { syncToken, fullSyncAt: state.fullSyncAt, ...next }
+      return { syncToken, ...next }
     } catch (error) {
-      if (error instanceof SyncTokenExpired) return fullSync(token)
+      if (error instanceof SyncTokenExpired) return listWindow(calendarId, token, at)
       throw error
     }
+  }
+
+  /**
+   * Syncs the selected calendars, after listing the account's calendars on a full sync. A
+   * calendar that fails keeps what it had, unless they all fail; Google being unreachable or
+   * refusing the access token fails the whole sync.
+   */
+  const fetchChanges = async (token: string): Promise<{ state: SyncState; calendars?: CalendarInfo[] }> => {
+    const at = now()
+    const full = !state || at - state.fullSyncAt >= FULL_SYNC_EVERY_MS
+    const listed = full ? await listCalendars(token) : undefined
+    const synced = new Map<string, CalendarEvents>()
+    const failures: { calendar: CalendarInfo; error: unknown }[] = []
+    const chosenCalendars = selected(listed)
+    for (const calendar of chosenCalendars) {
+      const last = state?.synced.get(calendar.id)
+      try {
+        synced.set(calendar.id, await syncCalendar(calendar.id, token, at, full ? undefined : last))
+      } catch (error) {
+        if (error instanceof GoogleUnreachable || error instanceof AccessTokenRefused) throw error
+        failures.push({ calendar, error })
+        if (last) synced.set(calendar.id, last)
+      }
+    }
+    if (failures.length > 0 && failures.length === chosenCalendars.length) throw failures[0]!.error
+    for (const { calendar, error } of failures) {
+      log.error(`[google-calendar] cannot sync the calendar ${JSON.stringify(calendar.name)}`, error)
+    }
+    return { state: { fullSyncAt: full ? at : state!.fullSyncAt, synced }, calendars: listed }
+  }
+
+  /** The timed and all-day events of the selected calendars, each event once. */
+  const union = (): { timed: Meeting[]; allDay: AllDayEvent[] } => {
+    const timed = new Map<string, Meeting>()
+    const allDay = new Map<string, AllDayEvent>()
+    for (const calendar of selected()) {
+      const events = state?.synced.get(calendar.id)
+      if (!events) continue
+      for (const [id, meeting] of events.meetings) if (!timed.has(id)) timed.set(id, meeting)
+      for (const [id, event] of events.allDay) if (!allDay.has(id)) allDay.set(id, event)
+    }
+    return { timed: [...timed.values()], allDay: [...allDay.values()] }
   }
 
   /** Drops the events that ended before today, and shows the meetings that have not ended. */
@@ -245,23 +357,30 @@ export function createCalendarSync({
     const at = now()
     const dayStart = startOfLocalDay(at)
     const today = localDate(at)
-    for (const [id, meeting] of state.meetings) {
-      if (meeting.end <= dayStart) state.meetings.delete(id)
+    for (const events of state.synced.values()) {
+      for (const [id, meeting] of events.meetings) {
+        if (meeting.end <= dayStart) events.meetings.delete(id)
+      }
+      for (const [id, event] of events.allDay) {
+        if (event.endDate <= today) events.allDay.delete(id)
+      }
     }
-    for (const [id, event] of state.allDay) {
-      if (event.endDate <= today) state.allDay.delete(id)
-    }
-    meetings.replace([...state.meetings.values()].filter((meeting) => meeting.end > at))
+    meetings.replace(union().timed.filter((meeting) => meeting.end > at))
   }
 
   const save = (): void => {
     if (!state) return
     const value: StoredState = {
       meetingRules: MEETING_RULES,
-      syncToken: state.syncToken,
       fullSyncAt: state.fullSyncAt,
-      meetings: [...state.meetings.values()],
-      allDay: [...state.allDay.values()]
+      calendars,
+      chosen,
+      synced: [...state.synced].map(([id, events]) => ({
+        id,
+        syncToken: events.syncToken,
+        meetings: [...events.meetings.values()],
+        allDay: [...events.allDay.values()]
+      }))
     }
     stored = true
     write(() => secrets.set(KEY, JSON.stringify(value)), 'cannot save the synced meetings')
@@ -272,7 +391,7 @@ export function createCalendarSync({
     try {
       const token = await accessToken()
       if (token === undefined) return
-      let next: SyncState
+      let next: Awaited<ReturnType<typeof fetchChanges>>
       try {
         next = await fetchChanges(token)
       } catch (error) {
@@ -284,7 +403,8 @@ export function createCalendarSync({
       }
       unreachable = false
       if (started !== generation || !active) return
-      state = next
+      state = next.state
+      if (next.calendars) calendars = next.calendars
       publish()
       save()
     } catch (error) {
@@ -316,6 +436,14 @@ export function createCalendarSync({
     return current
   }
 
+  const choices = (): CalendarChoice[] => {
+    const ids = new Set(selected().map((calendar) => calendar.id))
+    return calendars.map(({ id, name, primary }) => ({ id, name, primary, selected: ids.has(id) }))
+  }
+
+  /** Whether a selected calendar has not been synced yet. */
+  const unsynced = (): boolean => selected().some((calendar) => !state?.synced.has(calendar.id))
+
   return {
     async load() {
       write(() => storage.delete(KEY), 'cannot delete the meetings an earlier version stored unencrypted')
@@ -328,7 +456,10 @@ export function createCalendarSync({
         return
       }
       stored = value !== undefined
-      state = value === undefined ? undefined : parseState(parseJson(value))
+      const loaded = value === undefined ? undefined : parseState(parseJson(value))
+      state = loaded?.state
+      calendars = loaded?.calendars ?? []
+      chosen = loaded?.chosen
     },
     start() {
       if (active) return void sync()
@@ -336,14 +467,54 @@ export function createCalendarSync({
       publish()
       void sync()
     },
+    async calendars() {
+      if (!active) return choices()
+      const started = generation
+      try {
+        const token = await accessToken()
+        if (token === undefined) return choices()
+        const listed = await listCalendars(token)
+        if (started !== generation || !active) return choices()
+        calendars = listed
+      } catch (error) {
+        log.error('[google-calendar] cannot list the calendars', error)
+        return choices()
+      }
+      publish()
+      save()
+      if (unsynced()) void sync()
+      return choices()
+    },
+    async select(ids) {
+      if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) {
+        throw new Error(
+          `Plugin "google-calendar" cannot select ${JSON.stringify(ids)}: the selection must be a list of calendar ids.`
+        )
+      }
+      const unknown = ids.find((id) => !calendars.some((calendar) => calendar.id === id))
+      if (unknown !== undefined) {
+        throw new Error(
+          `Plugin "google-calendar" cannot select ${JSON.stringify(unknown)}: it is not one of the account's calendars.`
+        )
+      }
+      chosen = [...new Set(ids)]
+      publish()
+      save()
+      if (!unsynced()) return
+      // A sync under way started before the selection: one more syncs the new calendars.
+      await running
+      await sync()
+    },
     sync,
     reset() {
       active = false
       generation++
       running = undefined
       schedule()
-      if (state && state.meetings.size > 0) meetings.replace([])
+      if (meetings.current().length > 0) meetings.replace([])
       state = undefined
+      calendars = []
+      chosen = undefined
       if (stored) {
         stored = false
         write(() => secrets.delete(KEY), 'cannot forget the synced meetings')
@@ -356,7 +527,7 @@ export function createCalendarSync({
       await writes
     },
     events() {
-      return state ? { timed: [...state.meetings.values()], allDay: [...state.allDay.values()] } : { timed: [], allDay: [] }
+      return union()
     }
   }
 }
@@ -408,24 +579,64 @@ const isAllDayEvent = (value: unknown): value is AllDayEvent => {
   )
 }
 
-/**
- * The stored state, or `undefined` when it is missing or not understood (a full sync follows).
- * A state from other meeting rules keeps its meetings, so they alert while Google cannot be
- * reached, but is due a full sync; one from before the agenda has no all-day events.
- */
-function parseState(value: unknown): SyncState | undefined {
+const isCalendarInfo = (value: unknown): value is CalendarInfo => {
+  if (typeof value !== 'object' || value === null) return false
+  const calendar = value as Record<string, unknown>
+  return (
+    typeof calendar.id === 'string' &&
+    typeof calendar.name === 'string' &&
+    typeof calendar.primary === 'boolean' &&
+    typeof calendar.ticked === 'boolean'
+  )
+}
+
+/** One calendar's stored events, or `undefined` when they are not understood. */
+function parseEvents(value: unknown): CalendarEvents | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { meetingRules, syncToken, fullSyncAt, meetings, allDay = [] } = value as Partial<Record<keyof StoredState, unknown>>
-  if (typeof syncToken !== 'string' || !Number.isFinite(fullSyncAt) || !Array.isArray(meetings)) {
-    return undefined
-  }
-  if (!meetings.every(isMeeting) || !Array.isArray(allDay) || !allDay.every(isAllDayEvent)) {
-    return undefined
-  }
+  const { syncToken, meetings, allDay = [] } = value as Record<string, unknown>
+  if (typeof syncToken !== 'string' || !Array.isArray(meetings) || !meetings.every(isMeeting)) return undefined
+  if (!Array.isArray(allDay) || !allDay.every(isAllDayEvent)) return undefined
   return {
     syncToken,
-    fullSyncAt: meetingRules === MEETING_RULES ? (fullSyncAt as number) : 0,
     meetings: new Map(meetings.map((meeting) => [meeting.id, meeting])),
     allDay: new Map(allDay.map((event) => [event.id, event]))
   }
+}
+
+/** Before calendars were selected (rules 1-3), only the primary calendar was synced. */
+const EARLIER_PRIMARY: CalendarInfo = { id: 'primary', name: 'Primary', primary: true, ticked: true }
+
+/**
+ * The stored state, or `undefined` when it is missing or not understood (a full sync follows).
+ * A state from other meeting rules keeps its meetings, so they alert while Google cannot be
+ * reached, but is due a full sync; one from before the agenda has no all-day events, and one
+ * from before calendars were selected holds the primary calendar's alone.
+ */
+function parseState(value: unknown): Loaded | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const stored = value as Record<string, unknown>
+  if (!Number.isFinite(stored.fullSyncAt)) return undefined
+  const fullSyncAt = stored.meetingRules === MEETING_RULES ? (stored.fullSyncAt as number) : 0
+  if (!('synced' in stored)) {
+    const primary = parseEvents(stored)
+    if (!primary) return undefined
+    return {
+      state: { fullSyncAt: 0, synced: new Map([[EARLIER_PRIMARY.id, primary]]) },
+      calendars: [EARLIER_PRIMARY],
+      chosen: undefined
+    }
+  }
+  const { calendars, chosen, synced } = stored
+  if (!Array.isArray(calendars) || !calendars.every(isCalendarInfo) || !Array.isArray(synced)) return undefined
+  if (chosen !== undefined && !(Array.isArray(chosen) && chosen.every((id) => typeof id === 'string'))) {
+    return undefined
+  }
+  const entries = new Map<string, CalendarEvents>()
+  for (const entry of synced) {
+    const id = (entry as { id?: unknown } | null)?.id
+    const events = parseEvents(entry)
+    if (typeof id !== 'string' || !events) return undefined
+    entries.set(id, events)
+  }
+  return { state: { fullSyncAt, synced: entries }, calendars, chosen }
 }
