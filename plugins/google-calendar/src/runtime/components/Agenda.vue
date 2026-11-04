@@ -1,17 +1,16 @@
 <script setup lang="ts">
 // <GoogleCalendarAgenda> (registered with `ctx.addComponentsDir` in module.ts): the day dashboard
-// of the signed-in Google account, for an app page such as Indaface's Home. A greeting, then the
-// Now / Next card above the day at a glance, beside an hour grid of today or tomorrow. The main
+// of the signed-in Google account, for an app page such as Indaface's Home: the Now / Next card
+// above the day at a glance, beside an hour grid of today or tomorrow. The main
 // module pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
 // and every 30 seconds, which also moves the finished, now and next marks along.
 import { ACCOUNT_CHANNELS, requestAccount, type AccountChannel, type GoogleAccount } from '../../account'
 import { AGENDA_CHANNELS, startOfLocalDay, startOfNextLocalDay, type AgendaChannel, type TodayAgenda } from '../../agenda'
-import { greeting, isDayDone } from '../../day-view'
+import { isDayDone } from '../../day-view'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import DayGlance from '../agenda/DayGlance.vue'
 import HourGrid from '../agenda/HourGrid.vue'
 import NowCard from '../agenda/NowCard.vue'
-import { dayLabel } from '../agenda/format'
 
 const REFRESH_MS = 30_000
 
@@ -84,22 +83,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- On wide windows it fills the page's height (at least the left column's), and the hour grid
+       scrolls within it. -->
   <div
-    class="space-y-6"
+    class="flex flex-col gap-6 lg:flex-1"
     data-test="agenda"
   >
-    <div class="text-center">
-      <h1
-        class="text-3xl font-semibold"
-        data-test="agenda-greeting"
-      >
-        {{ greeting(now) }}
-      </h1>
-      <p class="mt-1 text-sm text-muted">
-        {{ dayLabel.format(now) }}
-      </p>
-    </div>
-
     <UCard v-if="loadError || (account && !signedIn)">
       <p
         v-if="loadError"
@@ -143,7 +132,7 @@ onBeforeUnmount(() => {
 
     <div
       v-else-if="signedIn && today"
-      class="grid items-start gap-6 lg:grid-cols-[1fr_1.2fr]"
+      class="grid gap-6 lg:flex-1 lg:grid-cols-[1fr_1.2fr]"
     >
       <div class="space-y-6">
         <NowCard
@@ -165,14 +154,17 @@ onBeforeUnmount(() => {
           :now="now"
         />
       </div>
-      <HourGrid
-        :today="today"
-        :tomorrow="tomorrow"
-        :today-start="todayStart"
-        :now="now"
-        :busy="busy"
-        @join="join"
-      />
+      <div class="relative lg:min-h-96">
+        <HourGrid
+          class="lg:absolute lg:inset-0"
+          :today="today"
+          :tomorrow="tomorrow"
+          :today-start="todayStart"
+          :now="now"
+          :busy="busy"
+          @join="join"
+        />
+      </div>
     </div>
 
     <p

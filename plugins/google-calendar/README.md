@@ -47,8 +47,6 @@ page such as Indaface's Home.
 is a day dashboard in the system's time zone. "Regular" events below are the ones that are not
 Google's special events (out of office, working location, focus time).
 
-- **Greeting** for the time of day: Good morning (5:00–12:00), Good afternoon (12:00–18:00), else
-  Have a wonderful evening, with today's date.
 - **Now / Next card**: the regular event under way (with how long until it ends and a progress
   bar), or else the next one (with how long until it starts), its time and organizer, and a big
   **Join** when it has a video link. Other events under way, or starting with it, are listed
@@ -64,6 +62,9 @@ Google's special events (out of office, working location, focus time).
   All-day events, and special events that start before the day or end after it, are bands above
   the grid ("Out of office · from 18:00", "until 9:30"; the same title and span merge as "×2").
   Once today's regular events are over, it shows Tomorrow on its own; the toggle still switches.
+- `greeting(now)` (export `@nuxtbuilder/plugin-google-calendar/day-view`) gives the greeting for the
+  time of day, which Indaface's Home shows in its bar with the date: Good morning (5:00–12:00), Good
+  afternoon (12:00–18:00), else Have a wonderful evening.
 - Signed out, signing in or unconfigured, it shows a sign-in prompt, as Settings → General does;
   a failed load shows its error. Declined and cancelled events are not listed.
 

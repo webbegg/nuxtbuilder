@@ -165,6 +165,17 @@ export function greeting(now: number): string {
   return hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Have a wonderful evening'
 }
 
+/**
+ * Where `at` sits on the local day that starts at `day`, in clock hours (10:30 is 10.5), clipped to
+ * 0..24. It reads the clock, not the time since midnight, so DST days place events on their hour.
+ */
+export function clockHour(at: number, day: number): number {
+  if (at <= day) return 0
+  if (at >= startOfNextLocalDay(day)) return 24
+  const date = new Date(at)
+  return date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
+}
+
 /** A duration as "45 min", "1 h" or "1 h 30 min", rounded to the minute (never negative). */
 export function duration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / MINUTE))

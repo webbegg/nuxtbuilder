@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgendaTimedEvent, AgendaStatus } from './agenda'
-import { daySummary, duration, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
+import { clockHour, daySummary, duration, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
 
 // TZ is Europe/Madrid (vitest.config.ts): 2026-11-04 is UTC+1.
 const MINUTE = 60_000
@@ -204,5 +204,21 @@ describe('google-calendar day view: durations', () => {
       '1 h 30 min',
       '0 min'
     ])
+  })
+})
+
+describe('google-calendar day view: where a time sits on the day', () => {
+  it('reads the local clock, so DST days place events on their hour', () => {
+    const fallBack = Date.UTC(2026, 9, 24, 22, 0) // 2026-10-25 00:00 local, a 25-hour day
+    const springForward = Date.UTC(2026, 2, 28, 23, 0) // 2026-03-29 00:00 local, a 23-hour day
+    expect(clockHour(Date.UTC(2026, 9, 25, 9, 0), fallBack)).toBe(10) // 10:00 local
+    expect(clockHour(Date.UTC(2026, 2, 29, 8, 0), springForward)).toBe(10) // 10:00 local
+    expect(clockHour(at(9, 30), DAY)).toBe(9.5)
+  })
+
+  it('clips to the day: 0 before it, 24 from the next day on', () => {
+    expect(clockHour(at(-2), DAY)).toBe(0)
+    expect(clockHour(NEXT_DAY, DAY)).toBe(24)
+    expect(clockHour(at(26), DAY)).toBe(24)
   })
 })
