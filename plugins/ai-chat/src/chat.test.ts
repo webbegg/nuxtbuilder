@@ -200,6 +200,17 @@ describe('ai-chat turns', () => {
     expect(events()).toContainEqual({ type: 'turn-end', status: 'completed' })
   })
 
+  it("passes no empty CLAUDE_CONFIG_DIR on the login, so the agent uses ~/.claude like a chat's delete", async () => {
+    // The agent reads an empty one as a folder relative to the chat's working folder.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
+    const query = replying('Hello!')
+    const { send } = await setup(query, { key: null })
+
+    expect(await send('Hi')).toEqual({ status: 'completed' })
+
+    expect(query.mock.calls[0]![0].options.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+  })
+
   it('stops a running turn, which ends as stopped without an error', async () => {
     const { send, call, events } = await setup(hanging())
     const turn = send('Write a long story')

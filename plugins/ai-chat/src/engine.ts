@@ -59,6 +59,9 @@ export function agentEnvironment(
   for (const name of HOST_SESSION_VARIABLES) delete env[name]
   if (apiKey === undefined) {
     delete env.ANTHROPIC_API_KEY
+    // The agent reads an empty one as a folder relative to the chat's working folder; unset,
+    // it uses ~/.claude, where a chat's delete looks too (`userClaudeConfigFolder`).
+    if (env.CLAUDE_CONFIG_DIR === '') delete env.CLAUDE_CONFIG_DIR
     return env
   }
   for (const name of OTHER_CREDENTIALS) delete env[name]
