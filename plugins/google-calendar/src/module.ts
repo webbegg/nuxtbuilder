@@ -2,10 +2,11 @@ import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { ACCOUNT_CHANNELS } from './account'
 import { AGENDA_CHANNELS } from './agenda'
 import { CHANNELS } from './alert'
+import { CALENDAR_CHANNELS } from './calendars'
 import type { GoogleCalendarOptions } from './options'
 
 // Alerts you one minute before a meeting starts, in an always-on-top window. The meetings
-// are synced from the signed-in Google account's primary calendar (see `sync.ts`). The app
+// are synced from the signed-in Google account's selected calendars (see `sync.ts`). The app
 // sets the OAuth client in its `nuxt.config` under `googleCalendar` (see `options.ts`).
 export default defineDesktopPlugin<GoogleCalendarOptions>({
   meta: {
@@ -21,6 +22,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
       CHANNELS.dismiss,
       AGENDA_CHANNELS.today,
       AGENDA_CHANNELS.join,
+      CALENDAR_CHANNELS.calendars,
+      CALENDAR_CHANNELS.select,
       ACCOUNT_CHANNELS.account,
       ACCOUNT_CHANNELS.signIn,
       ACCOUNT_CHANNELS.signOut
@@ -31,7 +34,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
     // The alert window's page, `ALERT_ROUTE` (/google-calendar/alert): no app shell.
     ctx.addAlertPage('alert', './runtime/pages/alert.vue')
 
-    // The Google account in Settings → General: its email with Sign out, or Sign in.
+    // The Google account in Settings → General: its email with Sign out, or Sign in, and the
+    // calendars whose events alert and show in the agenda.
     ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
 
     // components/Agenda.vue becomes <GoogleCalendarAgenda>: today's events, for an app page.
