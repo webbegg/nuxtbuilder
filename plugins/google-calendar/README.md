@@ -99,7 +99,9 @@ each occurrence of a recurring event is its own event), with the session's acces
     ticked in Google Calendar since then syncs at once. Offline, it answers the ones last listed.
   - `plugin:google-calendar:select-calendars` (with a list of calendar ids) selects them. The
     meetings of a calendar no longer selected stop alerting at once, and a newly selected one
-    syncs at once. Anything but a list of the account's calendar ids is refused.
+    syncs at once. Anything but a list of the account's calendar ids is refused, and so is any
+    selection before Google has listed the calendars (right after an upgrade from a sync stored
+    before calendars were selected, while offline): Settings then shows no calendars.
 - **Merged.** Alerts and today's agenda show the events of every selected calendar. An event in
   two of them (an invitation on both the primary and the work calendar) shows and alerts once.
   Each calendar's own copy decides "declined by me", so a work meeting declined from the work

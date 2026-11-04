@@ -436,9 +436,16 @@ export function createCalendarSync({
     return current
   }
 
+  /**
+   * The calendars the user can select: the ones Google listed, never the stand-in for the
+   * primary calendar of a sync stored before calendars were selected (`EARLIER_PRIMARY`), whose
+   * id the next full sync replaces with the real one.
+   */
+  const offered = (): CalendarInfo[] => calendars.filter((calendar) => calendar !== EARLIER_PRIMARY)
+
   const choices = (): CalendarChoice[] => {
     const ids = new Set(selected().map((calendar) => calendar.id))
-    return calendars.map(({ id, name, primary }) => ({ id, name, primary, selected: ids.has(id) }))
+    return offered().map(({ id, name, primary }) => ({ id, name, primary, selected: ids.has(id) }))
   }
 
   /** Whether a selected calendar has not been synced yet. */
@@ -491,7 +498,10 @@ export function createCalendarSync({
           `Plugin "google-calendar" cannot select ${JSON.stringify(ids)}: the selection must be a list of calendar ids.`
         )
       }
-      const unknown = ids.find((id) => !calendars.some((calendar) => calendar.id === id))
+      if (offered().length === 0) {
+        throw new Error('Plugin "google-calendar" cannot select calendars: Google has not listed the account\'s calendars yet.')
+      }
+      const unknown = ids.find((id) => !offered().some((calendar) => calendar.id === id))
       if (unknown !== undefined) {
         throw new Error(
           `Plugin "google-calendar" cannot select ${JSON.stringify(unknown)}: it is not one of the account's calendars.`

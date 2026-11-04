@@ -1319,3 +1319,30 @@ describe('google-calendar sync: the selected calendars', () => {
     expect((await today(call)).timed.map((entry) => entry.id)).toEqual(['standup', 'review'])
   })
 })
+
+describe('google-calendar sync: a selection made before the first sync after the upgrade', () => {
+  /** A sync stored before calendars were selected: the primary calendar only. */
+  const legacy = () =>
+    new Map([['sync', JSON.stringify({ meetingRules: 3, syncToken: 'old', fullSyncAt: NOW - HOUR, meetings: [], allDay: [] })]])
+
+  it('keeps alerting the primary calendar once Google can be reached', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const { call, clock, network, alerted } = await started({ calendar, secretValues: legacy(), offline: true })
+    await Promise.resolve(call(CALENDAR_CHANNELS.select, [])).catch(() => undefined)
+    await Promise.resolve(call(CALENDAR_CHANNELS.select, ['primary'])).catch(() => undefined)
+    network.offline = false
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('offers no calendars to select until Google lists them', async () => {
+    const { call } = await started({ secretValues: legacy(), offline: true })
+    expect(await call(CALENDAR_CHANNELS.calendars)).toEqual([])
+    for (const ids of [['primary'], []]) {
+      await expect(call(CALENDAR_CHANNELS.select, ids)).rejects.toThrow(
+        'Plugin "google-calendar" cannot select calendars: Google has not listed the account\'s calendars yet.'
+      )
+    }
+  })
+})
