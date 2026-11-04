@@ -1,7 +1,7 @@
 // Git checkpoints of a linked folder: a snapshot of its files before and after a turn, the
 // files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js`.
 // Main module only: it runs the `git` program (`git.ts`).
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { isObjectId, type ChangedFile, type FilesChangedEvent } from './changes'
@@ -30,15 +30,28 @@ export async function snapshot(cwd: string): Promise<string | null> {
   const env = { GIT_INDEX_FILE: join(dir, 'index') }
   try {
     // Copying the real index keeps git's stat cache, so unchanged files are not re-hashed.
-    await copyFile(isAbsolute(indexPath) ? indexPath : join(cwd, indexPath), env.GIT_INDEX_FILE).catch(
-      () => {}
-    )
+    await copyIndex(isAbsolute(indexPath) ? indexPath : join(cwd, indexPath), env.GIT_INDEX_FILE)
     await git(cwd, ['add', '-A', '--', '.'], { env })
     return (await git(cwd, ['write-tree'], { env })).trim()
   } catch {
     return null
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Copies the index at `from` to `to`, with its time: git re-reads a file whose stat matches its
+ * entry only when the file is not older than the index file ("racy git"), so a copy dated now
+ * would hide an edit that kept a file's size and time. No index (a new repository) copies nothing.
+ */
+async function copyIndex(from: string, to: string): Promise<void> {
+  try {
+    await copyFile(from, to)
+    const { atime, mtime } = await stat(from)
+    await utimes(to, atime, mtime)
+  } catch {
+    await rm(to, { force: true })
   }
 }
 
