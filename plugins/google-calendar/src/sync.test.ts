@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeClock, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS } from './account'
-import { AGENDA_CHANNELS, isAllDayToday, isToday, todayAgenda, type TodayAgenda } from './agenda'
+import { AGENDA_CHANNELS, isAllDayToday, isToday, todayAgenda, tomorrowAgenda, type TodayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
 import {
@@ -1153,6 +1153,73 @@ describe("google-calendar sync: today's agenda", () => {
     const day = { id: 'd', title: '', organizer: '', date: '2026-10-25', endDate: '2026-10-26' }
     expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 22, 59))).toBe(true)
     expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 23, 0))).toBe(false)
+  })
+})
+
+describe("google-calendar sync: tomorrow's agenda", () => {
+  const allDay = (date: string, endDate: string) => ({ start: { date }, end: { date: endDate } })
+  const tomorrow = async (call: (channel: string) => unknown) =>
+    (await call(AGENDA_CHANNELS.tomorrow)) as TodayAgenda
+
+  it("lists tomorrow's events from local midnight to midnight: all-day ones, then timed ones in order, none Next", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('today', NOW + HOUR))
+    calendar.put(event('retro', DAY_START + DAY + 16 * HOUR, { hangoutLink: undefined })) // 16:00 tomorrow
+    calendar.put(event('daily', DAY_START + DAY + 10 * HOUR)) // 10:00 tomorrow
+    calendar.put(event('night', DAY_START + DAY - 15 * MINUTE)) // 23:45 today → 00:15 tomorrow
+    calendar.put(event('after', DAY_START + 2 * DAY + 30 * MINUTE)) // 00:30 the day after
+    calendar.put(event('trip', 0, { summary: 'Trip', ...allDay('2026-11-04', '2026-11-06') }))
+    calendar.put(event('offsite', 0, { summary: 'Offsite', ...allDay('2026-11-03', '2026-11-04') }))
+    const { call } = await started({ calendar })
+    expect(await tomorrow(call)).toEqual({
+      allDay: [{ id: 'trip', title: 'Trip', organizer: 'Ada Lovelace' }],
+      timed: [
+        { id: 'night', title: 'Meeting night', organizer: 'Ada Lovelace', start: DAY_START + DAY - 15 * MINUTE, end: DAY_START + DAY + 15 * MINUTE, joinable: true, status: 'later' },
+        { id: 'daily', title: 'Meeting daily', organizer: 'Ada Lovelace', start: DAY_START + DAY + 10 * HOUR, end: DAY_START + DAY + 10 * HOUR + 30 * MINUTE, joinable: true, status: 'later' },
+        { id: 'retro', title: 'Meeting retro', organizer: 'Ada Lovelace', start: DAY_START + DAY + 16 * HOUR, end: DAY_START + DAY + 16 * HOUR + 30 * MINUTE, joinable: false, status: 'later' }
+      ]
+    })
+    // Today's agenda is unchanged: 'night' overlaps both days.
+    expect(((await call(AGENDA_CHANNELS.today)) as TodayAgenda).timed.map((entry) => `${entry.id}:${entry.status}`)).toEqual([
+      'today:next',
+      'night:later'
+    ])
+  })
+
+  it("marks Google's special events as special, today and tomorrow; regular events carry no mark", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    // Out of office from 18:00 today to 09:30 tomorrow, as Google returns a timed one.
+    calendar.put(
+      event('ooo', DAY_START + 18 * HOUR, {
+        summary: 'Out of office',
+        eventType: 'outOfOffice',
+        attendees: undefined,
+        end: { dateTime: iso(DAY_START + DAY + 9 * HOUR + 30 * MINUTE) }
+      })
+    )
+    calendar.put(event('home', 0, { summary: 'Home', eventType: 'workingLocation', ...allDay('2026-11-03', '2026-11-05') }))
+    const { call } = await started({ calendar })
+    const marks = (agenda: TodayAgenda) => [
+      ...agenda.allDay.map((entry) => `${entry.id}:${entry.special ?? '-'}`),
+      ...agenda.timed.map((entry) => `${entry.id}:${entry.special ?? '-'}`)
+    ]
+    expect(marks((await call(AGENDA_CHANNELS.today)) as TodayAgenda)).toEqual(['home:true', 'standup:-', 'ooo:true'])
+    expect(marks(await tomorrow(call))).toEqual(['home:true', 'ooo:true'])
+  })
+
+  it("takes tomorrow's events out of the ones it is given", async () => {
+    const meeting = (id: string, start: number) => ({ id, title: id, organizer: '', start, end: start + 30 * MINUTE })
+    const agenda = tomorrowAgenda([meeting('today', NOW + HOUR), meeting('tomorrow', DAY_START + DAY + 9 * HOUR)], [], NOW)
+    expect(agenda.timed.map((entry) => entry.id)).toEqual(['tomorrow'])
+  })
+
+  it('counts tomorrow by the calendar across the end of summer time (a 25-hour day)', () => {
+    const evening = Date.UTC(2026, 9, 24, 20, 0) // 22:00 in Madrid, the day before summer time ends
+    const meeting = (id: string, start: number) => ({ id, title: id, organizer: '', start, end: start + 30 * MINUTE })
+    const late = meeting('late', Date.UTC(2026, 9, 25, 22, 30)) // 23:30 on the 25-hour day
+    const after = meeting('after', Date.UTC(2026, 9, 25, 23, 30)) // 00:30 the day after
+    expect(tomorrowAgenda([late, after], [], evening).timed.map((entry) => entry.id)).toEqual(['late'])
   })
 })
 

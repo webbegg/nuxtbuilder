@@ -4,6 +4,8 @@ import type { Meeting } from './meetings'
 export const AGENDA_CHANNELS = {
   /** Resolves with today's events, as `TodayAgenda`. */
   today: 'plugin:google-calendar:today',
+  /** Resolves with tomorrow's events, as `TodayAgenda` (none is Next). */
+  tomorrow: 'plugin:google-calendar:tomorrow',
   /** Opens the video link of one of today's events, by id, and skips its alert. */
   join: 'plugin:google-calendar:join-event'
 } as const
@@ -34,6 +36,8 @@ export interface AgendaAllDayEvent {
   id: string
   title: string
   organizer: string
+  /** Set on Google's special events (out of office, working location, focus time). */
+  special?: true
 }
 
 export interface AgendaTimedEvent {
@@ -46,9 +50,11 @@ export interface AgendaTimedEvent {
   /** Whether it has a video link to join. */
   joinable: boolean
   status: AgendaStatus
+  /** Set on Google's special events (out of office, working location, focus time). */
+  special?: true
 }
 
-/** Today's events: all-day ones first, by first day, then timed ones by start. */
+/** One day's events (today's or tomorrow's): all-day ones first, by first day, then timed ones by start. */
 export interface TodayAgenda {
   allDay: AgendaAllDayEvent[]
   timed: AgendaTimedEvent[]
@@ -73,27 +79,31 @@ const startOfNextLocalDay = (at: number): number => {
   return date.getTime()
 }
 
-/** Whether a timed event happens, at least in part, on the local day of `now`. */
-export const isToday = (meeting: Meeting, now: number): boolean =>
-  meeting.end > startOfLocalDay(now) && meeting.start < startOfNextLocalDay(now)
+/** Whether a timed event happens, at least in part, on the local day that starts at `day`. */
+const isOnDay = (meeting: Meeting, day: number): boolean =>
+  meeting.end > day && meeting.start < startOfNextLocalDay(day)
 
-/** Whether an all-day event spans the local day of `now`. */
-export const isAllDayToday = (event: AllDayEvent, now: number): boolean => {
-  const today = localDate(now)
-  return event.date <= today && today < event.endDate
+/** Whether an all-day event spans the local day that starts at `day`. */
+const isAllDayOn = (event: AllDayEvent, day: number): boolean => {
+  const date = localDate(day)
+  return event.date <= date && date < event.endDate
 }
 
-/** Today's agenda at `now`, from the timed and all-day events known. */
-export function todayAgenda(
-  timed: readonly Meeting[],
-  allDay: readonly AllDayEvent[],
-  now: number
-): TodayAgenda {
+/** Whether a timed event happens, at least in part, on the local day of `now`. */
+export const isToday = (meeting: Meeting, now: number): boolean => isOnDay(meeting, startOfLocalDay(now))
+
+/** Whether an all-day event spans the local day of `now`. */
+export const isAllDayToday = (event: AllDayEvent, now: number): boolean => isAllDayOn(event, startOfLocalDay(now))
+
+/** The agenda of the local day that starts at `day`, with statuses at `now`. */
+function dayAgenda(timed: readonly Meeting[], allDay: readonly AllDayEvent[], day: number, now: number): TodayAgenda {
   const events = timed
-    .filter((meeting) => isToday(meeting, now))
+    .filter((meeting) => isOnDay(meeting, day))
     .sort((a, b) => a.start - b.start || a.end - b.end)
-  // Google's special events (out of office, focus time...) are never Next: Next is the next regular one.
-  const nextStart = events.find((meeting) => meeting.start > now && !meeting.special)?.start
+  // Next is the next regular event of today: never a special event (out of office, focus time...),
+  // never one of another day.
+  const nextStart =
+    day === startOfLocalDay(now) ? events.find((meeting) => meeting.start > now && !meeting.special)?.start : undefined
   const statusOf = (meeting: Meeting): AgendaStatus =>
     meeting.end <= now
       ? 'finished'
@@ -104,9 +114,9 @@ export function todayAgenda(
           : 'later'
   return {
     allDay: allDay
-      .filter((event) => isAllDayToday(event, now))
+      .filter((event) => isAllDayOn(event, day))
       .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))
-      .map(({ id, title, organizer }) => ({ id, title, organizer })),
+      .map(({ id, title, organizer, special }) => ({ id, title, organizer, ...(special && { special }) })),
     timed: events.map((meeting) => ({
       id: meeting.id,
       title: meeting.title,
@@ -114,7 +124,26 @@ export function todayAgenda(
       start: meeting.start,
       end: meeting.end,
       joinable: meeting.videoUrl !== undefined,
-      status: statusOf(meeting)
+      status: statusOf(meeting),
+      ...(meeting.special && { special: meeting.special })
     }))
   }
+}
+
+/** Today's agenda at `now`, from the timed and all-day events known. */
+export function todayAgenda(
+  timed: readonly Meeting[],
+  allDay: readonly AllDayEvent[],
+  now: number
+): TodayAgenda {
+  return dayAgenda(timed, allDay, startOfLocalDay(now), now)
+}
+
+/** Tomorrow's agenda at `now` (the local day after the one of `now`): none of its events is Next. */
+export function tomorrowAgenda(
+  timed: readonly Meeting[],
+  allDay: readonly AllDayEvent[],
+  now: number
+): TodayAgenda {
+  return dayAgenda(timed, allDay, startOfNextLocalDay(now), now)
 }

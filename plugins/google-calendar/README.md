@@ -51,6 +51,10 @@ are not listed.
 - `plugin:google-calendar:today` answers today's events (`TodayAgenda` in `src/agenda.ts`): the
   synced ones, ended ones of today included, or the given or seeded meetings when it does not
   sync. A timed event that overlaps today counts; an all-day event counts on each of its days.
+  Google's special events (out of office, working location, focus time) carry `special: true`.
+- `plugin:google-calendar:tomorrow` answers tomorrow's events the same way (the local day after
+  today, a 25-hour or 23-hour day included). None of them is Next. The sync already holds them: it
+  lists seven days ahead.
 - `plugin:google-calendar:join-event` (with an event id) opens the video link of one of today's
   events and marks it handled, so it no longer alerts, or leaves an open alert, as the alert's
   Join does. Only one of today's events with a video link can be joined; the link never reaches
