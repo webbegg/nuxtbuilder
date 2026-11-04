@@ -1,7 +1,16 @@
 import type { DesktopSecrets, DesktopStorage } from '@nuxtbuilder/kit/main'
 import { localDate, startOfLocalDay, type AllDayEvent } from './agenda'
 import type { RuntimeDeps } from './deps'
-import { byPrimaryThenName, calendarFromEntry, type CalendarChoice, type CalendarInfo, type CalendarListEntry } from './calendars'
+import {
+  byPrimaryThenName,
+  calendarFromEntry,
+  DEFAULT_SPECIAL_EVENTS,
+  isSpecialEvents,
+  type CalendarChoice,
+  type CalendarInfo,
+  type CalendarListEntry,
+  type SpecialEvents
+} from './calendars'
 import { allDayEventFromEvent, meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
@@ -44,14 +53,18 @@ const REQUEST_TIMEOUT_MS = 30_000
 /** The storage key of what the last sync left. */
 const KEY = 'sync'
 
+/** The plain-storage key of how special events show: a preference, kept across sign-out. */
+const SPECIAL_EVENTS_KEY = 'special-events'
+
 /**
  * The version of the rules for which events are kept (`events.ts`). A stored sync from other
  * rules lists the window again: an incremental sync returns only changed events, so an event
  * the old rules skipped would stay missing. 2: events with no one else invited count. 3: the
  * window starts at the start of the local day, and all-day events are kept, for today's agenda.
- * 4: every selected calendar is synced, not only the primary one.
+ * 4: every selected calendar is synced, not only the primary one. 5: Google's special events
+ * (out of office, working location, focus time) are told apart.
  */
-const MEETING_RULES = 4
+const MEETING_RULES = 5
 
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
@@ -66,7 +79,10 @@ export interface CalendarSyncOptions extends RuntimeDeps {
    * meeting titles, organizers and video links.
    */
   secrets: DesktopSecrets
-  /** Plain storage, where an earlier version kept them; `load` deletes what is left there. */
+  /**
+   * Plain storage: how special events show, and where an earlier version kept the meetings;
+   * `load` deletes what is left of those.
+   */
   storage: DesktopStorage
 }
 
@@ -90,6 +106,10 @@ export interface CalendarSync {
    * account's calendar ids.
    */
   select(ids: unknown): Promise<void>
+  /** How Google's special events (out of office, working location, focus time) show. */
+  specialEvents(): SpecialEvents
+  /** Sets how special events show, at once and from then on; rejects anything else. */
+  setSpecialEvents(value: unknown): Promise<void>
   /** Syncs now, when started (on wake from sleep). */
   sync(): Promise<void>
   /** Stops syncing and forgets the meetings and the sync token (call it once signed out). */
@@ -179,6 +199,7 @@ export function createCalendarSync({
   let calendars: CalendarInfo[] = []
   /** The calendars the user selected, or `undefined` to follow Google Calendar's ticks. */
   let chosen: string[] | undefined
+  let specialEvents: SpecialEvents = DEFAULT_SPECIAL_EVENTS
   /** Whether something may be stored, so a reset must delete it. */
   let stored = false
   let active = false
@@ -338,7 +359,10 @@ export function createCalendarSync({
     return { state: { fullSyncAt: full ? at : state!.fullSyncAt, synced }, calendars: listed }
   }
 
-  /** The timed and all-day events of the selected calendars, each event once. */
+  /**
+   * The timed and all-day events of the selected calendars, each event once, special events
+   * left out when they are hidden.
+   */
   const union = (): { timed: Meeting[]; allDay: AllDayEvent[] } => {
     const timed = new Map<string, Meeting>()
     const allDay = new Map<string, AllDayEvent>()
@@ -348,7 +372,8 @@ export function createCalendarSync({
       for (const [id, meeting] of events.meetings) if (!timed.has(id)) timed.set(id, meeting)
       for (const [id, event] of events.allDay) if (!allDay.has(id)) allDay.set(id, event)
     }
-    return { timed: [...timed.values()], allDay: [...allDay.values()] }
+    const shown = (event: { special?: true }) => specialEvents !== 'hide' || !event.special
+    return { timed: [...timed.values()].filter(shown), allDay: [...allDay.values()].filter(shown) }
   }
 
   /** Drops the events that ended before today, and shows the meetings that have not ended. */
@@ -365,7 +390,8 @@ export function createCalendarSync({
         if (event.endDate <= today) events.allDay.delete(id)
       }
     }
-    meetings.replace(union().timed.filter((meeting) => meeting.end > at))
+    const alerts = (meeting: Meeting) => specialEvents === 'alert' || !meeting.special
+    meetings.replace(union().timed.filter((meeting) => meeting.end > at && alerts(meeting)))
   }
 
   const save = (): void => {
@@ -436,9 +462,16 @@ export function createCalendarSync({
     return current
   }
 
+  /**
+   * The calendars the user can select: the ones Google listed, never the stand-in for the
+   * primary calendar of a sync stored before calendars were selected (`EARLIER_PRIMARY`), whose
+   * id the next full sync replaces with the real one.
+   */
+  const offered = (): CalendarInfo[] => calendars.filter((calendar) => calendar !== EARLIER_PRIMARY)
+
   const choices = (): CalendarChoice[] => {
     const ids = new Set(selected().map((calendar) => calendar.id))
-    return calendars.map(({ id, name, primary }) => ({ id, name, primary, selected: ids.has(id) }))
+    return offered().map(({ id, name, primary }) => ({ id, name, primary, selected: ids.has(id) }))
   }
 
   /** Whether a selected calendar has not been synced yet. */
@@ -447,6 +480,12 @@ export function createCalendarSync({
   return {
     async load() {
       write(() => storage.delete(KEY), 'cannot delete the meetings an earlier version stored unencrypted')
+      try {
+        const preference = await storage.get(SPECIAL_EVENTS_KEY)
+        if (isSpecialEvents(preference)) specialEvents = preference
+      } catch (error) {
+        log.error('[google-calendar] cannot read how special events show', error)
+      }
       let value: string | undefined
       try {
         value = await secrets.get(KEY)
@@ -491,7 +530,10 @@ export function createCalendarSync({
           `Plugin "google-calendar" cannot select ${JSON.stringify(ids)}: the selection must be a list of calendar ids.`
         )
       }
-      const unknown = ids.find((id) => !calendars.some((calendar) => calendar.id === id))
+      if (offered().length === 0) {
+        throw new Error('Plugin "google-calendar" cannot select calendars: Google has not listed the account\'s calendars yet.')
+      }
+      const unknown = ids.find((id) => !offered().some((calendar) => calendar.id === id))
       if (unknown !== undefined) {
         throw new Error(
           `Plugin "google-calendar" cannot select ${JSON.stringify(unknown)}: it is not one of the account's calendars.`
@@ -504,6 +546,18 @@ export function createCalendarSync({
       // A sync under way started before the selection: one more syncs the new calendars.
       await running
       await sync()
+    },
+    specialEvents: () => specialEvents,
+    async setSpecialEvents(value) {
+      if (!isSpecialEvents(value)) {
+        throw new Error(
+          `Plugin "google-calendar" cannot set special events to ${JSON.stringify(value)}: it must be "hide", "agenda" or "alert".`
+        )
+      }
+      specialEvents = value
+      publish()
+      write(() => storage.set(SPECIAL_EVENTS_KEY, value), 'cannot save how special events show')
+      await writes
     },
     sync,
     reset() {
@@ -563,7 +617,8 @@ const isMeeting = (value: unknown): value is Meeting => {
     Number.isFinite(meeting.start) &&
     Number.isFinite(meeting.end) &&
     typeof meeting.organizer === 'string' &&
-    (meeting.videoUrl === undefined || typeof meeting.videoUrl === 'string')
+    (meeting.videoUrl === undefined || typeof meeting.videoUrl === 'string') &&
+    (meeting.special === undefined || meeting.special === true)
   )
 }
 
@@ -575,7 +630,8 @@ const isAllDayEvent = (value: unknown): value is AllDayEvent => {
     typeof event.title === 'string' &&
     typeof event.organizer === 'string' &&
     typeof event.date === 'string' &&
-    typeof event.endDate === 'string'
+    typeof event.endDate === 'string' &&
+    (event.special === undefined || event.special === true)
   )
 }
 

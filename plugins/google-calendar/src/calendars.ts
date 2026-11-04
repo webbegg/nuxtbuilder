@@ -3,11 +3,28 @@ export const CALENDAR_CHANNELS = {
   /** Resolves with the account's calendars, as `CalendarChoice[]`, listed again from Google. */
   calendars: 'plugin:google-calendar:calendars',
   /** Selects the calendars whose events alert and show in today's agenda: a list of ids. */
-  select: 'plugin:google-calendar:select-calendars'
+  select: 'plugin:google-calendar:select-calendars',
+  /** Resolves with how Google's special events show, as `SpecialEvents`. */
+  specialEvents: 'plugin:google-calendar:special-events',
+  /** Sets how Google's special events show: one of `SPECIAL_EVENTS`. */
+  setSpecialEvents: 'plugin:google-calendar:set-special-events'
 } as const
 
 /** One of the calendar channels. */
 export type CalendarChannel = (typeof CALENDAR_CHANNELS)[keyof typeof CALENDAR_CHANNELS]
+
+/**
+ * How Google's special events (out of office, working location, focus time) show: `hide` (not
+ * at all), `agenda` (in today's agenda, never alerting) or `alert` (like any event).
+ */
+export const SPECIAL_EVENTS = ['hide', 'agenda', 'alert'] as const
+export type SpecialEvents = (typeof SPECIAL_EVENTS)[number]
+
+/** How special events show until the user sets it. */
+export const DEFAULT_SPECIAL_EVENTS: SpecialEvents = 'agenda'
+
+export const isSpecialEvents = (value: unknown): value is SpecialEvents =>
+  SPECIAL_EVENTS.includes(value as SpecialEvents)
 
 /** One of the account's calendars, as synced from Google's calendar list. */
 export interface CalendarInfo {

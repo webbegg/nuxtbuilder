@@ -72,6 +72,8 @@ describe('google-calendar plugin module', () => {
           'plugin:google-calendar:join-event',
           'plugin:google-calendar:calendars',
           'plugin:google-calendar:select-calendars',
+          'plugin:google-calendar:special-events',
+          'plugin:google-calendar:set-special-events',
           'plugin:google-calendar:account',
           'plugin:google-calendar:sign-in',
           'plugin:google-calendar:sign-out'

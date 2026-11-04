@@ -22,6 +22,7 @@ export interface GoogleEvent {
     responseStatus?: 'needsAction' | 'declined' | 'tentative' | 'accepted'
   }>
   attendeesOmitted?: boolean
+  eventType?: 'default' | 'outOfOffice' | 'workingLocation' | 'focusTime' | 'birthday' | 'fromGmail'
   hangoutLink?: string
   conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> }
 }

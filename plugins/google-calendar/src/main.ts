@@ -7,7 +7,7 @@ import {
 } from '@nuxtbuilder/kit/main'
 import { AGENDA_CHANNELS, isToday, todayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
-import { CALENDAR_CHANNELS } from './calendars'
+import { CALENDAR_CHANNELS, DEFAULT_SPECIAL_EVENTS } from './calendars'
 import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
 import { createHandledMeetings } from './handled'
@@ -92,7 +92,8 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
  * Today's agenda (`AGENDA_CHANNELS`, for the app's Home page) lists today's events; its Join
  * opens one of them and marks it handled, as the alert's Join does. The calendar selection
  * (`CALENDAR_CHANNELS`, for Settings) lists the account's calendars and selects the ones whose
- * events alert and show in the agenda.
+ * events alert and show in the agenda, and sets how Google's special events (out of office,
+ * working location, focus time) show.
  */
 export function createGoogleCalendarMain({
   meetings,
@@ -260,6 +261,15 @@ export function createGoogleCalendarMain({
         throw new Error('Plugin "google-calendar" cannot select calendars: it does not sync with Google Calendar.')
       }
       await sync.select(ids)
+    })
+
+    handle(CALENDAR_CHANNELS.specialEvents, () => (sync ? sync.specialEvents() : DEFAULT_SPECIAL_EVENTS))
+
+    handle(CALENDAR_CHANNELS.setSpecialEvents, async (_event, value) => {
+      if (!sync) {
+        throw new Error('Plugin "google-calendar" cannot set special events: it does not sync with Google Calendar.')
+      }
+      await sync.setSpecialEvents(value)
     })
 
     const session = registerGoogleSession(

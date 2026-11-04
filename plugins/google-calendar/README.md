@@ -19,7 +19,7 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
 | The account's calendars and the selection, and their channels | `src/calendars.ts` |
-| Settings → General section: the account with Sign in or Sign out | `src/runtime/settings/GeneralSection.vue` |
+| Settings → General section: the account with Sign in or Sign out, its calendars to select and how special events show | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
 | Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
 
@@ -99,11 +99,22 @@ each occurrence of a recurring event is its own event), with the session's acces
     ticked in Google Calendar since then syncs at once. Offline, it answers the ones last listed.
   - `plugin:google-calendar:select-calendars` (with a list of calendar ids) selects them. The
     meetings of a calendar no longer selected stop alerting at once, and a newly selected one
-    syncs at once. Anything but a list of the account's calendar ids is refused.
+    syncs at once. Anything but a list of the account's calendar ids is refused, and so is any
+    selection before Google has listed the calendars (right after an upgrade from a sync stored
+    before calendars were selected, while offline): Settings then shows no calendars.
 - **Merged.** Alerts and today's agenda show the events of every selected calendar. An event in
   two of them (an invitation on both the primary and the work calendar) shows and alerts once.
   Each calendar's own copy decides "declined by me", so a work meeting declined from the work
   account stays hidden.
+- **Special events** (Google's out of office, working location and focus time, by `eventType`;
+  Settings → General → "Out of office, working location and focus time"):
+  - **Show in agenda only** (`agenda`, the default) lists them in today's agenda, without alerts.
+  - **Show and alert** (`alert`) treats them like any other event.
+  - **Hide** (`hide`) leaves them out of both.
+  - `plugin:google-calendar:special-events` answers the setting and
+    `plugin:google-calendar:set-special-events` (with `hide`, `agenda` or `alert`) sets it; it
+    applies at once, without syncing again. Anything else is refused. It is a preference, not
+    account data: it is saved in plain storage (key `special-events`) and kept across sign-out.
 
 - **Window.** A full sync lists the events from the start of the local day, for today's agenda,
   to **7 days** ahead of now (`timeMin` and `timeMax`),
@@ -150,7 +161,8 @@ each occurrence of a recurring event is its own event), with the session's acces
   for which events are meetings (its `meetingRules` differs): then the next sync lists the window
   again, so events the old rules skipped come in. A sync stored before calendars were selected
   (rules 3 and earlier, the primary calendar only) still alerts offline and is listed again in
-  full, calendars first. When the operating system offers no encryption,
+  full, calendars first. A sync stored before special events were told apart (rules 4) is listed
+  again too, so they are recognised. When the operating system offers no encryption,
   they are kept in memory only (each start runs a full sync) and the failure is logged.
   A `sync` key an earlier version left in plain storage is deleted at startup.
 - **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
