@@ -5,6 +5,7 @@ import type { ModelInfo } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { createAiChatMain, type AgentQuery } from './main'
+import { LISTING_TIMEOUT_MS } from './model-catalog'
 
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/ai-chat' } }
 const KEY = 'sk-ant-api03-test-key-0123456789'
@@ -128,6 +129,30 @@ describe('ai-chat models', () => {
 
     await expect(call('plugin:ai-chat:models')).rejects.toThrow(/exited with code 1/)
     expect(await call('plugin:ai-chat:models')).toEqual(LISTED)
+  })
+
+  it('gives up on a listing that hangs, and lists them again on the next request', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const supportedModels = vi
+        .fn<() => Promise<ModelInfo[]>>()
+        .mockReturnValueOnce(new Promise<never>(() => {}))
+        .mockResolvedValue(SDK_MODELS)
+      const query = fakeQuery(supportedModels)
+      const { call } = await setup(query)
+
+      const hanging = call('plugin:ai-chat:models')
+      const outcome = expect(hanging).rejects.toThrow(/did not answer/)
+      await vi.waitFor(() => expect(supportedModels).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(LISTING_TIMEOUT_MS)
+      await outcome
+
+      // The hanging session is closed.
+      expect(listings(query)[0]?.[0].options.abortController?.signal.aborted).toBe(true)
+      expect(await call('plugin:ai-chat:models')).toEqual(LISTED)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('lists them again with a new API key', async () => {

@@ -232,7 +232,8 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
 
 The prompt's selects pick the model and the effort level. Both come from the SDK: the main module
 opens a session that sends no message and reads its `supportedModels()`, once, and again after a
-failure or a key change.
+failure or a key change. A listing the SDK leaves unanswered for 30 seconds fails, so the next
+request lists again.
 
 - `plugin:ai-chat:models` answers the list: `{ value, name, description, efforts, adaptiveThinking }`.
 - `plugin:ai-chat:model-settings` answers the saved pick, `{ model, effort }`, kept to what the
