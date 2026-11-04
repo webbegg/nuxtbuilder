@@ -4,6 +4,9 @@ import { highlightCode } from './highlight'
 
 describe('highlightCode', () => {
   it("colors code with the theme's variables, so it follows the theme and the color mode", async () => {
+    // The first highlight compiles the grammar within Shiki's 500 ms per-line time limit, which
+    // a loaded machine can run out of (the rest of the line is then one token): check the second.
+    await highlightCode('const a = 1 // one', 'ts')
     const html = (await highlightCode('const a = 1 // one', 'ts'))!
 
     expect(html).toMatch(/<pre[^>]*background-color:\s*var\(--ai-chat-code-background, var\(--ui-bg-elevated\)\)/)
