@@ -5,7 +5,7 @@
     </template>
 
     <template #body>
-      <!-- Today's Google Calendar events, from the google-calendar plugin. -->
+      <!-- The day dashboard (greeting, Now / Next, day at a glance, hour grid), from the google-calendar plugin. -->
       <GoogleCalendarAgenda />
     </template>
   </UDashboardPanel>

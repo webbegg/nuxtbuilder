@@ -1,0 +1,204 @@
+<script setup lang="ts">
+// The hour grid of the Home dashboard: an event's height follows its length, overlapping events
+// sit side by side and a red line marks now. All-day events, and special events that start before
+// the day or end after it, are bands above the grid; special events within the day are muted.
+// A Today / Tomorrow toggle switches to tomorrow on its own once today's regular events are over.
+// Join is for today's events only.
+import { startOfNextLocalDay, type AgendaTimedEvent, type TodayAgenda } from '../../agenda'
+import { HOUR, isDayDone, lanes, splitDay, type Band } from '../../day-view'
+import { dayLabel, time } from './format'
+
+const props = defineProps<{
+  today: TodayAgenda
+  tomorrow?: TodayAgenda
+  /** The start of today. */
+  todayStart: number
+  now: number
+  busy: boolean
+}>()
+const emit = defineEmits<{ join: [id: string] }>()
+
+const HOUR_PX = 56
+const TABS = ['today', 'tomorrow'] as const
+
+const picked = ref<(typeof TABS)[number]>()
+const todayDone = computed(() => isDayDone(props.today.timed, props.now))
+const tab = computed(() => picked.value ?? (todayDone.value && props.tomorrow ? 'tomorrow' : 'today'))
+const isToday = computed(() => tab.value === 'today')
+const day = computed(() => (isToday.value ? props.todayStart : startOfNextLocalDay(props.todayStart)))
+const nextDay = computed(() => startOfNextLocalDay(day.value))
+const view = computed(() => splitDay((isToday.value ? props.today : props.tomorrow) ?? { allDay: [], timed: [] }, day.value))
+
+// Where an event sits within the day, in hours from its start (clipped to the day).
+const hourOf = (at: number) => (Math.min(Math.max(at, day.value), nextDay.value) - day.value) / HOUR
+const range = computed(() => {
+  const hours = view.value.grid.flatMap((event) => [hourOf(event.start), hourOf(event.end)])
+  // Today's grid reaches now, so the now line shows in the evening too.
+  if (isToday.value) hours.push(hourOf(props.now) + 0.5)
+  return {
+    from: Math.max(0, Math.floor(Math.min(8, ...hours))),
+    to: Math.min(24, Math.ceil(Math.max(19, ...hours)))
+  }
+})
+const hours = computed(() => Array.from({ length: range.value.to - range.value.from }, (_, i) => range.value.from + i))
+const top = (at: number) => (hourOf(at) - range.value.from) * HOUR_PX
+const height = (event: AgendaTimedEvent) => Math.max(22, (hourOf(event.end) - hourOf(event.start)) * HOUR_PX - 2)
+
+const blocks = computed(() => lanes(view.value.grid))
+const nowTop = computed(() => (isToday.value ? top(props.now) : undefined))
+
+const blockClass = (event: AgendaTimedEvent) => {
+  if (event.special) return 'border-dashed border-muted bg-elevated/40 text-muted'
+  if (event.status === 'finished') return 'border-muted bg-elevated/60 opacity-50'
+  return ['border-primary bg-primary/10', event.status === 'now' ? 'ring-2 ring-primary' : '']
+}
+const canJoin = (event: AgendaTimedEvent) =>
+  isToday.value && event.joinable && !event.special && event.status !== 'finished'
+
+const bandLabel = (band: Band) =>
+  band.from !== undefined
+    ? `from ${time.format(band.from)}`
+    : band.until !== undefined
+      ? `until ${time.format(band.until)}`
+      : 'All day'
+
+// Scroll to an hour before now (or before the first event) when the day shown changes.
+const scroller = ref<HTMLElement>()
+const scroll = async () => {
+  await nextTick()
+  const target = nowTop.value ?? top(view.value.grid[0]?.start ?? day.value + 9 * HOUR)
+  scroller.value?.scrollTo({ top: Math.max(0, target - HOUR_PX) })
+}
+watch(tab, scroll)
+onMounted(scroll)
+</script>
+
+<template>
+  <UCard
+    :ui="{ body: 'p-0 sm:p-0' }"
+    data-test="agenda-grid"
+  >
+    <template #header>
+      <div class="flex flex-wrap items-center gap-3">
+        <UIcon
+          name="i-lucide-calendar-days"
+          class="size-5 shrink-0 text-primary"
+        />
+        <div class="flex rounded-md bg-elevated p-0.5 text-sm">
+          <button
+            v-for="option in TABS"
+            :key="option"
+            type="button"
+            class="rounded px-3 py-1 capitalize"
+            :class="tab === option ? 'bg-default font-medium shadow-sm' : 'text-muted'"
+            :disabled="option === 'tomorrow' && !tomorrow"
+            :data-test="`agenda-tab-${option}`"
+            @click="picked = option"
+          >
+            {{ option }}
+          </button>
+        </div>
+        <span class="text-sm text-muted">{{ dayLabel.format(day) }}</span>
+      </div>
+      <p
+        v-if="tab === 'tomorrow' && todayDone && !picked"
+        class="mt-3 text-sm text-muted"
+      >
+        No more meetings today. Here's tomorrow.
+      </p>
+      <div
+        v-if="view.bands.length > 0"
+        class="mt-3 flex flex-wrap gap-1.5"
+      >
+        <span
+          v-for="band in view.bands"
+          :key="`${band.title}-${band.from}-${band.until}`"
+          class="rounded bg-elevated px-2 py-0.5 text-xs"
+          data-test="agenda-band"
+        >
+          {{ band.title }}<template v-if="band.count > 1"> ×{{ band.count }}</template>
+          <span class="text-muted"> · {{ bandLabel(band) }}</span>
+        </span>
+      </div>
+    </template>
+
+    <div
+      ref="scroller"
+      class="max-h-[60vh] overflow-y-auto"
+    >
+      <p
+        v-if="view.grid.length === 0"
+        class="px-4 pt-3 text-sm text-muted"
+      >
+        No timed events {{ isToday ? 'today' : 'tomorrow' }}.
+      </p>
+      <div
+        class="relative mr-3 ml-14"
+        :style="{ height: `${hours.length * HOUR_PX}px` }"
+      >
+        <div
+          v-for="hour in hours"
+          :key="hour"
+          class="absolute inset-x-0 border-t border-default"
+          :style="{ top: `${(hour - range.from) * HOUR_PX}px` }"
+        >
+          <span class="absolute -top-2 -left-12 text-xs text-muted tabular-nums">{{ String(hour).padStart(2, '0') }}:00</span>
+        </div>
+
+        <div
+          v-for="{ event, lane, lanes: count } in blocks"
+          :key="event.id"
+          class="absolute overflow-hidden rounded-md border-l-4 px-2 py-1 text-xs"
+          :class="blockClass(event)"
+          :style="{
+            top: `${top(event.start) + 1}px`,
+            height: `${height(event)}px`,
+            left: `calc(${(lane / count) * 100}% + 2px)`,
+            width: `calc(${100 / count}% - 4px)`
+          }"
+          :data-status="event.status"
+          data-test="agenda-event"
+        >
+          <div class="flex items-start gap-1">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-medium">
+                {{ event.title }}
+                <span
+                  v-if="event.end - event.start <= HOUR / 2"
+                  class="font-normal text-muted"
+                >{{ time.format(event.start) }}</span>
+              </p>
+              <p
+                v-if="event.end - event.start > HOUR / 2"
+                class="truncate text-muted tabular-nums"
+              >
+                {{ time.format(event.start) }} – {{ time.format(event.end) }}
+                <template v-if="isToday && event.status === 'next'">
+                  · Next
+                </template>
+              </p>
+            </div>
+            <UButton
+              v-if="canJoin(event)"
+              icon="i-lucide-video"
+              size="xs"
+              :variant="event.status === 'now' ? 'solid' : 'ghost'"
+              :disabled="busy"
+              aria-label="Join"
+              data-test="agenda-join"
+              @click="emit('join', event.id)"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="nowTop !== undefined && nowTop >= 0 && nowTop <= hours.length * HOUR_PX"
+          class="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-error"
+          :style="{ top: `${nowTop}px` }"
+        >
+          <span class="absolute -top-1 -left-1.5 size-2.5 rounded-full bg-error" />
+        </div>
+      </div>
+    </div>
+  </UCard>
+</template>

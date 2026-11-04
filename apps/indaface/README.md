@@ -7,7 +7,7 @@ hello example plugin.
 | File | Role |
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules`; the `desktop` section turns open at login on by default |
-| `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) is today's agenda, `<GoogleCalendarAgenda>` from the google-calendar plugin |
+| `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) is the day dashboard (greeting, Now / Next, day at a glance, hour grid of today or tomorrow), `<GoogleCalendarAgenda>` from the google-calendar plugin |
 | `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | The app's identity (`appId: com.indaface.app`) over the framework's base packaging config, and its icons |
 | `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |
@@ -23,7 +23,7 @@ window. The framework's base packaging config ships the tray icon; it is not lis
 Features belong in plugins, not in `app/`: a plugin carries its pages, components, API routes and
 Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `modules` entry; see
 [Writing a plugin](../../docs/writing-a-plugin.md). Indaface adds
-[`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts and today's agenda.
+[`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts and the Home day dashboard.
 
 ## Development
 

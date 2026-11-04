@@ -1,16 +1,24 @@
 <script setup lang="ts">
-// <GoogleCalendarAgenda> (registered with `ctx.addComponentsDir` in module.ts): today's events
-// of the signed-in Google account, for an app page such as Indaface's Home. The main module
-// pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
+// <GoogleCalendarAgenda> (registered with `ctx.addComponentsDir` in module.ts): the day dashboard
+// of the signed-in Google account, for an app page such as Indaface's Home. A greeting, then the
+// Now / Next card above the day at a glance, beside an hour grid of today or tomorrow. The main
+// module pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
 // and every 30 seconds, which also moves the finished, now and next marks along.
 import { ACCOUNT_CHANNELS, requestAccount, type AccountChannel, type GoogleAccount } from '../../account'
-import { AGENDA_CHANNELS, type AgendaChannel, type AgendaTimedEvent, type TodayAgenda } from '../../agenda'
+import { AGENDA_CHANNELS, startOfLocalDay, startOfNextLocalDay, type AgendaChannel, type TodayAgenda } from '../../agenda'
+import { greeting, isDayDone } from '../../day-view'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
+import DayGlance from '../agenda/DayGlance.vue'
+import HourGrid from '../agenda/HourGrid.vue'
+import NowCard from '../agenda/NowCard.vue'
+import { dayLabel } from '../agenda/format'
 
 const REFRESH_MS = 30_000
 
 const account = ref<GoogleAccount>()
-const agenda = ref<TodayAgenda>()
+const today = ref<TodayAgenda>()
+const tomorrow = ref<TodayAgenda>()
+const now = ref(Date.now())
 const loadError = ref<string>()
 const signInError = ref<string>()
 const { run, busy, error: joinError } = useAsyncAction()
@@ -20,12 +28,15 @@ const invoke = async <T>(channel: AccountChannel | AgendaChannel, ...args: unkno
 
 async function load(): Promise<void> {
   try {
-    const [nextAccount, nextAgenda] = await Promise.all([
+    const [nextAccount, nextToday, nextTomorrow] = await Promise.all([
       invoke<GoogleAccount>(ACCOUNT_CHANNELS.account),
-      invoke<TodayAgenda>(AGENDA_CHANNELS.today)
+      invoke<TodayAgenda>(AGENDA_CHANNELS.today),
+      invoke<TodayAgenda>(AGENDA_CHANNELS.tomorrow)
     ])
     account.value = nextAccount
-    agenda.value = nextAgenda
+    today.value = nextToday
+    tomorrow.value = nextTomorrow
+    now.value = Date.now()
     loadError.value = undefined
   } catch (cause) {
     loadError.value = errorMessage(cause)
@@ -49,23 +60,15 @@ const signIn = async () => {
 const join = (id: string) => run(async () => invoke(AGENDA_CHANNELS.join, id))
 
 const signedIn = computed(() => account.value?.status === 'signed-in')
-const empty = computed(() => !agenda.value || (agenda.value.allDay.length === 0 && agenda.value.timed.length === 0))
 const accountError = computed(() =>
   account.value && 'error' in account.value ? account.value.error : undefined
 )
-
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
-const today = ref(day.format(Date.now()))
-
-const rowClass = (event: AgendaTimedEvent) => ({
-  'opacity-50': event.status === 'finished',
-  'border-l-2 border-primary pl-3': event.status === 'now' || event.status === 'next',
-  'pl-3.5': event.status === 'finished' || event.status === 'later'
-})
+const todayStart = computed(() => startOfLocalDay(now.value))
+// The day at a glance looks ahead: tomorrow once today's regular events are over.
+const glanceTomorrow = computed(() => !!today.value && !!tomorrow.value && isDayDone(today.value.timed, now.value))
 
 const reload = () => {
-  today.value = day.format(Date.now())
+  now.value = Date.now()
   void load()
 }
 let timer: ReturnType<typeof setInterval> | undefined
@@ -81,141 +84,103 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UCard data-test="agenda">
-    <template #header>
-      <div class="flex items-center gap-2">
-        <UIcon
-          name="i-lucide-calendar-days"
-          class="size-5 shrink-0 text-primary"
-        />
-        <span class="font-medium">Today</span>
-        <span class="text-sm text-muted">{{ today }}</span>
-      </div>
-    </template>
+  <div
+    class="space-y-6"
+    data-test="agenda"
+  >
+    <div class="text-center">
+      <h1
+        class="text-3xl font-semibold"
+        data-test="agenda-greeting"
+      >
+        {{ greeting(now) }}
+      </h1>
+      <p class="mt-1 text-sm text-muted">
+        {{ dayLabel.format(now) }}
+      </p>
+    </div>
 
-    <p
-      v-if="loadError"
-      class="text-sm text-error"
-      data-test="agenda-load-error"
-    >
-      Could not load today's events: {{ loadError }}
-    </p>
+    <UCard v-if="loadError || (account && !signedIn)">
+      <p
+        v-if="loadError"
+        class="text-sm text-error"
+        data-test="agenda-load-error"
+      >
+        Could not load today's events: {{ loadError }}
+      </p>
+
+      <div
+        v-else-if="account && !signedIn"
+        class="flex items-center justify-between gap-4"
+        data-test="agenda-sign-in"
+      >
+        <p
+          v-if="account.status === 'signing-in'"
+          class="text-sm text-muted"
+        >
+          Finish signing in in your browser.
+        </p>
+        <p
+          v-else-if="account.status === 'unconfigured'"
+          class="text-sm text-muted"
+        >
+          Google sign-in is not configured in this build.
+        </p>
+        <p
+          v-else
+          class="text-sm text-muted"
+        >
+          Sign in to Google to see today's events.
+        </p>
+        <UButton
+          v-if="account.status !== 'unconfigured'"
+          :label="account.status === 'signing-in' ? 'Restart sign-in' : 'Sign in'"
+          data-test="agenda-sign-in-button"
+          @click="signIn"
+        />
+      </div>
+    </UCard>
 
     <div
-      v-else-if="account && !signedIn"
-      class="flex items-center justify-between gap-4"
-      data-test="agenda-sign-in"
+      v-else-if="signedIn && today"
+      class="grid items-start gap-6 lg:grid-cols-[1fr_1.2fr]"
     >
-      <p
-        v-if="account.status === 'signing-in'"
-        class="text-sm text-muted"
-      >
-        Finish signing in in your browser.
-      </p>
-      <p
-        v-else-if="account.status === 'unconfigured'"
-        class="text-sm text-muted"
-      >
-        Google sign-in is not configured in this build.
-      </p>
-      <p
-        v-else
-        class="text-sm text-muted"
-      >
-        Sign in to Google to see today's events.
-      </p>
-      <UButton
-        v-if="account.status !== 'unconfigured'"
-        :label="account.status === 'signing-in' ? 'Restart sign-in' : 'Sign in'"
-        data-test="agenda-sign-in-button"
-        @click="signIn"
+      <div class="space-y-6">
+        <NowCard
+          :today="today"
+          :tomorrow="tomorrow"
+          :now="now"
+          :busy="busy"
+          @join="join"
+        />
+        <DayGlance
+          v-if="glanceTomorrow && tomorrow"
+          :agenda="tomorrow"
+          :day="startOfNextLocalDay(todayStart)"
+        />
+        <DayGlance
+          v-else
+          :agenda="today"
+          :day="todayStart"
+          :now="now"
+        />
+      </div>
+      <HourGrid
+        :today="today"
+        :tomorrow="tomorrow"
+        :today-start="todayStart"
+        :now="now"
+        :busy="busy"
+        @join="join"
       />
     </div>
 
     <p
-      v-else-if="signedIn && empty"
-      class="text-sm text-muted"
-      data-test="agenda-empty"
-    >
-      Nothing on your calendar today.
-    </p>
-
-    <div
-      v-else-if="agenda"
-      class="space-y-4"
-    >
-      <ul
-        v-if="agenda.allDay.length > 0"
-        class="space-y-1"
-      >
-        <li
-          v-for="event in agenda.allDay"
-          :key="event.id"
-          class="flex items-center gap-2 rounded-md bg-elevated px-3 py-1.5 text-sm"
-          data-test="agenda-all-day"
-        >
-          <span class="shrink-0 text-xs text-muted">All day</span>
-          <span class="truncate font-medium">{{ event.title }}</span>
-        </li>
-      </ul>
-
-      <ul
-        v-if="agenda.timed.length > 0"
-        class="divide-y divide-default"
-      >
-        <li
-          v-for="event in agenda.timed"
-          :key="event.id"
-          class="flex items-center gap-3 py-3"
-          :class="rowClass(event)"
-          :data-status="event.status"
-          data-test="agenda-event"
-        >
-          <div class="w-28 shrink-0 text-sm tabular-nums">
-            <p :class="event.status === 'now' || event.status === 'next' ? 'font-medium text-primary' : ''">
-              {{ time.format(event.start) }}
-            </p>
-            <p class="text-xs text-muted">
-              {{ time.format(event.end) }}
-            </p>
-          </div>
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium">
-              {{ event.title }}
-            </p>
-            <p
-              v-if="event.organizer"
-              class="truncate text-xs text-muted"
-            >
-              {{ event.organizer }}
-            </p>
-          </div>
-          <UBadge
-            v-if="event.status === 'now' || event.status === 'next'"
-            :label="event.status === 'now' ? 'Now' : 'Next'"
-            variant="subtle"
-          />
-          <UButton
-            v-if="event.joinable"
-            label="Join"
-            icon="i-lucide-video"
-            size="sm"
-            :color="event.status === 'finished' ? 'neutral' : 'primary'"
-            :variant="event.status === 'finished' ? 'outline' : 'solid'"
-            :disabled="busy"
-            data-test="agenda-join"
-            @click="join(event.id)"
-          />
-        </li>
-      </ul>
-    </div>
-
-    <p
       v-if="joinError ?? signInError ?? accountError"
-      class="mt-2 text-sm text-error"
+      class="text-sm text-error"
       data-test="agenda-error"
     >
       {{ joinError ?? signInError ?? accountError }}
     </p>
-  </UCard>
+  </div>
 </template>

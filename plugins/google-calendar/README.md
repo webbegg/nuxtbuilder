@@ -3,7 +3,8 @@
 Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
 every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
 syncs the meetings from the account's selected calendars; the tray shows the next one. It also
-offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indaface's Home.
+offers a day dashboard of today's and tomorrow's agenda, `<GoogleCalendarAgenda>`, for an app
+page such as Indaface's Home.
 
 | Part | Where |
 | --- | --- |
@@ -12,7 +13,9 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 | Google Calendar sync: full and incremental syncs, when they run, what is stored | `src/sync.ts` |
 | Which Calendar events are meetings, and their Join link | `src/events.ts` |
 | Today's agenda: its channels, which events are today's, finished, now and next | `src/agenda.ts` |
-| `<GoogleCalendarAgenda>`: today's events, or a sign-in prompt | `src/runtime/components/Agenda.vue` |
+| How the dashboard lays out a day: bands, lanes, the Now / Next card, the day at a glance, the greeting | `src/day-view.ts` |
+| `<GoogleCalendarAgenda>`: the day dashboard, or a sign-in prompt | `src/runtime/components/Agenda.vue` |
+| Its Now / Next card, day at a glance and hour grid | `src/runtime/agenda/` |
 | The plugin's one tray group, shared by the session item and the next meeting | `src/main.ts` (kit: `createTrayParts`) |
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
@@ -41,12 +44,28 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 ## Today's agenda
 
 `<GoogleCalendarAgenda>` (from `src/runtime/components`, so the app renders it in its own page)
-lists today's events in the system's time zone: all-day events first, then timed ones by start,
-each with its start and end time, title, organizer, and **Join** when it has a video link.
-Events that ended are dimmed; the ones under way are marked Now, and the next one to start Next
-(never a special event such as Out of office or Focus time).
-Signed out, it shows a sign-in prompt, as Settings → General does. Declined and cancelled events
-are not listed.
+is a day dashboard in the system's time zone. "Regular" events below are the ones that are not
+Google's special events (out of office, working location, focus time).
+
+- **Greeting** for the time of day: Good morning (5:00–12:00), Good afternoon (12:00–18:00), else
+  Have a wonderful evening, with today's date.
+- **Now / Next card**: the regular event under way (with how long until it ends and a progress
+  bar), or else the next one (with how long until it starts), its time and organizer, and a big
+  **Join** when it has a video link. Other events under way, or starting with it, are listed
+  alongside; else the one after it ("Then … at …"). Once today's regular events are over, or on a
+  day without any, it says "Take a breath" and how tomorrow starts.
+- **Day at a glance**: the regular events, their time (overlaps merged), the free time left (free
+  blocks of 30 minutes or more between 9:00 and 18:00, from now on; special events are not free),
+  a day bar from 8 to 20 with now marked, and the free blocks. Once today's regular events are
+  over, it shows tomorrow.
+- **Hour grid** with a Today / Tomorrow toggle: an event's height follows its length, overlapping
+  events sit side by side, and a red line marks now. Ended events are dimmed, the ones under way
+  outlined, special ones within the day muted; Join is on today's events that have not ended.
+  All-day events, and special events that start before the day or end after it, are bands above
+  the grid ("Out of office · from 18:00", "until 9:30"; the same title and span merge as "×2").
+  Once today's regular events are over, it shows Tomorrow on its own; the toggle still switches.
+- Signed out, signing in or unconfigured, it shows a sign-in prompt, as Settings → General does;
+  a failed load shows its error. Declined and cancelled events are not listed.
 
 - `plugin:google-calendar:today` answers today's events (`TodayAgenda` in `src/agenda.ts`): the
   synced ones, ended ones of today included, or the given or seeded meetings when it does not
