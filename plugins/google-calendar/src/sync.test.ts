@@ -1377,6 +1377,30 @@ describe("google-calendar sync: Google's special events (out of office, working 
     expect(alerted()).toEqual(['standup'])
   })
 
+  it('never marks them as Next: Next is the next regular event', async () => {
+    const statuses = async (call: (channel: string) => unknown) =>
+      ((await call(AGENDA_CHANNELS.today)) as TodayAgenda).timed.map(({ id, status }) => [id, status])
+    const same = await started({ calendar: account() })
+    expect(await statuses(same.call)).toEqual([
+      ['standup', 'next'],
+      ['ooo', 'later'],
+      ['focus', 'later']
+    ])
+
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('focus', NOW + 10 * MINUTE, { summary: 'Focus time', eventType: 'focusTime', attendees: undefined }))
+    calendar.put(event('review', NOW + HOUR))
+    const earlier = await started({ calendar })
+    expect(await statuses(earlier.call)).toEqual([
+      ['focus', 'later'],
+      ['review', 'next']
+    ])
+
+    const onlySpecial = fakeGoogleCalendar()
+    onlySpecial.put(event('ooo', NOW + 10 * MINUTE, { summary: 'Out of office', eventType: 'outOfOffice', attendees: undefined }))
+    expect(await statuses((await started({ calendar: onlySpecial })).call)).toEqual([['ooo', 'later']])
+  })
+
   it('alerts them too when set to "alert", at once', async () => {
     const { call, clock, alerted } = await started({ calendar: account(), clock: fakeClock(NOW + 9 * MINUTE) })
     expect(alerted()).toEqual(['standup'])

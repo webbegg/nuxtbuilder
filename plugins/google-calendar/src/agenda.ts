@@ -92,13 +92,14 @@ export function todayAgenda(
   const events = timed
     .filter((meeting) => isToday(meeting, now))
     .sort((a, b) => a.start - b.start || a.end - b.end)
-  const nextStart = events.find((meeting) => meeting.start > now)?.start
+  // Google's special events (out of office, focus time...) are never Next: Next is the next regular one.
+  const nextStart = events.find((meeting) => meeting.start > now && !meeting.special)?.start
   const statusOf = (meeting: Meeting): AgendaStatus =>
     meeting.end <= now
       ? 'finished'
       : meeting.start <= now
         ? 'now'
-        : meeting.start === nextStart
+        : meeting.start === nextStart && !meeting.special
           ? 'next'
           : 'later'
   return {
