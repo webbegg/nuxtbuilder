@@ -33,7 +33,7 @@ import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 
 export default defineDesktopPlugin({
   meta: { id: 'hello', url: import.meta.url },
-  main: { entry: './main.ts', channels: ['plugin:hello:greet'] },
+  main: { entry: './main.ts', channels: ['plugin:hello:greet', 'plugin:hello:greeted'] },
   setup(_options, _nuxt, ctx) {
     ctx.addComponentsDir('./runtime/components')
     ctx.addServerRoute(`${ctx.apiPrefix}greeting`, './runtime/server/greeting.get.ts', { method: 'get' })
@@ -123,9 +123,11 @@ Both are validated when the plugin is defined.
 // src/main.ts
 import { defineDesktopMain } from '@nuxtbuilder/kit/main'
 
-export default defineDesktopMain(({ handle }) => {
+export default defineDesktopMain(({ handle, push }) => {
+  let greetings = 0
   handle('plugin:hello:greet', (_event, name) => {
     const who = typeof name === 'string' && name.trim() !== '' ? name.trim() : 'world'
+    push('plugin:hello:greeted', { count: ++greetings })
     return `Hello, ${who}! This greeting came from the Electron main process.`
   })
 })
@@ -437,7 +439,7 @@ files into the app's `.nuxt/desktop/`:
 
   ```js
   export default [
-    { id: "hello", channels: ["plugin:hello:greet"], load: () => import("/abs/path/to/plugins/hello/src/main.ts") }
+    { id: "hello", channels: ["plugin:hello:greet", "plugin:hello:greeted"], load: () => import("/abs/path/to/plugins/hello/src/main.ts") }
   ]
   ```
 
