@@ -27,6 +27,7 @@ import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } fro
 import { createLoginItemHandlers } from './login-item-ipc'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { createAlertWindows, type AlertWindows } from './alert-window'
+import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
 import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
@@ -36,6 +37,8 @@ import { createSystemBrowserSignIn } from './system-browser-sign-in'
 import { createPluginStorage, type PluginStorage } from './plugin-storage'
 import { createSecretStore, type SecretStore } from './secret-store'
 import { devSeedFor } from './dev-seed'
+import { createPluginDataDirectories } from './plugin-data-directory'
+import { createFolderPicker } from './folder-picker'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
 import icon from '../../resources/icon.png?asset'
@@ -176,9 +179,16 @@ async function registerIpcHandlers(
   })
   alertWindows = alerts
 
+  // Plugin pushes reach only the windows, alert windows included, that show the plugin's pages.
+  const pluginPush = createPluginPush({
+    origin: trustedOrigin,
+    targets: () => BrowserWindow.getAllWindows().map((window) => window.webContents)
+  })
+
   // Plugin handlers go through the same sender guard and may only use their declared channels.
-  // They also get their own alert window, the system browser, the system-browser sign-in
-  // and their own namespace of the secret store and of the plain plugin storage.
+  // They also get a push channel to their own pages, their own alert window, the system
+  // browser, the system-browser sign-in, their own namespace of the secret store and of the
+  // plain plugin storage, their own data directory and the folder picker.
   const signIn = createSystemBrowserSignIn({
     openBrowser: (url) => shell.openExternal(url),
     fetch: (input, init) => fetch(input, init),
@@ -186,17 +196,30 @@ async function registerIpcHandlers(
   })
   // Development sample data only for the plugins NUXTBUILDER_DEV_SEED lists, never when packaged.
   const devSeed = devSeedFor({ isPackaged: app.isPackaged, env: process.env })
+  // Each plugin's own folder for its files, and the system folder dialog over the focused window.
+  const dataDirectories = createPluginDataDirectories({
+    directory: join(app.getPath('userData'), 'plugin-data')
+  })
+  const pickFolder = createFolderPicker({
+    showOpenDialog: (options) => {
+      const parent = BrowserWindow.getFocusedWindow()
+      return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
+    }
+  })
   return registerPluginContributions({
     contributions,
     ipcMain,
     guard,
     servicesFor: (pluginId) => ({
       alerts: alerts.forPlugin(pluginId),
+      push: pluginPush.forPlugin(pluginId),
       openExternal: (url) => shell.openExternal(url),
       signIn,
       secrets: secretStore.forPlugin(pluginId),
       storage: pluginStorage.forPlugin(pluginId),
-      devSeed: devSeed(pluginId)
+      devSeed: devSeed(pluginId),
+      dataDirectory: () => dataDirectories.forPlugin(pluginId),
+      pickFolder
     })
   })
 }

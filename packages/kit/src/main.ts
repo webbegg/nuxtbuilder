@@ -208,6 +208,14 @@ export interface DesktopStorage {
   delete(key: string): Promise<void>
 }
 
+/** Options of one `pickFolder`; both are optional. */
+export interface DesktopFolderPickerOptions {
+  /** The dialog's title, such as `Link a folder`. */
+  title?: string
+  /** The folder the dialog opens in. */
+  defaultPath?: string
+}
+
 /** Handed to a plugin's `main` module by the Electron host. */
 export interface DesktopMainContext {
   /**
@@ -237,6 +245,19 @@ export interface DesktopMainContext {
    * A failure is logged.
    */
   onClockChange(hook: DesktopLifecycleHook): void
+  /**
+   * Pushes `data` on `channel` to the plugin's pages: the host sends it to every window
+   * that shows one of the plugin's own pages (`/<id>` and below) on the app's origin, and
+   * the page receives it through `window.desktop.onPush`. Other windows, and pages of other
+   * plugins, never receive it. Use it to stream data to a page without polling.
+   *
+   * `channel` must be one the plugin declared in `main.channels`; any other channel
+   * throws. `data` must survive structured cloning (plain objects, arrays, strings,
+   * numbers...). A push reaches only the pages open at that moment: nothing is kept for a
+   * page that subscribes later, so send what a page needs on load through a `handle`
+   * channel. Usable at any time.
+   */
+  push(channel: string, data: unknown): void
   /** The plugin's own items in the tray menu; usable at any time. */
   tray: DesktopTray
   /** The plugin's own alert window; usable at any time. */
@@ -259,6 +280,19 @@ export interface DesktopMainContext {
   /** The plugin's own plain (unencrypted) JSON storage; usable at any time. */
   storage: DesktopStorage
   /**
+   * The absolute path of the plugin's own data directory, for files it keeps (such as caches
+   * or worktrees): `<userData>/plugin-data/<plugin id>`, inside the app's user data folder and
+   * readable by the user only. The host creates it before `register` runs and keeps what is in
+   * it across runs; no other plugin gets the same directory. Usable at any time.
+   */
+  dataDirectory: string
+  /**
+   * Asks the user for a folder with the system's folder dialog, which also lets them create
+   * one. Resolves with the chosen folder's absolute path, or with `undefined` when the user
+   * cancels. Usable at any time.
+   */
+  pickFolder(options?: DesktopFolderPickerOptions): Promise<string | undefined>
+  /**
    * Whether the plugin should load its development sample data (its development seed):
    * `true` when the developer lists the plugin id in the comma-separated
    * `NUXTBUILDER_DEV_SEED` environment variable, such as
@@ -278,8 +312,8 @@ export interface DesktopMainContext {
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
- * while it runs; `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage` and `options`
- * work at any time. `devSeed` is fixed for the whole run.
+ * while it runs; `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`,
+ * `dataDirectory`, `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
 

@@ -154,6 +154,15 @@ Packaging notes for an app package:
   deeply, `files` by concatenation; any other list the app sets replaces the base's. Run
   `nuxt prepare` (or `nuxt build`) before packaging; without the generated list the base fails
   with a message saying so.
+- A plugin ships files the packaged app needs outside the asar (a program it spawns, which cannot
+  run from inside the asar) through a packaging hook: its `package.json` names a module in
+  `nuxtbuilder.packaging`, whose default export gets the build machine's `{ platform, arch }` and
+  returns `[{ from, to }]` (`from` absolute, `to` relative). The base imports the hook of every
+  installed package the app lists in its `package.json` (`dependencies`, `devDependencies`,
+  `optionalDependencies`) and ships each file as `resources/plugins/<package name>/<to>`, where the
+  plugin's main code finds it under `process.resourcesPath`. A hook that throws fails the packaging;
+  a `to` outside the plugin's folder is rejected. Hooks see the build machine, not the
+  electron-builder target: package for another platform or architecture on that platform.
 - `package.json` needs `main` (`./out/main/index.cjs`), `productName` (it names the executable and
   Electron's `userData` directory), and `version`.
 
@@ -326,6 +335,21 @@ and an in-memory file system for the storage.
 plugin ids, once at startup, and `registerPluginContributions` hands each plugin `devSeed: true`
 when its id is listed (see the [kit README](../kit/README.md#development-seed)). A packaged app
 (`app.isPackaged`) ignores the variable, so no plugin is seeded there.
+
+### Plugin push channel
+
+`createPluginPush` (`src/main/plugin-push.ts`) delivers a plugin's `ctx.push`;
+`registerPluginContributions` refuses a push on a channel the plugin did not declare before it gets
+there. On each push it looks up every window (`BrowserWindow.getAllWindows()`, alert windows
+included) and calls `webContents.send(channel, data)` only on those whose current URL is on the
+Nuxt origin and whose path is one of the plugin's pages (`/<id>` and below, `isPluginPagePath`).
+A destroyed window or a page on any other origin or path gets nothing.
+
+The preload exposes `window.desktop.onPush(channel, listener)` (`createOnPush`,
+`src/preload/push.ts`), receive-only. It throws for a channel outside the generated allowlist and
+for a channel of a plugin other than the one whose page is shown (`location.pathname`), drops a
+push that arrives once the window shows another plugin's page, hands the listener the data only
+(never the IPC event) and returns an unsubscribe function that removes its IPC listener.
 
 ### Alert windows
 

@@ -19,8 +19,14 @@ What a plugin hands the framework at build time through a hook, such as its main
 _Avoid_: Registration, manifest entry
 
 **Channel**:
-A named IPC message, `plugin:<id>:<name>`, that the plugin declares and the renderer may invoke.
+A named IPC message, `plugin:<id>:<name>`, that the plugin declares and the renderer may invoke,
+or listen to when the main module pushes on it.
 _Avoid_: Event, topic, IPC route
+
+**Push channel**:
+The way a main module sends data to the plugin's own open pages without being asked: `ctx.push`
+on a declared channel, received by `window.desktop.onPush`. Pages of other plugins never get it.
+_Avoid_: Event bus, broadcast, subscription, stream
 
 **Main module**:
 The plugin's Electron main-process half: a register function, typed by `defineDesktopMain`, that
@@ -28,8 +34,9 @@ receives the main context.
 _Avoid_: Backend, main plugin, server half
 
 **Main context**:
-The `DesktopMainContext` the host passes to a main module: handlers, hooks, tray, alerts,
-secrets, storage, sign-in, plugin options and the development seed.
+The `DesktopMainContext` the host passes to a main module: handlers, the push channel, hooks,
+tray, alerts, secrets, storage, sign-in, the plugin data directory, the folder picker, plugin
+options and the development seed.
 _Avoid_: Host API, plugin API
 
 **Plugin options**:
@@ -45,6 +52,22 @@ _Avoid_: Plugin route, plugin view
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.
 _Avoid_: Popup page, notification page
+
+**Plugin data directory**:
+The plugin's own folder for the files it keeps, `<userData>/plugin-data/<plugin id>`, created by
+the host before the main module registers and given as `ctx.dataDirectory`; no two plugins share
+one.
+_Avoid_: Plugin folder, data path, workspace (a workspace is the user's own folder)
+
+**Folder picker**:
+The system folder dialog a main module opens through `ctx.pickFolder` to ask the user for a
+folder; it resolves with the folder, or with nothing when the user cancels.
+_Avoid_: Directory dialog, folder chooser, file picker
+
+**Packaging hook**:
+The module a plugin names in its `package.json` (`nuxtbuilder.packaging`) that lists the files a
+packaged app ships for it outside the asar, such as a program the main module runs.
+_Avoid_: Build hook, extra resources, postinstall
 
 **Development seed**:
 Sample data a plugin loads instead of its real data when its id is listed in

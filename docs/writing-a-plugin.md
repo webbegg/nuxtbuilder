@@ -33,7 +33,7 @@ import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 
 export default defineDesktopPlugin({
   meta: { id: 'hello', url: import.meta.url },
-  main: { entry: './main.ts', channels: ['plugin:hello:greet'] },
+  main: { entry: './main.ts', channels: ['plugin:hello:greet', 'plugin:hello:greeted'] },
   setup(_options, _nuxt, ctx) {
     ctx.addComponentsDir('./runtime/components')
     ctx.addServerRoute(`${ctx.apiPrefix}greeting`, './runtime/server/greeting.get.ts', { method: 'get' })
@@ -123,9 +123,11 @@ Both are validated when the plugin is defined.
 // src/main.ts
 import { defineDesktopMain } from '@nuxtbuilder/kit/main'
 
-export default defineDesktopMain(({ handle }) => {
+export default defineDesktopMain(({ handle, push }) => {
+  let greetings = 0
   handle('plugin:hello:greet', (_event, name) => {
     const who = typeof name === 'string' && name.trim() !== '' ? name.trim() : 'world'
+    push('plugin:hello:greeted', { count: ++greetings })
     return `Hello, ${who}! This greeting came from the Electron main process.`
   })
 })
@@ -146,6 +148,7 @@ the rest is optional.
 | Member | Behavior |
 | --- | --- |
 | `handle(channel, handler)` | Answers a declared channel, behind the trusted-sender check (see above) |
+| `push(channel, data)` | Sends `data` on a declared channel to the plugin's own open pages (see [Pushing to the plugin's pages](#pushing-to-the-plugins-pages)). Throws for an undeclared channel |
 | `onStart(hook)` | Runs once every plugin has registered, with or without a window open. Start timers and other work there. Hooks run in manifest order and are awaited, each plugin within 10000 ms. A hook that throws, rejects or times out fails the startup like a failing registration |
 | `onStop(hook)` | Runs when the app quits, inside the host's shutdown (bounded by its 5 s timeout, side by side with closing the Nitro server). Cancel timers and finish in-flight work. A failure is logged and does not stop the quit; a timeout is logged naming what was still closing (the plugin stop hooks or the Nuxt server). Only plugins whose start ran are stopped |
 | `onResume(hook)` | Runs each time the system wakes from sleep. Re-sync and re-plan timers there: a timer does not account for the time the machine slept. A failure is logged |
@@ -158,12 +161,15 @@ the rest is optional.
 | `alerts.open(route, data, size?)` | Shows the plugin's alert window on `route`, a page of the plugin such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `size` is `{ width?, height? }` in pixels |
 | `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
 | `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
+| `dataDirectory` | The absolute path of the plugin's own data directory, for files it keeps (see below) |
+| `pickFolder(options?)` | Asks the user for a folder; resolves with its path, or `undefined` when the user cancels (see below) |
 | `devSeed` | `true` when the plugin should load its development sample data (see [Development seed](#development-seed)) |
 | `options` | The plugin options from the app's build (see [Plugin options](#plugin-options)) |
 
 `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
-runs; afterwards they throw. `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage` and
-`options` work at any time, from `register`, a hook, a handler or a timer.
+runs; afterwards they throw. `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`,
+`storage`, `dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a
+handler or a timer.
 
 ```ts
 export default defineDesktopMain(({ onStart, onStop, onResume, tray }) => {
@@ -281,6 +287,93 @@ deleting the last key removes the file. Nothing is encrypted: keep tokens in `se
 is not valid JSON makes `get` and `set` reject, naming the plugin; validate what `get` returns,
 since an older version of the plugin may have stored another shape.
 
+### Pushing to the plugin's pages
+
+`push(channel, data)` is the push channel: the main module sends events to the plugin's pages
+instead of waiting for them to ask, for example to stream a reply as it arrives. A page listens
+with `window.desktop.onPush(channel, listener)`, which returns the unsubscribe function; call it
+when the page unmounts.
+
+- `channel` is one of the plugin's declared channels (`main.channels`), the same list `handle` uses.
+  `push` throws for any other channel. A channel may be pushed on without being handled.
+- The host sends the push to every window, alert windows included, whose page is one of the
+  plugin's own pages (`/<id>` and below) on the app's origin. Other windows, and pages of other
+  plugins, never receive it. With no such window open, the push does nothing.
+- `onPush` throws for a channel no plugin declared, and for a channel of a plugin other than the
+  one whose page is shown, so a page can only listen to its own plugin. A push that arrives after
+  the window moved to another plugin's page is dropped.
+- `data` must survive structured cloning (plain objects, arrays, strings, numbers). The listener
+  gets `data` only, never the IPC event. Validate it like any data from another process.
+- Nothing is kept: a page gets only the pushes sent while it listens. Subscribe before asking for
+  work that pushes, and serve what a page needs on load through a `handle` channel.
+
+```ts
+// main.ts: declare both channels in `main.channels`
+export default defineDesktopMain(({ handle, push }) => {
+  handle('plugin:my-plugin:start', (_event, id) => {
+    if (typeof id !== 'string') throw new Error('Invalid id')
+    for (const chunk of work(id)) push('plugin:my-plugin:progress', { id, chunk })
+  })
+})
+```
+
+```ts
+// runtime/pages/progress.vue (<script setup>)
+const desktop = useDesktop()
+const chunks = ref<string[]>([])
+let stop: (() => void) | undefined
+onMounted(() => {
+  stop = desktop?.onPush('plugin:my-plugin:progress', (data) => {
+    const chunk = (data as { chunk?: unknown } | null)?.chunk
+    if (typeof chunk === 'string') chunks.value.push(chunk)
+  })
+  void desktop?.invoke('plugin:my-plugin:start', 'job-1')
+})
+onUnmounted(() => stop?.())
+```
+
+The hello plugin pushes the number of greetings on `plugin:hello:greeted` after each greeting, and
+its page shows it.
+
+### Keeping files and asking for a folder
+
+`dataDirectory` is the absolute path of the plugin's own folder for files it keeps, such as caches
+or git worktrees: `<userData>/plugin-data/<plugin id>`, inside the app's data folder. The host
+creates it, readable by the user only (mode `0o700`), before `register` runs, and keeps what is in
+it across runs and updates. No other plugin gets the same folder. If the host cannot create it, the
+plugin fails to register and the app reports a startup error naming the plugin.
+
+`pickFolder(options?)` opens the system's folder dialog (over the focused window, when there is
+one) and lets the user choose a folder or create one. `options` is `{ title?, defaultPath? }`. It
+resolves with the chosen folder's absolute path, or with `undefined` when the user cancels.
+Neither needs an import of `electron`:
+
+```ts
+import { join } from 'node:path'
+
+export default defineDesktopMain(({ handle, dataDirectory, pickFolder }) => {
+  const cacheFile = join(dataDirectory, 'cache.json') // read and write it with node:fs
+  handle('plugin:my-plugin:link-folder', async () => {
+    const folder = await pickFolder({ title: 'Link a folder' })
+    return folder ?? null // null: the user cancelled
+  })
+})
+```
+
+### Shipping a program outside the asar
+
+A program the main module spawns (such as `plugins/ai-chat`'s agent program) cannot run from
+inside the asar. Ship it with a packaging hook: name a module in the plugin's `package.json`,
+
+```json
+{ "nuxtbuilder": { "packaging": "./src/packaging.ts" } }
+```
+
+whose default export gets the build machine's `{ platform, arch }` and returns `[{ from, to }]`.
+The host packaging preset copies each file to `resources/plugins/<package name>/<to>`, outside
+the asar, where the main module finds it under `process.resourcesPath`. The
+[electron README](../packages/electron/README.md) (packaging notes) has the rules.
+
 ### Alert windows
 
 `alerts` is the plugin's own alert window, for something the user must not miss, such as a
@@ -346,7 +439,7 @@ files into the app's `.nuxt/desktop/`:
 
   ```js
   export default [
-    { id: "hello", channels: ["plugin:hello:greet"], load: () => import("/abs/path/to/plugins/hello/src/main.ts") }
+    { id: "hello", channels: ["plugin:hello:greet", "plugin:hello:greeted"], load: () => import("/abs/path/to/plugins/hello/src/main.ts") }
   ]
   ```
 
@@ -399,7 +492,12 @@ const desktop = useDesktop()
 const text = desktop ? String(await desktop.invoke('plugin:hello:greet', 'Ada')) : undefined
 ```
 
-Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
+Degrade gracefully when `desktop` is `undefined`, as `useHello` does. To receive what the main
+module pushes, `desktop.onPush(channel, listener)` returns the unsubscribe function (see
+[Pushing to the plugin's pages](#pushing-to-the-plugins-pages)). For the path of a file the user
+dropped on the page, `desktop.pathForFile(file)` answers it without IPC (`''` for a `File` the page
+built itself); hand it to the main module on a declared channel and check it there (see the
+[kit README](../packages/kit/README.md#paths-of-dropped-files-windowdesktoppathforfile)).
 
 ## Adding a plugin to an app
 
@@ -442,11 +540,15 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   ```
 
   The fake works in memory with no test runner or Electron, and records what the plugin did:
-  `handlers` by channel, `hooks` (`start`, `stop`, `resume`, `clockChange`), the last `trayItems`,
+  `handlers` by channel, `hooks` (`start`, `stop`, `resume`, `clockChange`), the `pushed` events in
+  order (`{ channel, data }`, `data` a structured clone like the host sends), the last `trayItems`,
   the open `alert` (`route`, latest `data` and `size` when one was given, `undefined` once closed),
   `openedUrls`, and what `secrets` and `storage` hold (`secretValues`, `storedValues`; storage keeps
   JSON copies like the host). `signIn` rejects unless given, `devSeed` is `false` and `options` is
-  `{}` unless given. Pass any member in the overrides, such as a `vi.fn()` to assert on its calls or
+  `{}` unless given. `pickFolder` answers from `ctx.folderPicks`, a queue the test fills
+  (`ctx.folderPicks.push('/projects/app')`; `undefined` stands for a cancel, and an empty queue
+  answers as a cancel). `dataDirectory` is a path that does not exist unless given: pass a real
+  folder, such as one from `mkdtemp`, as `{ dataDirectory: tmp }` to let the plugin write files. Pass any member in the overrides, such as a `vi.fn()` to assert on its calls or
   to make it fail, or `{ devSeed: true }` or `{ options: { ... } }`; an overridden member records
   nothing.
 
@@ -476,7 +578,13 @@ Degrade gracefully when `desktop` is `undefined`, as `useHello` does.
   The [kit README](../packages/kit/README.md#fakeclock-nuxtbuilderkittesting) lists every
   `fakeClock` member.
 
-Run them with `pnpm test` in the plugin. `src/runtime` is type-checked by the app that installs the
-plugin (`pnpm typecheck` in that app, such as `apps/quickstart`). The kit's plugin presets
+Run them with `pnpm test` in the plugin. The plugin's own `typecheck` skips `src/runtime`, which
+needs Nuxt's generated types, and the lint preset lints `.js` and `.ts` files only. The app that
+installs the plugin doesn't close that gap: its `pnpm typecheck` (`nuxt typecheck`, such as in
+`apps/quickstart`) does not report errors in the plugin's `.vue` files (pages, components, Settings
+sections). Type-check those with `vue-tsc` and a throwaway `tsconfig.json` that extends the app's
+`.nuxt/tsconfig.app.json` and includes the app's `.nuxt/nuxt.d.ts` (auto-imports and components),
+`packages/core/app/types/desktop.d.ts` (`window.desktop`) and the plugin's `src/runtime/**/*`;
+the [ai-chat README](../plugins/ai-chat/README.md#development) has a ready-made script. The kit's plugin presets
 (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`) give a new plugin the same lint, test
 and TypeScript settings; see the [kit README](../packages/kit/README.md#plugin-presets-nuxtbuilderkiteslint-vitest-tsconfigpluginjson).

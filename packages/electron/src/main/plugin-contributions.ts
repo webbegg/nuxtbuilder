@@ -58,6 +58,11 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
 export interface PluginServices {
   /** The plugin's own alert window (see `createAlertWindows`). */
   alerts: DesktopAlerts
+  /**
+   * Sends a push to the windows that show the plugin's own pages (see `createPluginPush`).
+   * Only channels the plugin declared reach it.
+   */
+  push: DesktopMainContext['push']
   /** Opens a URL in the system browser (Electron's `shell.openExternal`); only http(s) URLs reach it. */
   openExternal: (url: string) => Promise<void>
   /** The host's system-browser sign-in. */
@@ -68,6 +73,13 @@ export interface PluginServices {
   storage: DesktopStorage
   /** Whether the plugin gets its development seed (see `devSeedFor`); `false` when left out. */
   devSeed: boolean
+  /**
+   * Creates the plugin's own data directory when it does not exist and resolves with its path
+   * (see `createPluginDataDirectories`); awaited before the plugin's `register`.
+   */
+  dataDirectory: () => Promise<string>
+  /** The host's folder picker (see `createFolderPicker`). */
+  pickFolder: DesktopMainContext['pickFolder']
 }
 
 /** The registered plugins, as the host drives them after registration. */
@@ -133,8 +145,12 @@ class PluginContributionError extends Error {
  * `onStart`, `onStop`, `onResume` and `onClockChange` follow the same rule as `handle`; `tray` and
  * `alerts`, `secrets` and `storage` are bound to the plugin's own id and work at any time,
  * so a plugin cannot change another plugin's items or alert, or read its secrets or
- * stored values. `signIn`
+ * stored values. `push` also works at any time, only on the plugin's declared channels,
+ * and reaches only the plugin's own pages. `signIn`
  * and `openExternal` also work at any time; `openExternal` only opens http(s) URLs.
+ * `dataDirectory` is the plugin's own folder, created before its `register` runs (a failure
+ * to create it fails the registration like a failing `register`); `pickFolder` works at any
+ * time.
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
@@ -185,8 +201,21 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     const services = servicesFor(id)
     const openExternal = services.openExternal ?? unavailableOpenExternal
     const signIn = services.signIn ?? signInUnavailable
+    const push = services.push ?? unavailablePush(id)
+    const pickFolder = services.pickFolder ?? pickFolderUnavailable
+    // Set once the host has created the directory, before `register` runs.
+    let dataDirectory: string | undefined
     const ctx: DesktopMainContext = {
       handle,
+      push: (channel, data) => {
+        if (!declared.has(channel)) {
+          throw new PluginContributionError(
+            `Plugin "${id}" tried to push on undeclared channel "${channel}". ` +
+              'Declare it in the plugin `main.channels` option.'
+          )
+        }
+        push(channel, data)
+      },
       onStart: hook('onStart', state.start),
       onStop: hook('onStop', state.stop),
       onResume: hook('onResume', state.resume),
@@ -218,11 +247,21 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       secrets: services.secrets ?? secretsUnavailable(),
       storage: services.storage ?? storageUnavailable(),
       devSeed: services.devSeed ?? false,
+      get dataDirectory() {
+        if (dataDirectory === undefined) {
+          throw new PluginContributionError(
+            `Plugin "${id}": the plugin data directory is not available in this host.`
+          )
+        }
+        return dataDirectory
+      },
+      pickFolder: (options) => pickFolder(options),
       options
     }
     try {
       await withTimeout(
         (async () => {
+          if (services.dataDirectory) dataDirectory = await services.dataDirectory()
           const { default: register } = await load()
           if (typeof register !== 'function') {
             throw new PluginContributionError(
@@ -334,6 +373,15 @@ function unavailableAlerts(id: string): DesktopAlerts {
   return { open: fail, update: fail, close: fail }
 }
 
+/** For hosts without a push channel: every push fails, naming the plugin. */
+function unavailablePush(id: string): DesktopMainContext['push'] {
+  return () => {
+    throw new PluginContributionError(
+      `Plugin "${id}": the push channel is not available in this host.`
+    )
+  }
+}
+
 async function unavailableOpenExternal(): Promise<void> {
   throw new Error('openExternal is not available in this host.')
 }
@@ -346,6 +394,9 @@ const secretsUnavailable = (): DesktopSecrets => {
     Promise.reject(new Error('The secret store is not available in this host.'))
   return { get: unavailable, set: unavailable, delete: unavailable }
 }
+
+const pickFolderUnavailable = (): Promise<never> =>
+  Promise.reject(new Error('The folder picker is not available in this host.'))
 
 const storageUnavailable = (): DesktopStorage => {
   const unavailable = (): Promise<never> =>

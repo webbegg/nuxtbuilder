@@ -10,7 +10,8 @@ import {
   registerPluginContributions,
   type PluginContribution,
   type PluginServices,
-  type RegisteredPlugins
+  type RegisteredPlugins,
+  type RegisterPluginsOptions
 } from './plugin-contributions'
 
 interface TestEvent {
@@ -277,6 +278,7 @@ describe('registerPluginContributions', () => {
     })
     expect(Object.keys(received ?? {})).toEqual([
       'handle',
+      'push',
       'onStart',
       'onStop',
       'onResume',
@@ -288,6 +290,8 @@ describe('registerPluginContributions', () => {
       'secrets',
       'storage',
       'devSeed',
+      'dataDirectory',
+      'pickFolder',
       'options'
     ])
   })
@@ -852,6 +856,58 @@ describe('registerPluginContributions: alerts', () => {
   })
 })
 
+describe('registerPluginContributions: push', () => {
+  async function contextsWith(
+    servicesFor: RegisterPluginsOptions<TestEvent>['servicesFor']
+  ): Promise<Map<string, DesktopMainContext>> {
+    const { ipcMain, guard } = setup()
+    const contexts = new Map<string, DesktopMainContext>()
+    await registerPluginContributions({
+      contributions: [
+        plugin('a', ['plugin:a:event'], (ctx) => void contexts.set('a', ctx)),
+        plugin('b', ['plugin:b:event'], (ctx) => void contexts.set('b', ctx))
+      ],
+      ipcMain,
+      guard,
+      servicesFor
+    })
+    return contexts
+  }
+
+  it("hands a push on a declared channel to the host's push of the plugin's own id, after registration", async () => {
+    const byId = new Map([
+      ['a', vi.fn()],
+      ['b', vi.fn()]
+    ])
+    const contexts = await contextsWith((id) => ({ push: byId.get(id)! }))
+
+    contexts.get('b')!.push('plugin:b:event', { n: 1 })
+    expect(byId.get('b')).toHaveBeenCalledExactlyOnceWith('plugin:b:event', { n: 1 })
+    expect(byId.get('a')).not.toHaveBeenCalled()
+  })
+
+  it.each(['plugin:b:event', 'plugin:a:other', 'desktop:alert-data', 'plugin:a:event '])(
+    'refuses a push on %j, which the plugin did not declare, naming the plugin',
+    async (channel) => {
+      const push = vi.fn()
+      const contexts = await contextsWith(() => ({ push }))
+
+      expect(() => contexts.get('a')!.push(channel, {})).toThrow(
+        `Plugin "a" tried to push on undeclared channel "${channel}". ` +
+          'Declare it in the plugin `main.channels` option.'
+      )
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses a push in a host without a push channel, naming the plugin', async () => {
+    const contexts = await contextsWith(() => ({}))
+    expect(() => contexts.get('a')!.push('plugin:a:event', {})).toThrow(
+      'Plugin "a": the push channel is not available in this host.'
+    )
+  })
+})
+
 describe('registerPluginContributions: openExternal', () => {
   async function contextWith(
     openExternal: (url: string) => Promise<void>
@@ -1002,6 +1058,101 @@ describe('registerPluginContributions: sign-in and secrets', () => {
     )
     await expect(ctx.storage.set('handled', {})).rejects.toThrow(
       'Plugin storage is not available in this host.'
+    )
+  })
+})
+
+describe('registerPluginContributions: data directory and folder picker', () => {
+  /** Registers `ids`, keeping each one's context to use after registration. */
+  async function registerAll(
+    ids: string[],
+    servicesFor?: (pluginId: string) => Partial<PluginServices>,
+    register: DesktopMainRegister = () => {}
+  ): Promise<Map<string, DesktopMainContext>> {
+    const { ipcMain, guard } = setup()
+    const contexts = new Map<string, DesktopMainContext>()
+    await registerPluginContributions({
+      contributions: ids.map((id) =>
+        plugin(id, [], async (ctx) => {
+          contexts.set(id, ctx)
+          await register(ctx)
+        })
+      ),
+      ipcMain,
+      guard,
+      servicesFor
+    })
+    return contexts
+  }
+
+  it('gives each plugin its own data directory, created before its register runs', async () => {
+    const created: string[] = []
+    const seenAtRegister: [string, string[]][] = []
+    const contexts = await registerAll(
+      ['a', 'b'],
+      (id) => ({
+        dataDirectory: async () => {
+          created.push(id)
+          return `/data/plugin-data/${id}`
+        }
+      }),
+      (ctx) => void seenAtRegister.push([ctx.dataDirectory, [...created]])
+    )
+
+    expect(seenAtRegister).toEqual([
+      ['/data/plugin-data/a', ['a']],
+      ['/data/plugin-data/b', ['a', 'b']]
+    ])
+    expect(contexts.get('a')!.dataDirectory).toBe('/data/plugin-data/a')
+    expect(contexts.get('b')!.dataDirectory).toBe('/data/plugin-data/b')
+  })
+
+  it('fails the registration, naming the plugin, when its data directory cannot be created', async () => {
+    const { ipcMain, guard } = setup()
+    const later = vi.fn()
+
+    const result = registerPluginContributions({
+      contributions: [plugin('a', [], () => {}), plugin('b', [], later)],
+      ipcMain,
+      guard,
+      servicesFor: () => ({
+        dataDirectory: () => Promise.reject(new Error('EACCES: permission denied'))
+      })
+    })
+
+    await expect(result).rejects.toThrow(
+      'Plugin "a" failed to register its main-process handlers: EACCES: permission denied'
+    )
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('throws when the plugin reads its data directory and the host provides none', async () => {
+    const ctx = (await registerAll(['a'])).get('a')!
+
+    expect(() => ctx.dataDirectory).toThrow(
+      'Plugin "a": the plugin data directory is not available in this host.'
+    )
+  })
+
+  it("hands pickFolder to the host's folder picker, usable after registration", async () => {
+    const pickFolder = vi.fn(async () => '/Users/me/projects/app')
+    const ctx = (await registerAll(['a'], () => ({ pickFolder }))).get('a')!
+
+    await expect(ctx.pickFolder({ title: 'Link a folder' })).resolves.toBe('/Users/me/projects/app')
+    expect(pickFolder).toHaveBeenCalledWith({ title: 'Link a folder' })
+  })
+
+  it('resolves pickFolder with nothing when the user cancels', async () => {
+    const ctx = (await registerAll(['a'], () => ({ pickFolder: async () => undefined }))).get('a')!
+
+    await expect(ctx.pickFolder()).resolves.toBeUndefined()
+  })
+
+  it('rejects pickFolder when the host provides no folder picker', async () => {
+    const ctx = (await registerAll(['a'])).get('a')!
+
+    await expect(ctx.pickFolder()).rejects.toThrow(
+      'The folder picker is not available in this host.'
     )
   })
 })

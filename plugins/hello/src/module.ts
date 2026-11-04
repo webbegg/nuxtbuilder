@@ -12,11 +12,11 @@ export default defineDesktopPlugin({
   },
 
   // The Electron main-process half. `entry` is bundled into the app's main process;
-  // `channels` is the allowlist: the preload only lets the renderer invoke these, and the
-  // host rejects handlers on any other channel.
+  // `channels` is the allowlist: the preload only lets the renderer invoke these or listen
+  // to their pushes, and the host rejects handlers and pushes on any other channel.
   main: {
     entry: './main.ts',
-    channels: ['plugin:hello:greet']
+    channels: ['plugin:hello:greet', 'plugin:hello:greeted']
   },
 
   setup(_options, _nuxt, ctx) {

@@ -61,6 +61,27 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('records the pushes in order, as copies, like the host sends them', () => {
+    const ctx = fakeDesktopMainContext()
+    const data = { delta: 'Hi' }
+    defineDesktopMain(({ push }) => {
+      push('plugin:chat:event', data)
+      push('plugin:chat:done', 1)
+    })(ctx)
+    data.delta = 'changed after the push'
+
+    expect(ctx.pushed).toEqual([
+      { channel: 'plugin:chat:event', data: { delta: 'Hi' } },
+      { channel: 'plugin:chat:done', data: 1 }
+    ])
+  })
+
+  it('throws for a push whose data does not survive structured cloning, as the host does', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(() => ctx.push('plugin:chat:event', { run: () => {} })).toThrow()
+    expect(ctx.pushed).toEqual([])
+  })
+
   it('keeps the size the alert was opened with, when one was given', () => {
     const ctx = fakeDesktopMainContext()
     ctx.alerts.open('/hello/alert', { n: 1 }, { width: 500 })
@@ -143,6 +164,24 @@ describe('fakeDesktopMainContext', () => {
   it('reports the plugin as not seeded unless the test seeds it', () => {
     expect(fakeDesktopMainContext().devSeed).toBe(false)
     expect(fakeDesktopMainContext({ devSeed: true }).devSeed).toBe(true)
+  })
+
+  it('has a data directory path, which a test replaces with a real folder to write files', () => {
+    expect(fakeDesktopMainContext().dataDirectory).toBe('/nonexistent/nuxtbuilder-plugin-data')
+    expect(fakeDesktopMainContext({ dataDirectory: '/tmp/plugin-test' }).dataDirectory).toBe(
+      '/tmp/plugin-test'
+    )
+  })
+
+  it('answers pickFolder with the folders the test queued, in order, then as a cancel', async () => {
+    const ctx = fakeDesktopMainContext()
+    ctx.folderPicks.push('/Users/me/projects/app', undefined, '/Users/me/projects/site')
+
+    await expect(ctx.pickFolder({ title: 'Link a folder' })).resolves.toBe('/Users/me/projects/app')
+    await expect(ctx.pickFolder()).resolves.toBeUndefined()
+    await expect(ctx.pickFolder()).resolves.toBe('/Users/me/projects/site')
+    await expect(ctx.pickFolder()).resolves.toBeUndefined()
+    expect(ctx.folderPicks).toEqual([])
   })
 
   it('uses the overrides instead of its own members', async () => {

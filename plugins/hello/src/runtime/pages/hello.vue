@@ -1,12 +1,23 @@
 <script setup lang="ts">
 // Added at /hello by `ctx.addPage` in module.ts. The app is a SPA, so this only runs in
-// the renderer: the Nitro route and the IPC handler are both reachable from here.
-const { fetchGreeting, greetOverIpc } = useHello()
+// the renderer: the Nitro route and the IPC handler are both reachable from here, and the
+// main process can push to this page.
+const { fetchGreeting, greetOverIpc, onGreeted } = useHello()
 
 const api = ref('Loading...')
 const ipc = ref('Loading...')
+const pushed = ref('Waiting for a push...')
+
+let stopListening: (() => void) | undefined
+onUnmounted(() => stopListening?.())
 
 onMounted(async () => {
+  // Subscribe before greeting: the greeting handler pushes, and a push is not kept for later.
+  stopListening = onGreeted((count) => {
+    pushed.value = `Greeted ${count} ${count === 1 ? 'time' : 'times'} since the app started.`
+  })
+  if (!stopListening) pushed.value = 'Not available outside Electron (no window.desktop).'
+
   api.value = await fetchGreeting().then(
     result => result.message,
     (error: Error) => `Request failed: ${error.message}`
@@ -37,6 +48,12 @@ onMounted(async () => {
           source="plugin:hello:greet"
           :text="ipc"
           data-test="hello-ipc"
+        />
+        <HelloGreeting
+          title="Electron push"
+          source="plugin:hello:greeted"
+          :text="pushed"
+          data-test="hello-push"
         />
       </div>
     </template>

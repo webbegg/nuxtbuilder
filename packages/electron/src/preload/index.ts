@@ -1,8 +1,9 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 // Inlined into this bundle at build time (the sandboxed preload may only require 'electron').
 import channels from '#desktop/channels'
 import { createGuardedInvoke } from './channel-allowlist'
 import { createOnAlertData } from './alert-data'
+import { createOnPush } from './push'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
 // promise-based API; never hand the raw `ipcRenderer` to the page.
@@ -17,7 +18,11 @@ const desktop: DesktopApi = {
   // Only the channels plugins declared; the main process enforces the same list.
   invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args)),
   // Receive-only: the data the host sends to an open alert page.
-  onAlertData: createOnAlertData(ipcRenderer)
+  onAlertData: createOnAlertData(ipcRenderer),
+  // Receive-only: pushes on the declared channels of the plugin whose page is shown.
+  onPush: createOnPush(channels, ipcRenderer, () => location.pathname),
+  // Local only: the path of a `File` the user dropped or picked; no IPC.
+  pathForFile: (file) => webUtils.getPathForFile(file)
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)

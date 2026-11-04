@@ -1,0 +1,42 @@
+{
+  "name": "@nuxtbuilder/plugin-ai-chat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NuxtBuilder plugin: a Claude chat that signs in with the user's own Anthropic API key",
+  "type": "module",
+  "exports": {
+    ".": "./src/module.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "nuxtbuilder": {
+    "packaging": "./src/packaging.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.316",
+    "@nuxtbuilder/kit": "workspace:*",
+    "dompurify": "3.4.17",
+    "marked": "18.1.2",
+    "shiki": "4.5.0"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.5",
+    "ai": "^7.0.116",
+    "eslint": "^10.12.0",
+    "jsdom": "30.1.3",
+    "nuxt": "^4.6.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}
