@@ -264,7 +264,7 @@ function isInside(folder: string, path: string): boolean {
  */
 async function removeLocalCopy(configDirectory: string, sessionId: string): Promise<void> {
   // The SDK's session ids are UUIDs: anything else names no file of ours.
-  if (!/^[A-Za-z0-9-]{1,64}$/.test(sessionId)) return
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return
   const projects = join(configDirectory, 'projects')
   let folders: string[]
   try {

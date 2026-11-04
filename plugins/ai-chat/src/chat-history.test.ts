@@ -254,6 +254,20 @@ describe('ai-chat history', () => {
     expect((await readdir(projects)).sort()).toEqual([`${SESSION_B}.jsonl`, 'notes.txt'])
   })
 
+  it("never deletes Claude Code's own folders for a session id that isn't a UUID", async () => {
+    const userConfig = join(dataDirectory, 'user-claude')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', userConfig)
+    const { call, send } = await setup(vi.fn<AgentQuery>(agent('memory')))
+    await send('chat-a', 'Hi')
+    const memory = join(userConfig, 'projects', '-some-project', 'memory')
+    await mkdir(memory, { recursive: true })
+    await writeFile(join(memory, 'MEMORY.md'), 'mine\n')
+
+    await call('plugin:ai-chat:delete-chat', 'chat-a')
+
+    expect(await readdir(memory)).toEqual(['MEMORY.md'])
+  })
+
   it('stops a running turn of the chat before deleting it', async () => {
     const query = vi.fn<AgentQuery>((params) =>
       agent(SESSION_A, undefined, () => new Promise<void>((_resolve, reject) => {
