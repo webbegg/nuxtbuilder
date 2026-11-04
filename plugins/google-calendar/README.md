@@ -43,7 +43,8 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 `<GoogleCalendarAgenda>` (from `src/runtime/components`, so the app renders it in its own page)
 lists today's events in the system's time zone: all-day events first, then timed ones by start,
 each with its start and end time, title, organizer, and **Join** when it has a video link.
-Events that ended are dimmed; the ones under way are marked Now, and the next one to start Next.
+Events that ended are dimmed; the ones under way are marked Now, and the next one to start Next
+(never a special event such as Out of office or Focus time).
 Signed out, it shows a sign-in prompt, as Settings → General does. Declined and cancelled events
 are not listed.
 
