@@ -15,7 +15,7 @@ const failed = computed(() => props.tool.status === 'error' || props.tool.status
     :suffix="toolLabel(tool)"
     :icon="toolStatusIcon(tool.status)"
     :loading="tool.status === 'running'"
-    :ui="{ leadingIcon: failed ? 'text-error' : undefined }"
+    :class="failed && '[&_[data-slot=leadingIcon]]:text-error'"
     data-test="ai-chat-tool"
   >
     <div class="flex flex-col gap-2">

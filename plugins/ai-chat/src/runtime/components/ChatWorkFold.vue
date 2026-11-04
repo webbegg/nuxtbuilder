@@ -12,10 +12,10 @@ defineProps<{ fold: FoldData }>()
   <UChatTool
     :text="fold.label"
     icon="i-lucide-list-checks"
-    :ui="{ body: 'whitespace-normal text-default' }"
+    :ui="{ body: 'whitespace-normal' }"
     data-test="ai-chat-fold"
   >
-    <div class="flex flex-col gap-2 border-s border-default ps-3">
+    <div class="flex flex-col gap-2 border-s border-default ps-3 text-default">
       <template
         v-for="(part, index) in fold.parts"
         :key="index"
