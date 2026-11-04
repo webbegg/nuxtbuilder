@@ -1,5 +1,6 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { ACCOUNT_CHANNELS } from './account'
+import { AGENDA_CHANNELS } from './agenda'
 import { CHANNELS } from './alert'
 import type { GoogleCalendarOptions } from './options'
 
@@ -18,6 +19,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
       CHANNELS.alert,
       CHANNELS.join,
       CHANNELS.dismiss,
+      AGENDA_CHANNELS.today,
+      AGENDA_CHANNELS.join,
       ACCOUNT_CHANNELS.account,
       ACCOUNT_CHANNELS.signIn,
       ACCOUNT_CHANNELS.signOut

@@ -1,3 +1,4 @@
+import type { AllDayEvent } from './agenda'
 import type { Meeting } from './meetings'
 
 /** The fields of a Google Calendar API v3 event the plugin reads. */
@@ -52,5 +53,32 @@ export function meetingFromEvent(event: CalendarEvent): Meeting | undefined {
     end,
     organizer: text(event.organizer?.displayName) ?? text(event.organizer?.email) ?? '',
     ...(videoUrl === undefined ? {} : { videoUrl })
+  }
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** An all-day event's `start` or `end` date (`YYYY-MM-DD`), `undefined` for a time. */
+const dateOf = (time: CalendarEvent['start']): string | undefined => {
+  const date = text(time?.date)
+  return date !== undefined && DATE.test(date) ? date : undefined
+}
+
+/**
+ * The all-day event `event` is, for today's agenda, or `undefined` when it is not one (it has
+ * times, not dates) or is cancelled or declined by me. All-day events never alert.
+ */
+export function allDayEventFromEvent(event: CalendarEvent): AllDayEvent | undefined {
+  const id = text(event.id)
+  const date = dateOf(event.start)
+  const endDate = dateOf(event.end)
+  if (id === undefined || date === undefined || endDate === undefined) return undefined
+  if (event.status === 'cancelled' || declinedByMe(event)) return undefined
+  return {
+    id,
+    title: text(event.summary) ?? '(No title)',
+    organizer: text(event.organizer?.displayName) ?? text(event.organizer?.email) ?? '',
+    date,
+    endDate
   }
 }

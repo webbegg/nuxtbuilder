@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeClock as fakeClockAt, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
+import { AGENDA_CHANNELS, type TodayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
@@ -512,5 +513,17 @@ describe('google-calendar dev seed', () => {
     const [route, data] = ctx.alerts.open.mock.calls[0]!
     expect(route).toBe(ALERT_ROUTE)
     expect((data as AlertData).meetings.map(({ joinable }) => joinable)).toEqual([true, false])
+  })
+})
+
+describe("google-calendar today's agenda, from given meetings", () => {
+  it('lists the given meetings of today, and Join opens one and skips its alert', async () => {
+    const { call, ctx } = await started([later])
+    expect((await call(AGENDA_CHANNELS.today)) as TodayAgenda).toEqual({
+      allDay: [],
+      timed: [{ id: 'later', title: 'Planning', organizer: 'ada@example.com', start: later.start, end: later.end, joinable: true, status: 'next' }]
+    })
+    await call(AGENDA_CHANNELS.join, 'later')
+    expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://meet.google.com/later')
   })
 })

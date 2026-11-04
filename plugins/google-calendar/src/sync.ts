@@ -1,6 +1,7 @@
 import type { DesktopSecrets, DesktopStorage } from '@nuxtbuilder/kit/main'
+import { localDate, startOfLocalDay, type AllDayEvent } from './agenda'
 import type { RuntimeDeps } from './deps'
-import { meetingFromEvent, type CalendarEvent } from './events'
+import { allDayEventFromEvent, meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
 
@@ -9,7 +10,7 @@ export const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/prim
 
 const DAY_MS = 24 * 60 * 60_000
 
-/** How far ahead a full sync lists events. */
+/** How far ahead of now a full sync lists events (it lists from the start of the local day). */
 export const LOOK_AHEAD_MS = 7 * DAY_MS
 
 /**
@@ -36,11 +37,12 @@ const REQUEST_TIMEOUT_MS = 30_000
 const KEY = 'sync'
 
 /**
- * The version of the rules for which events are meetings (`events.ts`). A stored sync from
- * other rules lists the window again: an incremental sync returns only changed events, so an
- * event the old rules skipped would stay missing. 2: events with no one else invited count.
+ * The version of the rules for which events are kept (`events.ts`). A stored sync from other
+ * rules lists the window again: an incremental sync returns only changed events, so an event
+ * the old rules skipped would stay missing. 2: events with no one else invited count. 3: the
+ * window starts at the start of the local day, and all-day events are kept, for today's agenda.
  */
-const MEETING_RULES = 2
+const MEETING_RULES = 3
 
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
@@ -73,6 +75,11 @@ export interface CalendarSync {
   reset(): void
   /** Stops syncing and waits for a sync and the writes under way. */
   stop(): Promise<void>
+  /**
+   * The events known for today's agenda: the timed ones (ended ones of today included) and the
+   * all-day ones; none while signed out.
+   */
+  events(): { timed: readonly Meeting[]; allDay: readonly AllDayEvent[] }
 }
 
 /** Google answers 410 GONE when a sync token is no longer valid: a full sync is needed. */
@@ -87,11 +94,15 @@ interface EventsPage {
   nextSyncToken?: unknown
 }
 
-/** What a sync leaves: the token for the next one, when the window was last listed, the meetings. */
+/**
+ * What a sync leaves: the token for the next one, when the window was last listed, the meetings
+ * (timed events, ended ones of today included) and the all-day events.
+ */
 interface SyncState {
   syncToken: string
   fullSyncAt: number
   meetings: Map<string, Meeting>
+  allDay: Map<string, AllDayEvent>
 }
 
 /** `SyncState` as stored. */
@@ -100,11 +111,12 @@ interface StoredState {
   syncToken: string
   fullSyncAt: number
   meetings: Meeting[]
+  allDay: AllDayEvent[]
 }
 
 /**
  * Syncs the signed-in account's primary calendar into `meetings`. The first sync lists the
- * events from now to `LOOK_AHEAD_MS` ahead (`singleEvents`, so each occurrence of a recurring
+ * events from the start of the local day to `LOOK_AHEAD_MS` ahead of now (`singleEvents`, so each occurrence of a recurring
  * event is its own event) and keeps the `nextSyncToken` of the last page; later syncs send it
  * and apply only what changed: a qualifying event is set, anything else (cancelled, declined,
  * no longer qualifying) is removed. A 410 GONE answer runs a full sync instead, and so does a
@@ -112,7 +124,8 @@ interface StoredState {
  * A failed sync (network, HTTP error, no access token) changes nothing and is tried again on
  * the next tick, or after `RETRY_INTERVAL_MS` when Google could not be reached at all. The
  * state is stored after each sync, so the last known meetings alert after a restart even
- * offline.
+ * offline. `meetings` gets the meetings that have not ended; `events` also gives the ones that
+ * ended today, and the all-day events, for today's agenda.
  */
 export function createCalendarSync({
   meetings,
@@ -180,26 +193,33 @@ export function createCalendarSync({
     }
   }
 
-  /** Applies `events` (changed or listed) to `into`: a qualifying event is set, any other removed. */
-  const apply = (into: Map<string, Meeting>, events: readonly CalendarEvent[]): void => {
+  /**
+   * Applies `events` (changed or listed) to `into`: a qualifying event is set, as a meeting or
+   * an all-day event, and removed from the other map; any other event is removed from both.
+   */
+  const apply = (into: Pick<SyncState, 'meetings' | 'allDay'>, events: readonly CalendarEvent[]): void => {
     for (const event of events) {
       const meeting = meetingFromEvent(event)
-      if (meeting) into.set(meeting.id, meeting)
-      else if (typeof event.id === 'string') into.delete(event.id)
+      const allDay = meeting ? undefined : allDayEventFromEvent(event)
+      // A set keeps the event's place, so the alert keeps its order.
+      if (meeting) into.meetings.set(meeting.id, meeting)
+      else if (typeof event.id === 'string') into.meetings.delete(event.id)
+      if (allDay) into.allDay.set(allDay.id, allDay)
+      else if (typeof event.id === 'string') into.allDay.delete(event.id)
     }
   }
 
-  /** Lists the look-ahead window from now: every meeting, and a new sync token. */
+  /** Lists the look-ahead window from the start of the local day: every event, and a new sync token. */
   const fullSync = async (token: string): Promise<SyncState> => {
     const at = now()
     const { events, syncToken } = await listAll(token, {
       singleEvents: 'true',
-      timeMin: new Date(at).toISOString(),
+      timeMin: new Date(startOfLocalDay(at)).toISOString(),
       timeMax: new Date(at + LOOK_AHEAD_MS).toISOString()
     })
-    const next = new Map<string, Meeting>()
+    const next = { meetings: new Map<string, Meeting>(), allDay: new Map<string, AllDayEvent>() }
     apply(next, events)
-    return { syncToken, fullSyncAt: at, meetings: next }
+    return { syncToken, fullSyncAt: at, ...next }
   }
 
   /** Fetches what changed since the last sync; an expired token falls back to a full sync. */
@@ -210,23 +230,28 @@ export function createCalendarSync({
         singleEvents: 'true',
         syncToken: state.syncToken
       })
-      const next = new Map(state.meetings)
+      const next = { meetings: new Map(state.meetings), allDay: new Map(state.allDay) }
       apply(next, events)
-      return { syncToken, fullSyncAt: state.fullSyncAt, meetings: next }
+      return { syncToken, fullSyncAt: state.fullSyncAt, ...next }
     } catch (error) {
       if (error instanceof SyncTokenExpired) return fullSync(token)
       throw error
     }
   }
 
-  /** Drops the meetings that ended and shows the others. */
+  /** Drops the events that ended before today, and shows the meetings that have not ended. */
   const publish = (): void => {
     if (!state) return
     const at = now()
+    const dayStart = startOfLocalDay(at)
+    const today = localDate(at)
     for (const [id, meeting] of state.meetings) {
-      if (meeting.end <= at) state.meetings.delete(id)
+      if (meeting.end <= dayStart) state.meetings.delete(id)
     }
-    meetings.replace([...state.meetings.values()])
+    for (const [id, event] of state.allDay) {
+      if (event.endDate <= today) state.allDay.delete(id)
+    }
+    meetings.replace([...state.meetings.values()].filter((meeting) => meeting.end > at))
   }
 
   const save = (): void => {
@@ -235,7 +260,8 @@ export function createCalendarSync({
       meetingRules: MEETING_RULES,
       syncToken: state.syncToken,
       fullSyncAt: state.fullSyncAt,
-      meetings: [...state.meetings.values()]
+      meetings: [...state.meetings.values()],
+      allDay: [...state.allDay.values()]
     }
     stored = true
     write(() => secrets.set(KEY, JSON.stringify(value)), 'cannot save the synced meetings')
@@ -328,6 +354,9 @@ export function createCalendarSync({
       schedule()
       await running
       await writes
+    },
+    events() {
+      return state ? { timed: [...state.meetings.values()], allDay: [...state.allDay.values()] } : { timed: [], allDay: [] }
     }
   }
 }
@@ -367,21 +396,36 @@ const isMeeting = (value: unknown): value is Meeting => {
   )
 }
 
+const isAllDayEvent = (value: unknown): value is AllDayEvent => {
+  if (typeof value !== 'object' || value === null) return false
+  const event = value as Record<string, unknown>
+  return (
+    typeof event.id === 'string' &&
+    typeof event.title === 'string' &&
+    typeof event.organizer === 'string' &&
+    typeof event.date === 'string' &&
+    typeof event.endDate === 'string'
+  )
+}
+
 /**
  * The stored state, or `undefined` when it is missing or not understood (a full sync follows).
  * A state from other meeting rules keeps its meetings, so they alert while Google cannot be
- * reached, but is due a full sync.
+ * reached, but is due a full sync; one from before the agenda has no all-day events.
  */
 function parseState(value: unknown): SyncState | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { meetingRules, syncToken, fullSyncAt, meetings } = value as Partial<Record<keyof StoredState, unknown>>
+  const { meetingRules, syncToken, fullSyncAt, meetings, allDay = [] } = value as Partial<Record<keyof StoredState, unknown>>
   if (typeof syncToken !== 'string' || !Number.isFinite(fullSyncAt) || !Array.isArray(meetings)) {
     return undefined
   }
-  if (!meetings.every(isMeeting)) return undefined
+  if (!meetings.every(isMeeting) || !Array.isArray(allDay) || !allDay.every(isAllDayEvent)) {
+    return undefined
+  }
   return {
     syncToken,
     fullSyncAt: meetingRules === MEETING_RULES ? (fullSyncAt as number) : 0,
-    meetings: new Map(meetings.map((meeting) => [meeting.id, meeting]))
+    meetings: new Map(meetings.map((meeting) => [meeting.id, meeting])),
+    allDay: new Map(allDay.map((event) => [event.id, event]))
   }
 }

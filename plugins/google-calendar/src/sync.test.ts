@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeClock, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS } from './account'
+import { AGENDA_CHANNELS, type TodayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
 import {
@@ -18,6 +19,8 @@ const NOW = Date.UTC(2026, 10, 3, 9, 0, 0)
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+/** The start of NOW's day in the tests' time zone, Europe/Madrid (UTC+1 in November). */
+const DAY_START = Date.UTC(2026, 10, 2, 23, 0, 0)
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/google-calendar/alert' } }
 const CLIENT = { clientId: 'client-id.apps.googleusercontent.com', clientSecret: 'client-secret' }
 const SESSION = JSON.stringify({ refreshToken: 'refresh-0', email: 'me@example.com' })
@@ -174,11 +177,11 @@ async function started(options: Options = {}) {
 }
 
 describe('google-calendar sync: first sync', () => {
-  it('lists the primary calendar from now to seven days ahead, expanding recurring events', async () => {
+  it('lists the primary calendar from the start of the local day to seven days ahead, expanding recurring events', async () => {
     const { calendar, queries } = await started()
     expect(calendar.requests.map((url) => `${url.origin}${url.pathname}`)).toEqual([EVENTS_URL])
     expect(queries()).toEqual([
-      { singleEvents: 'true', timeMin: iso(NOW), timeMax: iso(NOW + 7 * DAY) }
+      { singleEvents: 'true', timeMin: iso(DAY_START), timeMax: iso(NOW + 7 * DAY) }
     ])
   })
 
@@ -209,7 +212,7 @@ describe('google-calendar sync: pages', () => {
     for (const id of ['a', 'b', 'c', 'd', 'e']) calendar.put(event(id, NOW + 30_000))
     const { alerted, queries } = await started({ calendar })
     expect(alerted()).toEqual(['a', 'b', 'c', 'd', 'e'])
-    const window = { singleEvents: 'true', timeMin: iso(NOW), timeMax: iso(NOW + 7 * DAY) }
+    const window = { singleEvents: 'true', timeMin: iso(DAY_START), timeMax: iso(NOW + 7 * DAY) }
     expect(queries()).toEqual([
       window,
       { ...window, pageToken: 'page-1' },
@@ -232,7 +235,7 @@ describe('google-calendar sync: later syncs', () => {
     expect(queries()).toHaveLength(1)
     await clock.advance(1)
     expect(queries()).toEqual([
-      expect.objectContaining({ timeMin: iso(NOW) }),
+      expect.objectContaining({ timeMin: iso(DAY_START) }),
       { singleEvents: 'true', syncToken: 'sync-0-2' }
     ])
     expect(alerted()).toEqual(['standup', 'planning'])
@@ -312,9 +315,9 @@ describe('google-calendar sync: an invalid sync token', () => {
     calendar.put(event('planning', NOW + 2 * MINUTE))
     await clock.advance(SYNC_MS)
     expect(queries()).toEqual([
-      expect.objectContaining({ timeMin: iso(NOW) }),
+      expect.objectContaining({ timeMin: iso(DAY_START) }),
       { singleEvents: 'true', syncToken: 'sync-0-2' },
-      { singleEvents: 'true', timeMin: iso(NOW + SYNC_MS), timeMax: iso(NOW + SYNC_MS + 7 * DAY) }
+      { singleEvents: 'true', timeMin: iso(DAY_START), timeMax: iso(NOW + SYNC_MS + 7 * DAY) }
     ])
     expect(alerted()).toEqual(['standup', 'planning'])
     expect(log.error).not.toHaveBeenCalled()
@@ -732,7 +735,7 @@ describe('google-calendar sync: across restarts', () => {
     return { calendar, secretValues }
   }
 
-  it.each([['no meeting rules', undefined], ['other meeting rules', 1]])(
+  it.each([['no meeting rules', undefined], ['other meeting rules', 1], ['the rules before the agenda', 2]])(
     'lists the window again after a restart when the stored sync has %s',
     async (_, meetingRules) => {
       const { calendar, secretValues } = await storedByEarlierRules(meetingRules)
@@ -785,10 +788,11 @@ describe('google-calendar sync: across restarts', () => {
     const { storedValues, secretValues } = await started({ calendar })
     expect(storedValues.has('sync')).toBe(false)
     expect(JSON.parse(secretValues.get('sync')!)).toEqual({
-      meetingRules: 2,
+      meetingRules: 3,
       syncToken: 'sync-0-1',
       fullSyncAt: NOW,
-      meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })]
+      meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })],
+      allDay: []
     })
   })
 
@@ -797,7 +801,7 @@ describe('google-calendar sync: across restarts', () => {
     const storedValues = new Map<string, unknown>([['sync', { syncToken: 'old', fullSyncAt: NOW, meetings: [] }]])
     const { queries } = await started({ calendar, storedValues })
     expect(storedValues.has('sync')).toBe(false)
-    expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+    expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(DAY_START) })])
   })
 
   it('runs a full sync when what it stored cannot be read or is not understood', async () => {
@@ -805,7 +809,7 @@ describe('google-calendar sync: across restarts', () => {
     for (const stored of [JSON.stringify({ syncToken: 42 }), 'not json']) {
       const secretValues = new Map([['sync', stored]])
       const { queries } = await started({ calendar, secretValues })
-      expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+      expect(queries()).toEqual([expect.objectContaining({ timeMin: iso(DAY_START) })])
     }
 
     const broken = fakeContext()
@@ -814,7 +818,7 @@ describe('google-calendar sync: across restarts', () => {
       key === 'sync' ? Promise.reject(new Error('Cannot read the secrets')) : read(key)
     )
     const again = await started({ calendar, ctx: broken })
-    expect(again.queries()).toEqual([expect.objectContaining({ timeMin: iso(NOW) })])
+    expect(again.queries()).toEqual([expect.objectContaining({ timeMin: iso(DAY_START) })])
     expect(again.log.error).toHaveBeenCalled()
   })
 
@@ -845,7 +849,8 @@ describe('google-calendar sync: the look-ahead window moves on', () => {
     await clock.advanceTo(NOW + DAY + SYNC_MS)
     const full = queries().filter((query) => query.timeMin !== undefined)
     expect(full).toHaveLength(2)
-    expect(full[1]!.timeMax).toBe(iso(Date.parse(full[1]!.timeMin!) + 7 * DAY))
+    expect(full[1]!.timeMin).toBe(iso(DAY_START + DAY))
+    expect(Date.parse(full[1]!.timeMax!)).toBeGreaterThanOrEqual(NOW + 8 * DAY)
     expect(trayLabels()).toEqual([expect.stringMatching(/^Next: Meeting quarterly at /)])
   })
 
@@ -919,5 +924,143 @@ describe('google-calendar sync: signing out', () => {
     await flush()
     expect(ctx.alerts.open).not.toHaveBeenCalled()
     expect(trayLabels()).toEqual(['Sign in to Google…'])
+  })
+})
+
+describe("google-calendar sync: today's agenda", () => {
+  const me = { email: 'me@example.com', self: true }
+  const allDay = (date: string, endDate: string) => ({ start: { date }, end: { date: endDate } })
+  /** Today's agenda as the Home page reads it. */
+  const today = async (call: (channel: string) => unknown) =>
+    (await call(AGENDA_CHANNELS.today)) as TodayAgenda
+
+  it("lists today's events from the start of the local day: all-day ones, then timed ones in order", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('planning', NOW + 3 * HOUR, { hangoutLink: undefined }))
+    calendar.put(event('early', DAY_START + 8 * HOUR)) // 08:00 local, ended
+    calendar.put(event('focus', NOW + HOUR, { attendees: undefined }))
+    calendar.put(event('late', DAY_START + 23 * HOUR + 15 * MINUTE)) // 23:15 local
+    calendar.put(event('offsite', 0, { summary: 'Offsite', ...allDay('2026-11-03', '2026-11-04') }))
+    calendar.put(event('trip', 0, { summary: 'Trip', ...allDay('2026-11-01', '2026-11-05') }))
+    const { call } = await started({ calendar })
+    expect(await today(call)).toEqual({
+      allDay: [
+        { id: 'trip', title: 'Trip', organizer: 'Ada Lovelace' },
+        { id: 'offsite', title: 'Offsite', organizer: 'Ada Lovelace' }
+      ],
+      timed: [
+        { id: 'early', title: 'Meeting early', organizer: 'Ada Lovelace', start: DAY_START + 8 * HOUR, end: DAY_START + 8 * HOUR + 30 * MINUTE, joinable: true, status: 'finished' },
+        { id: 'focus', title: 'Meeting focus', organizer: 'Ada Lovelace', start: NOW + HOUR, end: NOW + HOUR + 30 * MINUTE, joinable: true, status: 'next' },
+        { id: 'planning', title: 'Meeting planning', organizer: 'Ada Lovelace', start: NOW + 3 * HOUR, end: NOW + 3 * HOUR + 30 * MINUTE, joinable: false, status: 'later' },
+        { id: 'late', title: 'Meeting late', organizer: 'Ada Lovelace', start: DAY_START + 23 * HOUR + 15 * MINUTE, end: DAY_START + 23 * HOUR + 45 * MINUTE, joinable: true, status: 'later' }
+      ]
+    })
+  })
+
+  it('leaves out events of other days, and cancelled and declined ones', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('tomorrow', DAY_START + DAY + 30 * MINUTE)) // 00:30 local tomorrow
+    calendar.put(event('yesterday', 0, allDay('2026-11-02', '2026-11-03')))
+    calendar.put(event('next-week', 0, allDay('2026-11-04', '2026-11-05')))
+    calendar.put(event('declined', NOW + HOUR, { attendees: [{ ...me, responseStatus: 'declined' }] }))
+    calendar.put(event('declined-day', 0, { ...allDay('2026-11-03', '2026-11-04'), attendees: [{ ...me, responseStatus: 'declined' }] }))
+    calendar.put(event('cancelled', NOW + HOUR))
+    calendar.put(event('kept', NOW + 2 * HOUR))
+    const { call, clock } = await started({ calendar })
+    calendar.cancel('cancelled')
+    await clock.advance(SYNC_MS)
+    expect(await today(call)).toEqual({ allDay: [], timed: [expect.objectContaining({ id: 'kept' })] })
+  })
+
+  it('marks the events under way now, and the next one to start', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW - 10 * MINUTE))
+    calendar.put(event('review', NOW + HOUR))
+    calendar.put(event('planning', NOW + 2 * HOUR))
+    const { call, clock } = await started({ calendar })
+    const statuses = async () => (await today(call)).timed.map(({ id, status }) => `${id}:${status}`)
+    expect(await statuses()).toEqual(['standup:now', 'review:next', 'planning:later'])
+    await clock.advanceTo(NOW + 20 * MINUTE)
+    expect(await statuses()).toEqual(['standup:finished', 'review:next', 'planning:later'])
+  })
+
+  it("moves on to the next day's events at midnight", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    calendar.put(event('tomorrow', DAY_START + DAY + 9 * HOUR))
+    const { call, clock } = await started({ calendar })
+    await clock.advanceTo(DAY_START + DAY)
+    expect((await today(call)).timed.map(({ id }) => id)).toEqual(['tomorrow'])
+  })
+
+  it('keeps alerting as before: a meeting that ended earlier today does not alert', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('early', DAY_START + 8 * HOUR))
+    const { alerted, trayLabels } = await started({ calendar })
+    expect(alerted()).toEqual([])
+    expect(trayLabels()).toEqual([])
+  })
+
+  it("shows today's events after a restart while Google cannot be reached, ended ones included", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    calendar.put(event('offsite', 0, allDay('2026-11-03', '2026-11-04')))
+    const secretValues = new Map<string, string>()
+    await (await started({ calendar, secretValues })).stop()
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + HOUR), offline: true })
+    expect(await today(second.call)).toEqual({
+      allDay: [expect.objectContaining({ id: 'offsite' })],
+      timed: [expect.objectContaining({ id: 'standup', status: 'finished' })]
+    })
+  })
+
+  it('is empty once signed out', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + HOUR))
+    calendar.put(event('offsite', 0, allDay('2026-11-03', '2026-11-04')))
+    const { call } = await started({ calendar })
+    await call(ACCOUNT_CHANNELS.signOut)
+    expect(await today(call)).toEqual({ allDay: [], timed: [] })
+  })
+
+  it("Join opens the event's video link and skips its alert", async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const { call, ctx, clock, alerted } = await started({ calendar })
+    await call(AGENDA_CHANNELS.join, 'standup')
+    expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://meet.google.com/standup')
+    await clock.advanceTo(NOW + 9 * MINUTE)
+    expect(alerted()).toEqual([])
+  })
+
+  it('Join from the agenda takes a joined meeting out of the open alert', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000))
+    calendar.put(event('review', NOW + 30_000))
+    const { call, alerted } = await started({ calendar })
+    expect(alerted()).toEqual(['standup', 'review'])
+    await call(AGENDA_CHANNELS.join, 'standup')
+    expect(alerted()).toEqual(['review'])
+  })
+
+  it('Join also opens an event that already ended today', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('early', DAY_START + 8 * HOUR))
+    const { call, ctx } = await started({ calendar })
+    await call(AGENDA_CHANNELS.join, 'early')
+    expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://meet.google.com/early')
+  })
+
+  it('refuses to join an event of another day, one without a video link, or an unknown id', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('tomorrow', NOW + DAY))
+    calendar.put(event('room', NOW + HOUR, { hangoutLink: undefined }))
+    const { call, ctx } = await started({ calendar })
+    for (const id of ['tomorrow', 'room', 'nope', 42]) {
+      await expect(call(AGENDA_CHANNELS.join, id)).rejects.toThrow(
+        `Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not one of today's events with a video link.`
+      )
+    }
+    expect(ctx.openExternal).not.toHaveBeenCalled()
   })
 })
