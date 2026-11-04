@@ -147,6 +147,21 @@ export function registerWorkspaceChannels({
     },
 
     /**
+     * Links `link` to `chatId` once no branch mode change runs, if `stillWanted` accepts the
+     * chat's link then; resolves with whether it was linked.
+     */
+    linkPicked: (
+      chatId: string,
+      link: ChatLink,
+      stillWanted: (current: ChatLink | undefined) => boolean
+    ): Promise<boolean> =>
+      serialized(async () => {
+        if (!stillWanted(await history.linkOf(chatId))) return false
+        await history.link(chatId, link)
+        return true
+      }),
+
+    /**
      * Removes the worktree the plugin created for `chatId`, if any, with the changes not
      * committed in it; its branch stays when something was committed to it.
      */

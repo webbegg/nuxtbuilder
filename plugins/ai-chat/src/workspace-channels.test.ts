@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DesktopMainContext } from '@nuxtbuilder/kit/main'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { createAiChatMain, type AgentQuery } from './main'
 import type { AgentMessage } from './events'
@@ -40,8 +41,13 @@ afterEach(() => repo.remove())
 afterAll(removeTestRepositoryTemplate)
 
 /** Registers the main module with `query`, its storage in `storedValues` (new unless given). */
-async function setup(query: AgentQuery = agent(), storedValues = new Map<string, unknown>()) {
+async function setup(
+  query: AgentQuery = agent(),
+  storedValues = new Map<string, unknown>(),
+  pickFolder?: DesktopMainContext['pickFolder']
+) {
   const ctx = fakeDesktopMainContext({ dataDirectory }, { storedValues })
+  if (pickFolder) ctx.pickFolder = pickFolder
   ctx.secretValues.set('anthropic-api-key', KEY)
   await createAiChatMain({ query })(ctx)
   const call = (channel: string, ...args: unknown[]) => {
@@ -475,5 +481,54 @@ describe('a chat in its own worktree', () => {
     expect(existsSync(saved.cwd)).toBe(true)
     expect(repo.git('worktree', 'list')).toContain(saved.path)
     expect(existsSync(other)).toBe(true)
+  })
+
+  /** A folder picker that answers once `pick` is called, and whether it was opened. */
+  function slowPicker() {
+    let pick!: (folder: string | undefined) => void
+    let opened!: () => void
+    const isOpen = new Promise<void>((resolve) => (opened = resolve))
+    const pickFolder = vi.fn(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          pick = resolve
+          opened()
+        })
+    )
+    return { pickFolder, isOpen, pick: (folder: string | undefined) => pick(folder) }
+  }
+
+  it('drops a folder picked after the chat changed its branch mode, keeping its worktree', async () => {
+    const picker = slowPicker()
+    const { call, setMode } = await setup(agent(), new Map(), picker.pickFolder)
+    // Linked first through the picker, then the picker is opened again.
+    const linking = call('plugin:ai-chat:link-folder', CHAT)
+    await picker.isOpen
+    picker.pick(repo.dir)
+    await linking
+    const second = slowPicker()
+    picker.pickFolder.mockImplementation(second.pickFolder)
+    const relinking = call('plugin:ai-chat:link-folder', CHAT)
+    await second.isOpen
+    const { worktree } = await setMode('worktree')
+    second.pick(repo.scratch)
+
+    expect(await relinking).toBeNull()
+    expect(await call('plugin:ai-chat:branches', CHAT)).toMatchObject({ current: worktree!.branch })
+    expect(existsSync(worktree!.path)).toBe(true)
+  })
+
+  it('drops a folder picked after the chat was deleted', async () => {
+    const picker = slowPicker()
+    const { call, send, options } = await setup(agent(), new Map(), picker.pickFolder)
+    await send()
+    const linking = call('plugin:ai-chat:link-folder', CHAT)
+    await picker.isOpen
+    await call('plugin:ai-chat:delete-chat', CHAT)
+    picker.pick(repo.dir)
+
+    expect(await linking).toBeNull()
+    await send()
+    expect(options(1).cwd).toBe(join(dataDirectory, 'chats', CHAT))
   })
 })

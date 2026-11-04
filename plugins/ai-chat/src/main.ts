@@ -143,6 +143,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       history.open(checkedChatId(chatId, 'open the chat'))
     )
 
+    // The chats deleted while the app runs: a folder picked for one of them is dropped.
+    const deletedChats = new Set<string>()
+
     // The branches of a linked chat's folder, and its own worktree (see `workspace-main.ts`).
     const workspace = registerWorkspaceChannels({
       handle,
@@ -155,6 +158,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       const id = checkedChatId(chatId, 'delete the chat')
       // A running turn would keep writing the chat's transcript.
       await engine.end(id)
+      deletedChats.add(id)
       await workspace.removeWorktreeOf(id)
       await history.remove(id)
       turnSnapshots.forget(id)
@@ -166,12 +170,16 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       await workspace.checkRelink(id).catch((error: unknown) => {
         throw new Error(`Plugin "ai-chat" cannot link a folder: ${errorMessage(error)}`)
       })
+      const before = await history.linkOf(id)
       const folder = await pickFolder({ title: 'Link a folder' })
       if (folder === undefined) return null
-      const access = (await history.linkOf(id))?.access ?? DEFAULT_ACCESS_MODE
-      const link: ChatLink = { folder, access }
-      await history.link(id, link)
-      return link
+      const link: ChatLink = { folder, access: before?.access ?? DEFAULT_ACCESS_MODE }
+      // The picker is open a while: a folder picked after the chat was deleted, or after it
+      // moved to (or out of) a worktree, is dropped, as linking would orphan that worktree.
+      const linked = await workspace.linkPicked(id, link, (current) =>
+        !deletedChats.has(id) && current?.worktree?.path === before?.worktree?.path
+      )
+      return linked ? link : null
     })
 
     handle(LINK_CHANNELS.setAccess, async (_event, request) => {
