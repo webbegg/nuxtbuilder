@@ -58,7 +58,7 @@ describe('google-calendar plugin module', () => {
     expect(existsSync(pages[0]!.file!)).toBe(true)
   })
 
-  it('contributes a main module that exists, with its alert and Google account channels', async () => {
+  it('contributes a main module that exists, with its alert, agenda and Google account channels', async () => {
     expect(await mainContributions()).toEqual([
       {
         id: 'google-calendar',
@@ -67,6 +67,8 @@ describe('google-calendar plugin module', () => {
           'plugin:google-calendar:alert',
           'plugin:google-calendar:join',
           'plugin:google-calendar:dismiss',
+          'plugin:google-calendar:today',
+          'plugin:google-calendar:join-event',
           'plugin:google-calendar:account',
           'plugin:google-calendar:sign-in',
           'plugin:google-calendar:sign-out'

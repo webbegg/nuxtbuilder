@@ -5,6 +5,7 @@ import {
   type DesktopMainRegister,
   type OAuthClient
 } from '@nuxtbuilder/kit/main'
+import { AGENDA_CHANNELS, isToday, todayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
@@ -87,6 +88,8 @@ const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
  * Join opens a listed meeting's video link and marks it handled; Dismiss marks every
  * listed meeting handled and closes the alert. Handled meetings are persisted in the
  * plugin's storage until they end, so they do not alert again, even after a restart.
+ * Today's agenda (`AGENDA_CHANNELS`, for the app's Home page) lists today's events; its Join
+ * opens one of them and marks it handled, as the alert's Join does.
  */
 export function createGoogleCalendarMain({
   meetings,
@@ -224,6 +227,27 @@ export function createGoogleCalendarMain({
 
     handle(CHANNELS.dismiss, async () => {
       await markHandled(listed)
+    })
+
+    /** Today's timed and all-day events: synced, or else the given meetings. */
+    const knownEvents = () => sync?.events() ?? { timed: meetingSet.current(), allDay: [] }
+
+    handle(AGENDA_CHANNELS.today, () => {
+      const { timed, allDay } = knownEvents()
+      return todayAgenda(timed, allDay, now())
+    })
+
+    handle(AGENDA_CHANNELS.join, async (_event, id) => {
+      // The id comes from the renderer: only one of today's events with a video link joins.
+      const at = now()
+      const event = knownEvents().timed.find((candidate) => candidate.id === id && isToday(candidate, at))
+      if (!event?.videoUrl) {
+        throw new Error(`Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not one of today's events with a video link.`)
+      }
+      await openExternal(event.videoUrl)
+      // Skips its alert; an event that ended alerts no more anyway.
+      const meeting = meetingSet.current().find((candidate) => candidate.id === event.id)
+      if (meeting) await markHandled([meeting])
     })
 
     const session = registerGoogleSession(
