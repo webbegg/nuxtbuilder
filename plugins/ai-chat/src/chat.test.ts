@@ -175,18 +175,29 @@ describe('ai-chat turns', () => {
     }
   })
 
-  it('ends the turn as an error, without starting the agent, when no key is set', async () => {
+  it("runs the turn on the user's Claude Code login when no key is set", async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-api03-someone-elses-key')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/home/someone/.claude')
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'user-oauth-token')
+    vi.stubEnv('CLAUDECODE', '1')
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'host-session')
+    vi.stubEnv('AI_CHAT_TEST_VARIABLE', 'kept')
     const query = replying('Hello!')
     const { send, events } = await setup(query, { key: null })
 
-    expect(await send('Hi')).toEqual({ status: 'error' })
+    expect(await send('Hi')).toEqual({ status: 'completed' })
 
-    expect(query).not.toHaveBeenCalled()
-    expect(events()).toEqual([
-      { type: 'turn-start' },
-      { type: 'error', text: expect.stringMatching(/API key/) },
-      { type: 'turn-end', status: 'error' }
-    ])
+    expect(query).toHaveBeenCalledOnce()
+    const { env } = query.mock.calls[0]![0].options
+    // An API key would take precedence over the login, so none is passed.
+    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    // The login lives in Claude Code's own config folder.
+    expect(env?.CLAUDE_CONFIG_DIR).toBe('/home/someone/.claude')
+    expect(env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('user-oauth-token')
+    expect(env?.AI_CHAT_TEST_VARIABLE).toBe('kept')
+    expect(env).not.toHaveProperty('CLAUDECODE')
+    expect(env).not.toHaveProperty('CLAUDE_CODE_SESSION_ID')
+    expect(events()).toContainEqual({ type: 'turn-end', status: 'completed' })
   })
 
   it('stops a running turn, which ends as stopped without an error', async () => {

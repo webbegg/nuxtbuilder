@@ -6,7 +6,7 @@ import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
 import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './history'
 import type { ChatLink } from './linking'
-import { chatFolder, claudeConfigFolder, worktreesFolder } from './paths'
+import { chatFolder, claudeConfigFolder, userClaudeConfigFolder, worktreesFolder } from './paths'
 import { createSessionStore } from './session-store'
 import type { ChatWorktree } from './workspace'
 import { WORKTREE_BRANCH } from './worktrees'
@@ -166,7 +166,10 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         const record = index.chats.find(({ id }) => id === chatId)
         for (const sessionId of record?.sessionIds ?? []) {
           await sessionStore.delete({ projectKey: '', sessionId })
+          // A chat runs on the user's API key or, without one, on their Claude Code login:
+          // its local copy is in the plugin's config folder or in Claude Code's own.
           await removeLocalCopy(claudeConfigFolder(dataDirectory), sessionId)
+          await removeLocalCopy(userClaudeConfigFolder(), sessionId)
         }
         await rm(chatFolder(dataDirectory, chatId), { recursive: true, force: true })
         if (!record) return

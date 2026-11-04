@@ -57,9 +57,10 @@ afterEach(async () => {
 })
 
 /** Sends `Hi` in a chat run by `query`; resolves with the answer and the pushed events. */
-async function sendWith(query: AgentQuery) {
+/** Sends a message with `query`, signed in with `key` (the Claude Code login for `null`). */
+async function sendWith(query: AgentQuery, key: string | null = KEY) {
   const ctx = fakeDesktopMainContext({ dataDirectory })
-  ctx.secretValues.set('anthropic-api-key', KEY)
+  if (key !== null) ctx.secretValues.set('anthropic-api-key', key)
   await createAiChatMain({ query })(ctx)
   const answer = await ctx.handlers.get('plugin:ai-chat:send')!(EVENT, { chatId: CHAT, prompt: 'Hi' })
   const events = ctx.pushed
@@ -112,6 +113,42 @@ describe('ai-chat turn errors', () => {
     ]
   ])('shows why the turn failed on %s, and ends it as an error', async (_name, kind, text, shown) => {
     const { answer, events } = await sendWith(failing(apiFailure(kind, text)))
+
+    expect(answer).toEqual({ status: 'error' })
+    expect(events).toEqual([
+      { type: 'turn-start' },
+      { type: 'error', text: shown },
+      { type: 'turn-end', status: 'error' }
+    ])
+  })
+
+  it.each([
+    [
+      'a refused login',
+      'authentication_failed',
+      'Not logged in · Please run /login',
+      "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → General. (Not logged in · Please run /login)"
+    ],
+    [
+      'an account with no usage left',
+      'billing_error',
+      'Credit balance is too low',
+      'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → General. (Credit balance is too low)'
+    ],
+    [
+      'a model the account cannot use',
+      'model_not_found',
+      'API Error: 404 model: claude-x',
+      'The picked model is not available to your Claude account. Pick another one. (API Error: 404 model: claude-x)'
+    ],
+    [
+      'a rate limit',
+      'rate_limit',
+      'API Error: Request rejected (429)',
+      "Anthropic's rate limit was reached. Wait a moment, then try again. (API Error: Request rejected (429))"
+    ]
+  ])('shows why a turn on the Claude Code login failed on %s', async (_name, kind, text, shown) => {
+    const { answer, events } = await sendWith(failing(apiFailure(kind, text)), null)
 
     expect(answer).toEqual({ status: 'error' })
     expect(events).toEqual([

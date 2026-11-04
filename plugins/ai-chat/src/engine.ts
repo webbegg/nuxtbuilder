@@ -44,15 +44,24 @@ const HOST_SESSION_VARIABLES = [
 const OTHER_CREDENTIALS = ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
 
 /**
- * The agent's environment: the app's own, without the host session variables and other
- * credentials, signed in with `apiKey` and keeping its local files in `configDirectory`.
+ * The agent's environment: the app's own, without the host session variables.
+ * - With `apiKey`, it signs in with it, without other credentials, and keeps its local files
+ *   in `configDirectory`.
+ * - Without one, it signs in with the user's Claude Code login, as cclient does: no API key
+ *   (it would take precedence over the login), and Claude Code's own config folder, where the
+ *   login is kept.
  */
 export function agentEnvironment(
-  apiKey: string,
+  apiKey: string | undefined,
   configDirectory: string
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env }
-  for (const name of [...HOST_SESSION_VARIABLES, ...OTHER_CREDENTIALS]) delete env[name]
+  for (const name of HOST_SESSION_VARIABLES) delete env[name]
+  if (apiKey === undefined) {
+    delete env.ANTHROPIC_API_KEY
+    return env
+  }
+  for (const name of OTHER_CREDENTIALS) delete env[name]
   env.ANTHROPIC_API_KEY = apiKey
   env.CLAUDE_CONFIG_DIR = configDirectory
   return env
@@ -115,7 +124,7 @@ export function createChatEngine({
    * The SDK options of an unlinked chat: no tools, and an empty folder of its own as the
    * working directory, so it never runs in the app's working directory.
    */
-  async function unlinkedOptions(chatId: string, apiKey: string): Promise<Options> {
+  async function unlinkedOptions(chatId: string, apiKey: string | undefined): Promise<Options> {
     const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
@@ -138,7 +147,7 @@ export function createChatEngine({
    */
   async function linkedOptions(
     link: ChatLink,
-    apiKey: string,
+    apiKey: string | undefined,
     canUseTool: NonNullable<Options['canUseTool']>
   ): Promise<Options> {
     const folder = workingFolderOf(link)
@@ -193,8 +202,9 @@ export function createChatEngine({
     const turnOver = new Promise<void>((resolve) => (endInput = resolve))
 
     let apiKey: string | undefined
-    // An error says why the turn failed (a bad key, a rate limit...).
-    const errors = createTurnErrorExplainer()
+    // An error says why the turn failed (a bad key, a rate limit...), for the way the turn
+    // signs in, known once the key is read.
+    let errors = createTurnErrorExplainer()
     // The key never reaches the page, even when an error repeats it.
     const errorText = (text: string) => (apiKey ? redact(text, apiKey) : text)
     // A linked folder's snapshot before the turn, to list the files the turn changes.
@@ -211,11 +221,9 @@ export function createChatEngine({
 
     /** Streams the agent's reply; resolves with `error` when it reported a failure. */
     async function run(): Promise<TurnStatus> {
+      // Without a key, the turn runs on the user's Claude Code login.
       apiKey = await readApiKey()
-      if (apiKey === undefined) {
-        emitEvent({ type: 'error', text: 'Add your Anthropic API key in Settings to chat.' })
-        return 'error'
-      }
+      errors = createTurnErrorExplainer(apiKey === undefined ? 'claude-code' : 'api-key')
       const link = await links.linkOf(chatId)
       const options = link
         ? await linkedOptions(link, apiKey, approvals.canUseTool(chatId, emitEvent))

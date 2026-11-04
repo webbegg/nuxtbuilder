@@ -36,10 +36,8 @@ export function createModelCatalog({
   let listing: Promise<ModelEntry[]> | undefined
 
   async function load(): Promise<ModelEntry[]> {
+    // Without a key, the models are those of the user's Claude Code login.
     const apiKey = await readApiKey()
-    if (apiKey === undefined) {
-      throw new Error('Add your Anthropic API key in Settings to choose a model.')
-    }
     const cwd = join(dataDirectory, 'models')
     const configDirectory = join(dataDirectory, 'claude')
     await mkdir(cwd, { recursive: true })
@@ -69,7 +67,7 @@ export function createModelCatalog({
       // The key never reaches the page, even when an error repeats it: the cause, which may
       // hold it, is left out on purpose.
       // eslint-disable-next-line preserve-caught-error
-      throw new Error(redact(errorMessage(error), apiKey))
+      throw new Error(apiKey === undefined ? errorMessage(error) : redact(errorMessage(error), apiKey))
     } finally {
       controller.abort()
     }

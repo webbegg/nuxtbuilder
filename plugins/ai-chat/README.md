@@ -1,7 +1,7 @@
 # @nuxtbuilder/plugin-ai-chat
 
 A Claude chat for the app that installs this plugin. It signs in with the user's own Anthropic API
-key, set in Settings → General. A new chat is unlinked: Claude has no tools and reads only what the
+key, set in Settings → General, or without one with the user's Claude Code login. A new chat is unlinked: Claude has no tools and reads only what the
 user writes. Linking a folder to a chat lets Claude work there with coding tools, in the access mode
 the user picks. The plugin's terms (chat, linked chat, turn, approval, access mode, transcript...)
 are defined in its [glossary](GLOSSARY.md).
@@ -35,7 +35,7 @@ are defined in its [glossary](GLOSSARY.md).
 | The mention channels of the main module | `src/mention-channels.ts` |
 | The prompt's @ menu: following the caret and its keys | `src/mention-menu.ts`, `src/runtime/components/ChatMentionMenu.vue` |
 | Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
-| Chat page `/ai-chat`: the chat, or a link to Settings when no key is set | `src/runtime/pages/chat.vue` |
+| Chat page `/ai-chat`: the chat | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
 | A linked chat's branches and branch mode: channels, types, the branch picker's search | `src/workspace.ts` |
 | Branches (list, switch, create) and worktrees, run with git without a shell (ported from cclient) | `src/branches.ts`, `src/worktrees.ts` |
@@ -64,10 +64,10 @@ The plugin is a workspace package (nothing is published yet). In an app that ext
    architecture only (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, an optional dependency
    of the SDK); packaging needs it (see [The agent program](#the-agent-program)).
 3. Run the app. The plugin adds the page `/ai-chat` and the "Anthropic API key" section of
-   Settings → General. Until a key is set, the page links to Settings.
+   Settings → General. Until a key is set, the chat uses the user's Claude Code login.
 
-The plugin has no options. Each user brings their own Anthropic API key; a claude.ai subscription
-login is not used. See [The API key](#the-api-key) for how it is kept.
+The plugin has no options. Each user brings their own Anthropic API key, or uses their Claude Code
+login (sign in with `claude` in a terminal). See [The API key](#the-api-key) for how it is kept.
 
 ## Chatting
 
@@ -83,18 +83,24 @@ the app stops every turn.
 Each turn runs the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned to an exact version)
 in a child process:
 
-- It signs in with the user's key, passed only as `ANTHROPIC_API_KEY` in the child's environment.
-  The host Claude Code session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`...) and other
-  credentials (`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) are removed from it. An error
-  that repeats the key is pushed with the key replaced.
+- The host Claude Code session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`...) are removed
+  from the child's environment.
+- With a key, it signs in with the user's key, passed only as `ANTHROPIC_API_KEY` in the child's
+  environment. Other credentials (`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) are removed
+  from it. An error that repeats the key is pushed with the key replaced.
+- Without one, it signs in with the user's Claude Code login, as cclient does: the inherited
+  `ANTHROPIC_API_KEY` is removed (it would take precedence over the login), and Claude Code's own
+  config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is kept, since the login is kept there.
+  The model list is the login's, and a refused login or an account with no usage left says so.
 - `settingSources: []`: neither the user's nor a folder's Claude settings apply.
 - An unlinked chat runs with no tools (`tools: []`), in an empty folder of its own,
   `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
 - A linked chat runs in its folder (or its own worktree, see
   [Branches and worktrees](#branches-and-worktrees)) with Claude Code's tools (the `claude_code`
   preset), in its access mode (see [Linked folders and access modes](#linked-folders-and-access-modes)).
-- The SDK keeps its local transcripts in `<dataDirectory>/claude` (`CLAUDE_CONFIG_DIR`), never in
-  `~/.claude`.
+- With a key, the SDK keeps its local transcripts in `<dataDirectory>/claude`
+  (`CLAUDE_CONFIG_DIR`), never in `~/.claude`. On the Claude Code login, they go to Claude Code's
+  own config folder.
 - The SDK mirrors each transcript to the plugin's storage through `sessionStore` (see History).
 
 A turn that fails pushes an `error` event, then ends as `error`. The error starts with why it
@@ -291,7 +297,8 @@ user data folder (Settings → General says so):
   `listSessions`, `listSubkeys`, `delete`), so a resumed chat keeps the agent's own context.
   `sessionStore` is `@alpha` in the SDK: the SDK is pinned to an exact version. Transcripts are
   keyed by session id, not by the SDK's project key, which follows the chat's working folder.
-- The SDK's local copy stays under `<dataDirectory>/claude/projects/`.
+- The SDK's local copy stays under `<dataDirectory>/claude/projects/`, or under Claude Code's own
+  config folder for a turn on the Claude Code login.
 
 Channels:
 
@@ -301,7 +308,7 @@ Channels:
   saved transcript (user messages with their images, reply text and thinking, tool calls with their
   outputs, and a refused API request as the turn's error), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
-  entry, its transcripts, its local copy and its folder.
+  entry, its transcripts, its local copy (in either config folder) and its folder.
 
 ## Changed files
 

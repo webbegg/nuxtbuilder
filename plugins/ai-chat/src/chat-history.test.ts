@@ -63,6 +63,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   await rm(dataDirectory, { recursive: true, force: true })
 })
 
@@ -231,6 +232,26 @@ describe('ai-chat history', () => {
     expect(JSON.stringify([...storedValues])).not.toContain(SESSION_A)
     expect(await readdir(projects)).toEqual([`${SESSION_B}.jsonl`])
     expect(await readdir(join(dataDirectory, 'chats'))).toEqual(['chat-b'])
+  })
+
+  it("deletes the local copy a chat on the Claude Code login left in Claude Code's config folder", async () => {
+    const userConfig = join(dataDirectory, 'user-claude')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', userConfig)
+    const query = vi.fn<AgentQuery>((params) =>
+      (params.options.cwd!.endsWith('chat-a') ? agent(SESSION_A) : agent(SESSION_B))(params)
+    )
+    const { call, send } = await setup(query)
+    await send('chat-a', 'Hi')
+    await send('chat-b', 'Hello')
+    const projects = join(userConfig, 'projects', '-some-project')
+    await mkdir(join(projects, SESSION_A, 'subagents'), { recursive: true })
+    await writeFile(join(projects, `${SESSION_A}.jsonl`), '{}\n')
+    await writeFile(join(projects, `${SESSION_B}.jsonl`), '{}\n')
+    await writeFile(join(projects, 'notes.txt'), 'mine\n')
+
+    await call('plugin:ai-chat:delete-chat', 'chat-a')
+
+    expect((await readdir(projects)).sort()).toEqual([`${SESSION_B}.jsonl`, 'notes.txt'])
   })
 
   it('stops a running turn of the chat before deleting it', async () => {

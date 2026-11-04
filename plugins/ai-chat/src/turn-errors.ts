@@ -26,6 +26,18 @@ const REASONS: Partial<Record<FailureKind, string>> = {
   network: "Could not reach Anthropic's API. Check the internet connection, then try again."
 }
 
+/** How a turn signs in: the user's API key, or their Claude Code login when no key is set. */
+export type SignIn = 'api-key' | 'claude-code'
+
+/** The reasons that differ for a turn on the Claude Code login. */
+const CLAUDE_CODE_REASONS: Partial<Record<FailureKind, string>> = {
+  authentication_failed:
+    "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → General.",
+  billing_error:
+    'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → General.',
+  model_not_found: 'The picked model is not available to your Claude account. Pick another one.'
+}
+
 /** Error texts of a request that never reached the API. */
 const NETWORK_FAILURE =
   /connection error|fetch failed|network|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN/i
@@ -37,8 +49,9 @@ export interface TurnErrorExplainer {
   explain(text: string): string
 }
 
-/** An explainer for one turn: `observe` each of its SDK messages, in order. */
-export function createTurnErrorExplainer(): TurnErrorExplainer {
+/** An explainer for one turn signed in with `signIn`: `observe` each of its SDK messages, in order. */
+export function createTurnErrorExplainer(signIn: SignIn = 'api-key'): TurnErrorExplainer {
+  const reasons = signIn === 'claude-code' ? { ...REASONS, ...CLAUDE_CODE_REASONS } : REASONS
   /** The kind the agent gave the failed request. */
   let tagged: FailureKind | undefined
   /** The kind of the last request the agent retried; `network` when it got no answer. */
@@ -56,8 +69,8 @@ export function createTurnErrorExplainer(): TurnErrorExplainer {
     },
     explain(text) {
       const reason =
-        [tagged, retried].map((kind) => kind && REASONS[kind]).find(Boolean) ??
-        (NETWORK_FAILURE.test(text) ? REASONS.network : undefined)
+        [tagged, retried].map((kind) => kind && reasons[kind]).find(Boolean) ??
+        (NETWORK_FAILURE.test(text) ? reasons.network : undefined)
       return reason ? `${reason} (${text})` : text
     }
   }

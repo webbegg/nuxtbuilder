@@ -74,7 +74,7 @@ onMounted(load)
           class="text-sm text-muted"
           data-test="ai-chat-key-missing"
         >
-          No API key is set. The chat needs one to talk to Claude.
+          No API key is set. The chat uses your Claude Code login.
         </p>
 
         <UButton

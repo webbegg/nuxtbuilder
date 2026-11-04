@@ -71,6 +71,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await rm(dataDirectory, { recursive: true, force: true })
 })
 
@@ -169,12 +170,18 @@ describe('ai-chat models', () => {
     ])
   })
 
-  it('asks for an API key before listing, and never runs the SDK without one', async () => {
+  it("lists the models with the user's Claude Code login when no key is set", async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-api03-someone-elses-key')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/home/someone/.claude')
     const query = fakeQuery()
     const { call } = await setup(query, { key: null })
 
-    await expect(call('plugin:ai-chat:models')).rejects.toThrow(/API key/)
-    expect(query).not.toHaveBeenCalled()
+    expect(await call('plugin:ai-chat:models')).toEqual(LISTED)
+
+    const [[{ options }]] = listings(query) as [[QueryParams]]
+    const { env } = options
+    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(env?.CLAUDE_CONFIG_DIR).toBe('/home/someone/.claude')
   })
 
   it('never repeats the API key in a listing error', async () => {

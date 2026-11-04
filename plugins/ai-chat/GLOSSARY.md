@@ -1,6 +1,7 @@
 # AI chat
 
-A Claude agent chat inside a NuxtBuilder app, signed in with the user's own Anthropic API key. Framework
+A Claude agent chat inside a NuxtBuilder app, signed in with the user's own Anthropic API key or their
+Claude Code login. Framework
 terms (plugin, channel, push channel, plugin data directory, folder picker) are defined in the
 [kit glossary](../../packages/kit/GLOSSARY.md). How it works lives in the [README](README.md).
 
@@ -26,6 +27,11 @@ _Avoid_: Project chat, workspace chat, coding chat
 **Linked folder**:
 The folder a linked chat works in, chosen by the user with the folder picker.
 _Avoid_: Workspace, project folder, cwd
+
+**Claude Code login**:
+The user's own sign-in to Claude Code (`claude` in a terminal), which a chat uses when no API key
+is set.
+_Avoid_: Subscription, OAuth token
 
 **Turn**:
 One message from the user and everything Claude does in answer to it, until it completes, is

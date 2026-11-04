@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Added at /ai-chat by `ctx.addPage` in module.ts. The chat signs in with the user's own
-// Anthropic API key: without one, the page asks for it and links to Settings → General.
-// With one, it shows a new, unlinked chat: each message runs a turn in the main module,
+// Anthropic API key, set in Settings → General, or without one with their Claude Code login.
+// It shows a new, unlinked chat: each message runs a turn in the main module,
 // whose events stream back on the push channel. Every chat is saved: the history controls
 // reopen or delete a saved chat, or start a new one. A chat can be linked to a folder of the
 // user's: it then works there with Claude Code's tools, asking before each action its access
@@ -64,6 +64,8 @@ import ChangedFiles from '../components/ChangedFiles.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
+// The chat runs with the API key or, when none is set, with the user's Claude Code login.
+const ready = computed(() => state.value === 'set' || state.value === 'missing')
 const error = ref<string>()
 
 const toast = useToast()
@@ -133,11 +135,11 @@ onMounted(async () => {
   unsubscribe = desktop?.onPush(CHAT_CHANNELS.event, data => openChats.apply(data as ChatPush))
   try {
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
-    if (state.value === 'set') await loadModels()
+    if (ready.value) await loadModels()
   } catch (cause) {
     error.value = errorMessage(cause)
   }
-  if (state.value === 'set') await refreshChats()
+  if (ready.value) await refreshChats()
 })
 
 onBeforeUnmount(() => unsubscribe?.())
@@ -450,7 +452,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
     <template #header>
       <AppNavbar title="Chat">
         <template
-          v-if="state === 'set'"
+          v-if="ready"
           #right
         >
           <ChatFolder
@@ -485,15 +487,6 @@ async function addDroppedReferences(files: File[]): Promise<void> {
       />
 
       <UEmpty
-        v-else-if="state === 'missing'"
-        icon="i-lucide-key-round"
-        title="Add your Anthropic API key"
-        description="The chat talks to Claude with your own Anthropic API key. Add it in Settings to start chatting."
-        :actions="[{ label: 'Open Settings', icon: 'i-lucide-settings', to: '/settings/general' }]"
-        data-test="ai-chat-needs-key"
-      />
-
-      <UEmpty
         v-else-if="state === 'unavailable'"
         icon="i-lucide-monitor"
         title="Open the desktop app to chat"
@@ -501,7 +494,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
       />
 
       <UContainer
-        v-else-if="state === 'set'"
+        v-else-if="ready"
         class="flex flex-1 flex-col"
         data-test="ai-chat-ready"
       >
@@ -628,7 +621,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
     </template>
 
     <template
-      v-if="state === 'set'"
+      v-if="ready"
       #footer
     >
       <UContainer
