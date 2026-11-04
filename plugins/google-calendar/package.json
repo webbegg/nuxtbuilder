@@ -5,7 +5,8 @@
   "description": "NuxtBuilder plugin that alerts you when a Google Calendar meeting is about to start",
   "type": "module",
   "exports": {
-    ".": "./src/module.ts"
+    ".": "./src/module.ts",
+    "./day-view": "./src/day-view.ts"
   },
   "files": [
     "src"
