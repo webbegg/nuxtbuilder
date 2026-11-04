@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Registered with `ctx.addGeneralSettingsSection` in module.ts: the signed-in Google account
-// with Sign out, or a Sign in button. It talks only to the plugin's account channels; the main
-// module owns the session (src/session.ts).
+// with Sign out and its calendars to select, or a Sign in button. It talks only to the plugin's
+// account and calendar channels; the main module owns the session (src/session.ts) and the
+// selection (src/sync.ts).
 import { ACCOUNT_CHANNELS, requestAccount, type GoogleAccount } from '../../account'
+import { CALENDAR_CHANNELS, type CalendarChannel, type CalendarChoice } from '../../calendars'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 
 const account = ref<GoogleAccount>()
@@ -21,13 +23,39 @@ const request = (channel: string): Promise<void> =>
     account.value = next
   })
 
+/** The account's calendars, with the ones whose events alert and show in the agenda. */
+const calendars = ref<CalendarChoice[]>([])
+/** A selection being saved, apart from sign-out, and why the last one failed. */
+const { run: runSelection, busy: selecting, error: selectionError } = useAsyncAction()
+
+const invokeCalendars = async <T>(channel: CalendarChannel, ...args: unknown[]) =>
+  (await useDesktop()?.invoke(channel, ...args)) as T | undefined
+
+async function loadCalendars(): Promise<void> {
+  calendars.value =
+    account.value?.status === 'signed-in'
+      ? ((await invokeCalendars<CalendarChoice[]>(CALENDAR_CHANNELS.calendars)) ?? [])
+      : []
+}
+
 async function load(): Promise<void> {
   try {
     account.value = await invoke(ACCOUNT_CHANNELS.account)
+    await loadCalendars()
   } catch (cause) {
     error.value = errorMessage(cause)
   }
 }
+
+/** Ticks or unticks a calendar: the main module syncs the new selection right away. */
+const toggle = (id: string, selected: boolean | 'indeterminate') =>
+  runSelection(async () => {
+    const ids = calendars.value
+      .filter((calendar) => (calendar.id === id ? selected === true : calendar.selected))
+      .map((calendar) => calendar.id)
+    await invokeCalendars(CALENDAR_CHANNELS.select, ids)
+    calendars.value = calendars.value.map((calendar) => ({ ...calendar, selected: ids.includes(calendar.id) }))
+  })
 
 /** Why the last sign-in failed (also one from the tray), or why Google refuses the session. */
 const accountError = computed(() =>
@@ -44,7 +72,11 @@ const signIn = async () => {
     error.value = errorMessage(cause)
   }
 }
-const signOut = () => run(() => request(ACCOUNT_CHANNELS.signOut))
+const signOut = () =>
+  run(async () => {
+    await request(ACCOUNT_CHANNELS.signOut)
+    calendars.value = []
+  })
 
 // The tray can sign in too, and Google can end the session: read it again on focus.
 const reload = () => {
@@ -105,11 +137,32 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
       />
     </div>
 
+    <div
+      v-if="account?.status === 'signed-in' && calendars.length > 0"
+      class="mt-4 space-y-2"
+    >
+      <p class="text-sm font-medium">
+        Calendars
+      </p>
+      <p class="text-sm text-muted">
+        Meetings from the ticked calendars alert and show in today's agenda.
+      </p>
+      <UCheckbox
+        v-for="calendar in calendars"
+        :key="calendar.id"
+        :model-value="calendar.selected"
+        :label="calendar.name"
+        :description="calendar.primary ? 'Primary calendar' : undefined"
+        :disabled="selecting"
+        @update:model-value="toggle(calendar.id, $event)"
+      />
+    </div>
+
     <p
-      v-if="error ?? accountError"
+      v-if="error ?? selectionError ?? accountError"
       class="mt-2 text-sm text-error"
     >
-      {{ error ?? accountError }}
+      {{ error ?? selectionError ?? accountError }}
     </p>
   </UCard>
 </template>

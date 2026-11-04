@@ -19,7 +19,7 @@ offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indafac
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
 | The account's calendars and the selection, and their channels | `src/calendars.ts` |
-| Settings → General section: the account with Sign in or Sign out | `src/runtime/settings/GeneralSection.vue` |
+| Settings → General section: the account with Sign in or Sign out, and its calendars to select | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
 | Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
 
