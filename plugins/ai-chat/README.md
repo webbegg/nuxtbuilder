@@ -90,7 +90,9 @@ in a child process:
   from it. An error that repeats the key is pushed with the key replaced.
 - Without one, it signs in with the user's Claude Code login, as cclient does: the inherited
   `ANTHROPIC_API_KEY` is removed (it would take precedence over the login), and Claude Code's own
-  config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is kept, since the login is kept there.
+  config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is kept, since the login is kept there. An
+  empty `CLAUDE_CONFIG_DIR` is removed: the agent would read it as a folder relative to the chat's
+  working folder, so `~/.claude` applies, as for a chat's delete.
   A refused login or an account with no usage left says so on the turn; the model list needs no
   sign-in.
 - `settingSources: []`: neither the user's nor a folder's Claude settings apply.
@@ -314,7 +316,8 @@ Channels:
   saved transcript (user messages with their images, reply text and thinking, tool calls with their
   outputs, and a refused API request as the turn's error), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
-  entry, its transcripts, its local copy (in either config folder) and its folder.
+  entry, its transcripts, its local copy (in either config folder; never through a project folder
+  that is a link) and its folder.
 
 ## Changed files
 

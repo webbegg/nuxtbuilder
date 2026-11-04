@@ -1,6 +1,7 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
 import { readdir, realpath, rm } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
@@ -260,21 +261,25 @@ function isInside(folder: string, path: string): boolean {
 /**
  * Removes the SDK's local copy of session `sessionId` from `configDirectory`: its transcript,
  * `projects/<project>/<session id>.jsonl`, and the folder of its subagents' transcripts,
- * `projects/<project>/<session id>/`, in whichever project folder they are.
+ * `projects/<project>/<session id>/`, in whichever project folder they are (never through a
+ * link).
  */
 async function removeLocalCopy(configDirectory: string, sessionId: string): Promise<void> {
   // The SDK's session ids are UUIDs: anything else names no file of ours.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return
   const projects = join(configDirectory, 'projects')
-  let folders: string[]
+  let entries: Dirent[]
   try {
-    folders = await readdir(projects)
+    entries = await readdir(projects, { withFileTypes: true })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
     throw error
   }
-  for (const folder of folders) {
-    await rm(join(projects, folder, `${sessionId}.jsonl`), { force: true })
-    await rm(join(projects, folder, sessionId), { recursive: true, force: true })
+  // Only real folders: Claude Code makes its project folders itself, so a link leads to
+  // somewhere else, which a delete never reaches into.
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    await rm(join(projects, entry.name, `${sessionId}.jsonl`), { force: true })
+    await rm(join(projects, entry.name, sessionId), { recursive: true, force: true })
   }
 }

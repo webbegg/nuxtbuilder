@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -252,6 +252,38 @@ describe('ai-chat history', () => {
     await call('plugin:ai-chat:delete-chat', 'chat-a')
 
     expect((await readdir(projects)).sort()).toEqual([`${SESSION_B}.jsonl`, 'notes.txt'])
+  })
+
+  it('never deletes through a project folder that is a link to another folder', async () => {
+    const userConfig = join(dataDirectory, 'user-claude')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', userConfig)
+    const { call, send } = await setup(vi.fn<AgentQuery>(agent(SESSION_A)))
+    await send('chat-a', 'Hi')
+    const elsewhere = join(dataDirectory, 'elsewhere')
+    await mkdir(join(elsewhere, SESSION_A), { recursive: true })
+    await writeFile(join(elsewhere, `${SESSION_A}.jsonl`), 'mine\n')
+    await mkdir(join(userConfig, 'projects'), { recursive: true })
+    await symlink(elsewhere, join(userConfig, 'projects', '-linked-project'))
+
+    await call('plugin:ai-chat:delete-chat', 'chat-a')
+
+    expect((await readdir(elsewhere)).sort()).toEqual([SESSION_A, `${SESSION_A}.jsonl`])
+  })
+
+  it('deletes a chat when Claude Code\'s projects folder holds a plain file too', async () => {
+    const userConfig = join(dataDirectory, 'user-claude')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', userConfig)
+    const { call, send } = await setup(vi.fn<AgentQuery>(agent(SESSION_A)))
+    await send('chat-a', 'Hi')
+    const projects = join(userConfig, 'projects')
+    await mkdir(join(projects, '-some-project'), { recursive: true })
+    await writeFile(join(projects, '.DS_Store'), '')
+    await writeFile(join(projects, '-some-project', `${SESSION_A}.jsonl`), '{}\n')
+
+    await call('plugin:ai-chat:delete-chat', 'chat-a')
+
+    expect(await readdir(join(projects, '-some-project'))).toEqual([])
+    expect(await call('plugin:ai-chat:chats')).toEqual([])
   })
 
   it("never deletes Claude Code's own folders for a session id that isn't a UUID", async () => {
