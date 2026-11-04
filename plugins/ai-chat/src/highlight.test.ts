@@ -2,27 +2,23 @@
 import { describe, expect, it } from 'vitest'
 import { highlightCode } from './highlight'
 
-const backgroundOf = (html: string) => html.match(/<pre[^>]*background-color:\s*(#[0-9a-f]+)/i)?.[1]
-
 describe('highlightCode', () => {
-  it('highlights a known language with the theme of the color mode', async () => {
-    const light = await highlightCode('const a = 1', 'ts', 'light')
-    const dark = await highlightCode('const a = 1', 'ts', 'dark')
+  it("colors code with the theme's variables, so it follows the theme and the color mode", async () => {
+    const html = (await highlightCode('const a = 1 // one', 'ts'))!
 
-    expect(light).toContain('class="shiki github-light-default"')
-    expect(backgroundOf(light!)).toBe('#ffffff')
-    expect(dark).toContain('class="shiki github-dark-default"')
-    expect(backgroundOf(dark!)).toBe('#0d1117')
-    // Tokens are colored spans holding the code's text.
-    expect(dark).toMatch(/<span style="color:#[0-9A-F]+">const<\/span>/i)
+    expect(html).toMatch(/<pre[^>]*background-color:\s*var\(--ai-chat-code-background, var\(--ui-bg-elevated\)\)/)
+    expect(html).toMatch(/<span style="color:\s*var\(--ai-chat-code-token-keyword, var\(--ui-primary\)\)">const<\/span>/)
+    expect(html).toContain('var(--ui-text-muted)')
+    // No color of its own.
+    expect(html).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i)
   })
 
   it('leaves code in an unknown language to the plain block', async () => {
-    expect(await highlightCode('whatever', 'not-a-language', 'light')).toBeUndefined()
+    expect(await highlightCode('whatever', 'not-a-language')).toBeUndefined()
   })
 
   it('escapes the code it highlights', async () => {
-    const html = await highlightCode('<img src=x onerror=alert(1)>', 'html', 'light')
+    const html = await highlightCode('<img src=x onerror=alert(1)>', 'html')
 
     expect(html).not.toContain('<img')
     expect(html).not.toContain('onerror="')

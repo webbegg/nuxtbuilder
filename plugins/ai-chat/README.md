@@ -25,7 +25,7 @@ are defined in its [glossary](GLOSSARY.md).
 | The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
 | Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
 | Reply markdown: marked, then DOMPurify; web links open in the system browser | `src/markdown.ts` |
-| Code highlighting: Shiki, JS regex engine, a light and dark theme pair | `src/highlight.ts` |
+| Code highlighting: Shiki, JS regex engine, a theme of Nuxt UI's CSS variables | `src/highlight.ts` |
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
 | The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
@@ -213,11 +213,13 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
 
 - Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify, which also
   drops styles (`<style>`, `style=`) and forms, so a reply cannot restyle or cover the app or ask
-  for input. Top-level code
-  blocks render on their own, with a copy button, and are highlighted by Shiki once they stop
-  streaming. Shiki uses its JavaScript regex engine, because the app's CSP blocks WebAssembly, and
-  the `github-light-default` / `github-dark-default` pair picked by the color mode: switching the
-  appearance highlights the blocks again. Code blocks nested in a list or quote stay plain.
+  for input. Top-level code blocks render on their own, with a copy button, and are highlighted
+  by Shiki once they stop streaming. Shiki uses its JavaScript regex engine, because the app's
+  CSP blocks WebAssembly, and a theme of CSS variables (`createCssVariablesTheme`) that fall back
+  to Nuxt UI's: keywords `--ui-primary`, strings `--ui-success`, comments `--ui-text-muted`, the
+  block `--ui-bg-elevated`... So highlighted code follows the app's theme and color mode without
+  highlighting again. An app recolors a token with its `--ai-chat-code-*` variable (such as
+  `--ai-chat-code-token-keyword`). Code blocks nested in a list or quote stay plain.
 - Web (http/https) links get `target="_blank"`: the host's window-open handler opens them in the
   system browser. Other links keep their text only, so no click navigates the app window.
 - Thinking shows in `UChatReasoning`, collapsible. While Claude works, a "Working for m:ss"
