@@ -88,6 +88,34 @@ describe('transcript turns', () => {
     ])
   })
 
+  // The agent saves a refused API request as a made-up reply holding its error text.
+  it('shows an API error the agent saved as the reply as the error of a failed turn', () => {
+    const turns = transcriptTurns([
+      user('u1', 'Hi'),
+      assistant('a1', [{ type: 'text', text: 'Invalid API key · Fix external API key' }], {
+        isApiErrorMessage: true,
+        error: 'authentication_failed'
+      })
+    ])
+
+    expect(turns).toEqual([
+      {
+        id: 'turn-1',
+        prompt: 'Hi',
+        status: 'error',
+        items: [
+          {
+            id: 'a1',
+            kind: 'error',
+            text:
+              'Anthropic refused the API key. Check it in Settings → General. ' +
+              '(Invalid API key · Fix external API key)'
+          }
+        ]
+      }
+    ])
+  })
+
   it('keeps the images sent with a message, even with no text, as data URLs', () => {
     const image = (data: string) => ({
       type: 'image',

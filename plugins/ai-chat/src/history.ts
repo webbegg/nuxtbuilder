@@ -2,6 +2,7 @@
 // chat page, so it stays free of Nuxt, Node and Electron imports.
 import type { Turn, TurnItem } from './conversation'
 import type { ChatLink } from './linking'
+import { createTurnErrorExplainer } from './turn-errors'
 
 export const HISTORY_CHANNELS = {
   /** Answers the saved chats (`ChatSummary[]`), most recently active first. */
@@ -73,14 +74,18 @@ interface TranscriptEntry {
   uuid?: unknown
   isMeta?: unknown
   isSidechain?: unknown
+  /** Set on the made-up reply the agent saves for a refused API request. */
+  isApiErrorMessage?: unknown
+  /** The kind of that refusal (a bad key, a rate limit...). */
+  error?: unknown
   message?: { content?: unknown }
 }
 
 /**
  * The turns of a saved transcript (the SDK's JSONL entries), for the chat page: each user
  * message (its text and images) starts a turn, and the text and thinking blocks of the replies that follow are its
- * items. Tool results, meta and subagent (sidechain) messages, and unreadable entries are
- * skipped.
+ * items. A refused API request the agent saved as a reply is the turn's error instead.
+ * Tool results, meta and subagent (sidechain) messages, and unreadable entries are skipped.
  */
 export function transcriptTurns(entries: readonly unknown[]): Turn[] {
   const turns: Turn[] = []
@@ -105,6 +110,11 @@ export function transcriptTurns(entries: readonly unknown[]): Turn[] {
     } else if (entry.type === 'assistant' && Array.isArray(content)) {
       const turn = turns.at(-1)
       if (!turn) continue
+      if (entry.isApiErrorMessage === true) {
+        turn.status = 'error'
+        turn.items.push({ id: String(entry.uuid), kind: 'error', text: apiErrorText(entry, content) })
+        continue
+      }
       content.forEach((block: unknown, index) => {
         const item = replyItem(block, `${String(entry.uuid)}:${index}`)
         if (item) turn.items.push(item)
@@ -112,6 +122,17 @@ export function transcriptTurns(entries: readonly unknown[]): Turn[] {
     }
   }
   return turns
+}
+
+/** Why a refused API request failed, said as the live chat says it (`turn-errors.ts`). */
+function apiErrorText(entry: TranscriptEntry, content: unknown[]): string {
+  const explainer = createTurnErrorExplainer()
+  explainer.observe({ type: 'assistant', error: entry.error })
+  const text = content.flatMap((block: unknown) => {
+    const { type, text } = (block ?? {}) as { type?: unknown; text?: unknown }
+    return type === 'text' && typeof text === 'string' ? [text] : []
+  })
+  return explainer.explain(text.join('\n') || 'The reply failed.')
 }
 
 /** The text of a user message, or `undefined` when it holds none (such as a tool result). */
