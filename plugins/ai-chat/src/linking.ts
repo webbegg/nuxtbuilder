@@ -36,8 +36,8 @@ export function accessRequestProblem(value: unknown): string | undefined {
   const { chatId, access } = (typeof value === 'object' && value !== null ? value : {}) as Partial<
     Record<keyof AccessRequest, unknown>
   >
-  if (!isChatId(chatId)) return 'The chat id is invalid.'
-  if (!isAccessMode(access)) return 'The access mode is unknown.'
+  if (!isChatId(chatId)) return 'the chat id is invalid.'
+  if (!isAccessMode(access)) return 'the access mode is unknown.'
   return undefined
 }
 
