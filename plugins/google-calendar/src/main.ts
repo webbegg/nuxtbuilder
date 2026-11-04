@@ -5,7 +5,7 @@ import {
   type DesktopMainRegister,
   type OAuthClient
 } from '@nuxtbuilder/kit/main'
-import { AGENDA_CHANNELS, isToday, todayAgenda } from './agenda'
+import { AGENDA_CHANNELS, isToday, todayAgenda, tomorrowAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { CALENDAR_CHANNELS, DEFAULT_SPECIAL_EVENTS } from './calendars'
 import type { RuntimeDeps } from './deps'
@@ -239,6 +239,11 @@ export function createGoogleCalendarMain({
     handle(AGENDA_CHANNELS.today, () => {
       const { timed, allDay } = knownEvents()
       return todayAgenda(timed, allDay, now())
+    })
+
+    handle(AGENDA_CHANNELS.tomorrow, () => {
+      const { timed, allDay } = knownEvents()
+      return tomorrowAgenda(timed, allDay, now())
     })
 
     handle(AGENDA_CHANNELS.join, async (_event, id) => {
