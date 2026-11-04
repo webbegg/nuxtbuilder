@@ -2,7 +2,8 @@
 // module and the chat page, so it stays free of Nuxt, Node and Electron imports. A new chat is
 // unlinked (no tools, no folder); a linked chat runs in its folder with Claude Code's tools,
 // in the access mode the user picked, and asks before each action that mode doesn't allow.
-import { ACCESS_MODES, type AccessMode } from './access'
+import { ACCESS_MODES, isAccessMode, type AccessMode } from './access'
+import { isChatId } from './chat'
 import type { ChatWorktree } from './workspace'
 
 export const LINK_CHANNELS = {
@@ -28,6 +29,16 @@ export interface ChatLink {
 export interface AccessRequest {
   chatId: string
   access: AccessMode
+}
+
+/** Why `value` is not an `AccessRequest`, or `undefined` when it is one. */
+export function accessRequestProblem(value: unknown): string | undefined {
+  const { chatId, access } = (typeof value === 'object' && value !== null ? value : {}) as Partial<
+    Record<keyof AccessRequest, unknown>
+  >
+  if (!isChatId(chatId)) return 'The chat id is invalid.'
+  if (!isAccessMode(access)) return 'The access mode is unknown.'
+  return undefined
 }
 
 const ACCESS_LABELS: Record<AccessMode, { label: string; icon: string }> = {

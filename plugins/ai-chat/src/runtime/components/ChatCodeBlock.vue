@@ -1,26 +1,25 @@
 <script setup lang="ts">
 // A code block of a reply, with a copy button. Highlighted by Shiki once it stops streaming,
-// in the theme of the color mode, and highlighted again when the appearance switches.
+// in the app's theme colors, which follow the color mode by themselves (`highlight.ts`).
 import { highlightCode } from '../../highlight'
 import ChatCopyButton from './ChatCopyButton.vue'
 
 const props = defineProps<{ code: string; lang?: string; streaming?: boolean }>()
 
-const colorMode = useColorMode()
 const highlighted = ref<string>()
 
 // Only the latest request may land: an older one can resolve after a newer one.
 let request = 0
 watch(
-  () => [props.code, props.lang, props.streaming, colorMode.value] as const,
-  async ([code, lang, streaming, mode]) => {
+  () => [props.code, props.lang, props.streaming] as const,
+  async ([code, lang, streaming]) => {
     const run = ++request
     if (streaming || !lang) {
       highlighted.value = undefined
       return
     }
     try {
-      const html = await highlightCode(code, lang, mode === 'dark' ? 'dark' : 'light')
+      const html = await highlightCode(code, lang)
       if (run === request) highlighted.value = html
     } catch {
       // Keep the plain block.

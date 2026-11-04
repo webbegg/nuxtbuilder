@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { createAiChatMain, type AgentQuery } from './main'
 import type { AgentMessage } from './events'
+import { MAX_DIFF_CHARS } from './checkpoint'
 
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/ai-chat' } }
 const KEY = 'sk-ant-api03-test-key-0123456789'
@@ -49,7 +50,7 @@ async function gitRepository(): Promise<void> {
 }
 
 /** Registers the main module with `query`; links `folder` to the chat unless `linked` is false. */
-async function setup(query: AgentQuery, { linked = true } = {}) {
+async function setup(query: AgentQuery, { linked = true, chatId = CHAT } = {}) {
   const ctx = fakeDesktopMainContext({ dataDirectory })
   ctx.secretValues.set('anthropic-api-key', KEY)
   await createAiChatMain({ query })(ctx)
@@ -60,16 +61,21 @@ async function setup(query: AgentQuery, { linked = true } = {}) {
   }
   if (linked) {
     ctx.folderPicks.push(folder)
-    await call('plugin:ai-chat:link-folder', CHAT)
+    await call('plugin:ai-chat:link-folder', chatId)
   }
-  const events = () =>
+  const events = (id = chatId) =>
     ctx.pushed
       .map(({ data }) => data as { chatId: string; event: { type: string } & Record<string, unknown> })
-      .filter((push) => push.chatId === CHAT)
+      .filter((push) => push.chatId === id)
       .map(({ event }) => event)
-  const send = () => call('plugin:ai-chat:send', { chatId: CHAT, prompt: 'Go' })
+  const send = (id = chatId) => call('plugin:ai-chat:send', { chatId: id, prompt: 'Go' })
   const diff = (request: unknown) => call('plugin:ai-chat:diff', request)
-  return { events, send, diff }
+  /** Links `folder` to chat `id` too. */
+  const link = async (id: string) => {
+    ctx.folderPicks.push(folder)
+    await call('plugin:ai-chat:link-folder', id)
+  }
+  return { events, send, diff, link }
 }
 
 const editing = working(async (cwd) => {
@@ -110,6 +116,34 @@ describe('changed files', () => {
     expect(all).toMatch(/\+\+\+ b\/a\.txt/)
     expect(all).toMatch(/\+\+\+ b\/b\.txt/)
   })
+
+  it("refuses snapshots that are not one of the chat's turns", async () => {
+    await gitRepository()
+    const { events, send, diff, link } = await setup(editing)
+    await send()
+    const { from, to } = events().find(({ type }) => type === 'files-changed')!
+    await link('chat-2')
+    const refused = 'Plugin "ai-chat" cannot show the diff: The snapshots are not a turn of this chat.'
+
+    // Reversed, mixed with an id git knows, or asked for by another chat linked to the folder.
+    await expect(diff({ chatId: CHAT, from: to, to: from })).rejects.toThrow(refused)
+    await expect(diff({ chatId: CHAT, from, to: from })).rejects.toThrow(refused)
+    await expect(diff({ chatId: 'chat-2', from, to, path: 'a.txt' })).rejects.toThrow(refused)
+  })
+
+  it('cuts a diff too long to hold instead of failing', async () => {
+    await gitRepository()
+    const line = `${'x'.repeat(99)}\n`
+    const { events, send, diff } = await setup(
+      working((cwd) => writeFile(join(cwd, 'huge.txt'), line.repeat(700_000)))
+    )
+    await send()
+    const { from, to } = events().find(({ type }) => type === 'files-changed')!
+
+    const text = (await diff({ chatId: CHAT, from, to, path: 'huge.txt' })) as string
+    expect(text.length).toBeLessThan(MAX_DIFF_CHARS + 100)
+    expect(text).toMatch(/\n… \(diff truncated\)$/)
+  }, 60_000)
 
   it('pushes no changed files when the turn changed nothing', async () => {
     await gitRepository()

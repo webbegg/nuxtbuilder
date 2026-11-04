@@ -435,4 +435,16 @@ describe('question cards', () => {
     ])
     expect(events()).toEqual([])
   })
+
+  it('denies an action it cannot show the page, instead of failing the turn', async () => {
+    // A function can't be sent to the page: pushing the approval card fails.
+    const { query, decisions } = asking([{ name: 'Bash', input: { command: 'ls', run: () => {} } }])
+    const { send } = await setup(query)
+
+    expect(await send()).toEqual({ status: 'completed' })
+
+    expect(decisions).toEqual([
+      { behavior: 'deny', message: 'The approval could not be shown to the user.' }
+    ])
+  })
 })

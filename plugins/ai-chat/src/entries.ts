@@ -2,9 +2,9 @@
 // chat's folder (what git would track, or a plain walk outside git), ranked by how well they
 // match what follows the @. Ported from cclient's `main/entries.js`. The query only filters the
 // listing: it never names a path to read, so it cannot reach outside the folder.
-import { execFile } from 'node:child_process'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { git } from './git'
 import type { MentionEntry } from './mentions'
 
 /** The most files a folder's listing holds. */
@@ -15,32 +15,17 @@ const CACHE_MS = 5_000
 
 const SKIPPED_FOLDERS = new Set(['.git', 'node_modules'])
 
-/** Git's variables that would point it at another repository than the folder's own. */
-const GIT_LOCATION_VARIABLES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CEILING_DIRECTORIES']
-
-/** Runs git in `cwd` without a shell, resolving with its output. */
-function git(cwd: string, args: string[]): Promise<string> {
-  const env = { ...process.env }
-  for (const name of GIT_LOCATION_VARIABLES) delete env[name]
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, env, maxBuffer: 64 * 1024 * 1024, timeout: 30_000 },
-      (error, stdout) => (error ? reject(error) : resolve(stdout))
-    )
-  })
-}
-
 /** Files git would track (tracked plus untracked, minus ignored), or a plain walk outside git. */
 async function listFiles(folder: string, maxEntries: number): Promise<string[]> {
   try {
-    await git(folder, ['rev-parse', '--is-inside-work-tree'])
+    await git(folder, ['rev-parse', '--is-inside-work-tree'], { timeout: 30_000 })
   } catch {
     return walk(folder, maxEntries)
   }
   // Run in the folder, git lists only the files in and below it.
-  const output = await git(folder, ['ls-files', '-co', '--exclude-standard', '-z'])
+  const output = await git(folder, ['ls-files', '-co', '--exclude-standard', '-z'], {
+    timeout: 30_000
+  })
   return [...new Set(output.split('\0').filter(Boolean))].slice(0, maxEntries)
 }
 

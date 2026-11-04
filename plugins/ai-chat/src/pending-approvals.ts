@@ -13,6 +13,7 @@ const DENIED = 'The user denied this action.'
 const DISMISSED = 'The user dismissed the question without answering.'
 const STOPPED = 'The user stopped the reply.'
 const NOT_WAITING = 'This request is no longer waiting for an answer.'
+const NOT_SHOWN = 'The approval could not be shown to the user.'
 
 /** One request a turn waits on. */
 interface Pending {
@@ -38,7 +39,11 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
     pending.delete(requestId)
     request.release()
     request.resolve(result)
-    request.emit({ type: 'approval-resolved', requestId, allow: result.behavior === 'allow' })
+    try {
+      request.emit({ type: 'approval-resolved', requestId, allow: result.behavior === 'allow' })
+    } catch {
+      // The request is settled all the same: the page only stops showing it.
+    }
   }
 
   /** The request `requestId` of `chatId`; throws when that chat isn't waiting on it. */
@@ -58,7 +63,8 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
   return {
     /**
      * The SDK's `canUseTool` for a turn of `chatId`: each call pushes an approval or question
-     * request with `emit` and waits until it settles. The SDK aborting the call denies it.
+     * request with `emit` and waits until it settles. The SDK aborting the call denies it, and
+     * so does `emit` failing.
      */
     canUseTool(chatId: string, emit: (event: ApprovalEvent) => void): CanUseTool {
       return (toolName, input, { signal, toolUseID, title }) =>
@@ -78,17 +84,23 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
             emit,
             release: () => signal.removeEventListener('abort', onAbort)
           })
-          if (questions) {
-            emit({ type: 'question-request', requestId, toolUseId: toolUseID, questions })
-          } else {
-            emit({
-              type: 'approval-request',
-              requestId,
-              toolUseId: toolUseID,
-              toolName,
-              input,
-              ...(title !== undefined && { title })
-            })
+          try {
+            if (questions) {
+              emit({ type: 'question-request', requestId, toolUseId: toolUseID, questions })
+            } else {
+              emit({
+                type: 'approval-request',
+                requestId,
+                toolUseId: toolUseID,
+                toolName,
+                input,
+                ...(title !== undefined && { title })
+              })
+            }
+          } catch {
+            // The user can't answer what the page never showed.
+            settle(requestId, { behavior: 'deny', message: NOT_SHOWN })
+            return
           }
           if (signal.aborted) onAbort()
           else signal.addEventListener('abort', onAbort, { once: true })

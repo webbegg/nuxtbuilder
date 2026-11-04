@@ -13,9 +13,10 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
-import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
+import { HISTORY_CHANNELS, deleteConfirmation, type ChatSummary, type DeleteConfirmation, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
+import ChatDeleteConfirm from '../components/ChatDeleteConfirm.vue'
 import { finalReplyText } from '../../reply'
 import ChatCopyButton from '../components/ChatCopyButton.vue'
 import ChatMarkdown from '../components/ChatMarkdown.vue'
@@ -82,8 +83,8 @@ const attachments = createAttachments(
 )
 const fileInput = ref<HTMLInputElement>()
 const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
-// When the running turn was sent, for the working indicator's elapsed time.
-const turnStartedAt = ref(Date.now())
+// When the open chat's running turn started, for the working indicator's elapsed time.
+const turnStartedAt = computed(() => conversation.value.runningSince() ?? Date.now())
 
 /** Whether `id` is the reply of the running turn. */
 const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
@@ -142,25 +143,25 @@ onMounted(async () => {
 onBeforeUnmount(() => unsubscribe?.())
 
 /**
- * Runs a history channel: resolves with its answer as `{ value }`, or with `undefined` once a
- * toast has said why it failed.
+ * Invokes `channel`: resolves with its answer as `{ value }`, or with `undefined` once a toast
+ * titled `failure` has said why it failed.
  */
-async function history<T>(
+async function invokeOrToast<T>(
   failure: string,
-  channel: (typeof HISTORY_CHANNELS)[keyof typeof HISTORY_CHANNELS],
+  channel: Parameters<NonNullable<typeof desktop>['invoke']>[0],
   ...args: unknown[]
 ): Promise<{ value: T } | undefined> {
   if (!desktop) return undefined
   try {
     return { value: (await desktop.invoke(channel, ...args)) as T }
   } catch (cause) {
-    toast.add({ title: failure, description: errorMessage(cause), color: 'error', icon: 'i-lucide-circle-alert' })
+    failed(failure, cause)
     return undefined
   }
 }
 
 async function refreshChats(): Promise<void> {
-  const answer = await history<ChatSummary[]>('Cannot list the chats', HISTORY_CHANNELS.list)
+  const answer = await invokeOrToast<ChatSummary[]>('Cannot list the chats', HISTORY_CHANNELS.list)
   if (answer) chats.value = answer.value
 }
 
@@ -171,7 +172,7 @@ function newChat(): void {
 /** Shows saved chat `id`, loading its turns unless it is open already. */
 async function openChat(id: string): Promise<void> {
   if (!openChats.isOpen(id)) {
-    const answer = await history<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
+    const answer = await invokeOrToast<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
     if (!answer) return
     openChats.open(id, answer.value?.turns ?? [])
     const saved = answer.value?.link
@@ -183,8 +184,25 @@ async function openChat(id: string): Promise<void> {
   chatId.value = id
 }
 
-async function deleteChat(id: string): Promise<void> {
-  if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
+// The chat waiting for the user to confirm its deletion, and what they are asked.
+const pendingDelete = ref<{ id: string, confirmation: DeleteConfirmation }>()
+
+/** Deletes chat `id`, once the user confirms it when deleting it loses work. */
+function deleteChat(id: string): void {
+  const chat = chats.value.find(entry => entry.id === id)
+  const confirmation = chat && deleteConfirmation(chat)
+  if (confirmation) pendingDelete.value = { id, confirmation }
+  else void removeChat(id)
+}
+
+function confirmDelete(): void {
+  const pending = pendingDelete.value
+  pendingDelete.value = undefined
+  if (pending) void removeChat(pending.id)
+}
+
+async function removeChat(id: string): Promise<void> {
+  if (!(await invokeOrToast('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
   openChats.close(id)
   delete links.value[id]
   delete branchLists.value[id]
@@ -200,7 +218,6 @@ async function send(): Promise<void> {
   const id = chatId.value
   const chat = openChats.open(id)
   const images = attachments.take()
-  turnStartedAt.value = Date.now()
   chat.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
@@ -322,7 +339,11 @@ async function setAccess(access: AccessMode): Promise<void> {
   }
 }
 
-/** Allows or denies a pending action of the shown chat; its card goes once it settles. */
+/**
+ * Allows or denies a pending action of the shown chat; its card goes once it settles. This and
+ * `answer` reject on failure, unlike the other channels: the card shows why and lets the user
+ * try again.
+ */
 async function decide(requestId: string, allow: boolean): Promise<void> {
   const decision: ApprovalDecision = { chatId: chatId.value, requestId, allow }
   await desktop?.invoke(APPROVAL_CHANNELS.approve, decision)
@@ -443,6 +464,11 @@ async function addDroppedReferences(files: File[]): Promise<void> {
             @new="newChat"
             @open="openChat"
             @delete="deleteChat"
+          />
+          <ChatDeleteConfirm
+            :confirmation="pendingDelete?.confirmation"
+            @confirm="confirmDelete"
+            @cancel="pendingDelete = undefined"
           />
         </template>
       </AppNavbar>
@@ -612,6 +638,13 @@ async function addDroppedReferences(files: File[]): Promise<void> {
         @drop.prevent="onDrop"
         @keydown.capture="onPromptKeydown"
       >
+        <ChatMentionMenu
+          :entries="mentionMenu.entries"
+          :active="mentionMenu.active"
+          :anchor="prompt?.textareaRef ?? undefined"
+          @choose="chooseMention"
+          @hover="index => (mentionMenu.active = index)"
+        />
         <UChatPrompt
           ref="prompt"
           v-model="input"
@@ -626,18 +659,10 @@ async function addDroppedReferences(files: File[]): Promise<void> {
           @keyup="followCaret"
         >
           <template
-            v-if="attachments.images.length > 0 || attachments.errors.length > 0 || mentionMenu.entries.length > 0"
+            v-if="attachments.images.length > 0 || attachments.errors.length > 0"
             #header
           >
-            <ChatMentionMenu
-              v-if="mentionMenu.entries.length > 0"
-              :entries="mentionMenu.entries"
-              :active="mentionMenu.active"
-              @choose="chooseMention"
-              @hover="index => (mentionMenu.active = index)"
-            />
             <ChatAttachments
-              v-if="attachments.images.length > 0 || attachments.errors.length > 0"
               :images="attachments.images"
               :errors="attachments.errors"
               @remove="attachments.remove"

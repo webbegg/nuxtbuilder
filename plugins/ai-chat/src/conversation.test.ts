@@ -90,6 +90,25 @@ describe('conversation', () => {
     ])
   })
 
+  it('says since when its turn has been running, from the send until the turn ends', () => {
+    const conversation = createConversation()
+    const other = createConversation()
+    expect(conversation.runningSince()).toBeUndefined()
+
+    conversation.send('Hi', [], AT)
+    other.send('Hello', [], AT + 5000)
+    expect(conversation.runningSince()).toBe(AT)
+    expect(other.runningSince()).toBe(AT + 5000)
+
+    // The main module's clock takes over once the turn has started.
+    conversation.apply({ type: 'turn-start', at: AT + 10 })
+    expect(conversation.runningSince()).toBe(AT + 10)
+
+    conversation.apply({ type: 'turn-end', at: AT + 20, status: 'completed' })
+    expect(conversation.runningSince()).toBeUndefined()
+    expect(other.runningSince()).toBe(AT + 5000)
+  })
+
   it('ignores events when no turn was sent', () => {
     const conversation = createConversation()
 

@@ -199,11 +199,15 @@ export function createChatEngine({
     const errorText = (text: string) => (apiKey ? redact(text, apiKey) : text)
     // A linked folder's snapshot before the turn, to list the files the turn changes.
     let checkpoint: { folder: string; before: string | null } | undefined
-    const emitEvent = (event: ChatEvent) =>
+    // Whether the turn already said why it failed.
+    let failed = false
+    const emitEvent = (event: ChatEvent) => {
+      if (event.type === 'error') failed = true
       emit(
         chatId,
         event.type === 'error' ? { ...event, text: errorText(errors.explain(event.text)) } : event
       )
+    }
 
     /** Streams the agent's reply; resolves with `error` when it reported a failure. */
     async function run(): Promise<TurnStatus> {
@@ -252,8 +256,9 @@ export function createChatEngine({
       status = await run()
     } catch (error) {
       status = 'error'
-      // Stopping makes the agent fail: that is no error to show.
-      if (!controller.signal.aborted) emitEvent({ type: 'error', text: errorMessage(error) })
+      // Stopping makes the agent fail: that is no error to show. Nor is the agent exiting after
+      // it reported a failed result: the turn already said why.
+      if (!controller.signal.aborted && !failed) emitEvent({ type: 'error', text: errorMessage(error) })
     }
     endInput()
     // Nothing the turn asked can run once it has ended.

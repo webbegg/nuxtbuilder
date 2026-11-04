@@ -1,33 +1,17 @@
 // Git checkpoints of a linked folder: a snapshot of its files before and after a turn, the
-// files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js` and
-// `git.js`. Main module only: it runs the `git` program.
-import { execFile } from 'node:child_process'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+// files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js`.
+// Main module only: it runs the `git` program (`git.ts`).
+import { copyFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { isObjectId, type ChangedFile, type FilesChangedEvent } from './changes'
+import { git } from './git'
 
 /** A diff longer than this is cut, so one diff cannot flood the page. */
 export const MAX_DIFF_CHARS = 200_000
 
 function assertObjectIds(...ids: string[]): void {
   if (!ids.every(isObjectId)) throw new Error('Invalid snapshot id.')
-}
-
-/**
- * Runs git in `cwd` with `args`, never through a shell, and resolves with its output.
- * Failures reject with git's own message (stderr).
- */
-function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 },
-      (error, stdout, stderr) =>
-        error ? reject(new Error(stderr.toString().trim() || error.message)) : resolve(stdout)
-    )
-  })
 }
 
 /**
@@ -46,15 +30,28 @@ export async function snapshot(cwd: string): Promise<string | null> {
   const env = { GIT_INDEX_FILE: join(dir, 'index') }
   try {
     // Copying the real index keeps git's stat cache, so unchanged files are not re-hashed.
-    await copyFile(isAbsolute(indexPath) ? indexPath : join(cwd, indexPath), env.GIT_INDEX_FILE).catch(
-      () => {}
-    )
-    await git(cwd, ['add', '-A', '--', '.'], env)
-    return (await git(cwd, ['write-tree'], env)).trim()
+    await copyIndex(isAbsolute(indexPath) ? indexPath : join(cwd, indexPath), env.GIT_INDEX_FILE)
+    await git(cwd, ['add', '-A', '--', '.'], { env })
+    return (await git(cwd, ['write-tree'], { env })).trim()
   } catch {
     return null
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Copies the index at `from` to `to`, with its time: git re-reads a file whose stat matches its
+ * entry only when the file is not older than the index file ("racy git"), so a copy dated now
+ * would hide an edit that kept a file's size and time. No index (a new repository) copies nothing.
+ */
+async function copyIndex(from: string, to: string): Promise<void> {
+  try {
+    await copyFile(from, to)
+    const { atime, mtime } = await stat(from)
+    await utimes(to, atime, mtime)
+  } catch {
+    await rm(to, { force: true })
   }
 }
 
@@ -64,6 +61,7 @@ const DIFF_ARGS = [
   'diff',
   '--no-color',
   '--no-ext-diff',
+  '--no-textconv',
   '--no-renames',
   '--relative'
 ]
@@ -92,7 +90,12 @@ export async function changedFiles(cwd: string, from: string, to: string): Promi
 export async function fileDiff(cwd: string, from: string, to: string, path?: string): Promise<string> {
   assertObjectIds(from, to)
   const pathspec = path ? [`:(literal)${path}`] : ['.']
-  const output = await git(cwd, [...DIFF_ARGS, from, to, '--', ...pathspec])
+  // Git is stopped once the diff is longer than can be shown: a cut output still holds more
+  // than `MAX_DIFF_CHARS` characters, whether the limit counts characters or bytes.
+  const output = await git(cwd, [...DIFF_ARGS, from, to, '--', ...pathspec], {
+    maxBuffer: MAX_DIFF_CHARS * 4 + 4,
+    truncate: true
+  })
   return output.length > MAX_DIFF_CHARS
     ? `${output.slice(0, MAX_DIFF_CHARS)}\n… (diff truncated)`
     : output

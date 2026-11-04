@@ -1,7 +1,7 @@
 // Ported from cclient's `src/main/checkpoint.test.js`: each test builds a real git repository
 // in a temporary directory.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -75,6 +75,25 @@ describe('checkpoint', () => {
 
     expect(status()).toBe(statusBefore)
     expect(staged()).toBe(stagedBefore)
+  })
+
+  // Git re-reads a file whose stat matches the index only when the file is not older than the
+  // index file ("racy git"), so the copied index must keep the real index's time.
+  it('sees an edit that keeps the size and time of a file the index recorded', async () => {
+    const dir = repoWithCommit()
+    run(dir, 'config', 'core.trustctime', 'false')
+    const file = join(dir, 'src', 'a.txt')
+    // A whole second, so the index records exactly the time set again below.
+    const mtime = new Date('2020-01-01T00:00:00Z')
+    utimesSync(file, mtime, mtime)
+    run(dir, 'add', '-A')
+    const before = await tree(dir)
+
+    writeFileSync(file, 'one\nTWO\nthree\n')
+    utimesSync(file, mtime, mtime)
+    utimesSync(join(dir, '.git', 'index'), mtime, mtime)
+
+    expect(await tree(dir)).not.toBe(before)
   })
 
   it('makes paths relative to a working folder below the repository root', async () => {

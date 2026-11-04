@@ -33,9 +33,21 @@ function purify(): DOMPurify {
   return purifier
 }
 
-/** Sanitizes HTML for `v-html`. */
+// What a reply may not hold, on top of DOMPurify's defaults: styles, which could restyle or
+// cover the app, and forms, which could ask for the API key.
+const FORBID_TAGS = ['style', 'form', 'input', 'textarea', 'select', 'option', 'button']
+
+/** Sanitizes a reply's HTML for `v-html`: no scripts, styles or forms; links as above. */
 export function sanitizeHtml(html: string): string {
-  return purify().sanitize(html)
+  return purify().sanitize(html, { FORBID_TAGS, FORBID_ATTR: ['style'] })
+}
+
+/**
+ * Sanitizes Shiki's HTML for `v-html`, as `sanitizeHtml` but keeping the `style` attributes
+ * Shiki colors the code with (the code itself is escaped text).
+ */
+export function sanitizeHighlightedHtml(html: string): string {
+  return purify().sanitize(html, { FORBID_TAGS })
 }
 
 export function renderMarkdown(text: string): MarkdownBlock[] {

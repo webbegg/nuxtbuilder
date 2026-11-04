@@ -25,7 +25,7 @@ are defined in its [glossary](GLOSSARY.md).
 | The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
 | Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
 | Reply markdown: marked, then DOMPurify; web links open in the system browser | `src/markdown.ts` |
-| Code highlighting: Shiki, JS regex engine, a light and dark theme pair | `src/highlight.ts` |
+| Code highlighting: Shiki, JS regex engine, a theme of Nuxt UI's CSS variables | `src/highlight.ts` |
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
 | The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
@@ -211,11 +211,15 @@ Both reject an unlinked chat, an invalid chat id and arguments of the wrong shap
 Nuxt UI renders text parts as plain text, so the page renders the reply through the message
 `content` slot:
 
-- Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify. Top-level code
-  blocks render on their own, with a copy button, and are highlighted by Shiki once they stop
-  streaming. Shiki uses its JavaScript regex engine, because the app's CSP blocks WebAssembly, and
-  the `github-light-default` / `github-dark-default` pair picked by the color mode: switching the
-  appearance highlights the blocks again. Code blocks nested in a list or quote stay plain.
+- Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify, which also
+  drops styles (`<style>`, `style=`) and forms, so a reply cannot restyle or cover the app or ask
+  for input. Top-level code blocks render on their own, with a copy button, and are highlighted
+  by Shiki once they stop streaming. Shiki uses its JavaScript regex engine, because the app's
+  CSP blocks WebAssembly, and a theme of CSS variables (`createCssVariablesTheme`) that fall back
+  to Nuxt UI's: keywords `--ui-primary`, strings `--ui-success`, comments `--ui-text-muted`, the
+  block `--ui-bg-elevated`... So highlighted code follows the app's theme and color mode without
+  highlighting again. An app recolors a token with its `--ai-chat-code-*` variable (such as
+  `--ai-chat-code-token-keyword`). Code blocks nested in a list or quote stay plain.
 - Web (http/https) links get `target="_blank"`: the host's window-open handler opens them in the
   system browser. Other links keep their text only, so no click navigates the app window.
 - Thinking shows in `UChatReasoning`, collapsible. While Claude works, a "Working for m:ss"
@@ -225,14 +229,16 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
   file, pattern...) and its status; expanded, its full input and output. Consecutive tool calls
   group under a summary such as "Ran 3 commands, read 2 files", open while one of them runs.
   Once the turn has ended, everything before its final answer folds into "Worked for 3m 4s" (or
-  "Stopped after ..."). A chat reopened from history doesn't fold: its turns' times are unknown.
+  "Stopped after ..."). A chat reopened from history shows its tool calls with their outputs but
+  doesn't fold: its turns' times are unknown.
   The grouping and the fold are ported from cclient (`src/timeline.ts`).
 
 ## Model and effort
 
 The prompt's selects pick the model and the effort level. Both come from the SDK: the main module
 opens a session that sends no message and reads its `supportedModels()`, once, and again after a
-failure or a key change.
+failure or a key change. A listing the SDK leaves unanswered for 30 seconds fails, so the next
+request lists again.
 
 - `plugin:ai-chat:models` answers the list: `{ value, name, description, efforts, adaptiveThinking }`.
 - `plugin:ai-chat:model-settings` answers the saved pick, `{ model, effort }`, kept to what the
@@ -292,7 +298,8 @@ Channels:
 - `plugin:ai-chat:chats` answers the saved chats (`{ id, title, createdAt, updatedAt }`), most
   recently active first.
 - `plugin:ai-chat:open-chat` (a chat id) answers `{ chat, turns }`, the turns rebuilt from the
-  saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
+  saved transcript (user messages with their images, reply text and thinking, tool calls with their
+  outputs, and a refused API request as the turn's error), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
   entry, its transcripts, its local copy and its folder.
 

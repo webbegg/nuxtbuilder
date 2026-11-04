@@ -253,6 +253,21 @@ describe('ai-chat turns', () => {
     expect(events()).toContainEqual({ type: 'error', text: 'Invalid API key' })
   })
 
+  it('says once why the turn failed, when the agent exits after reporting a failed result', async () => {
+    const query = fakeQuery(async function* () {
+      yield { type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key' }
+      throw new Error('Claude Code process exited with code 1')
+    })
+    const { send, events } = await setup(query)
+
+    expect(await send('Hi')).toEqual({ status: 'error' })
+    expect(events()).toEqual([
+      { type: 'turn-start' },
+      { type: 'error', text: 'Invalid API key' },
+      { type: 'turn-end', status: 'error' }
+    ])
+  })
+
   it('never pushes the key, even when an agent error repeats it', async () => {
     const query = fakeQuery(async function* () {
       yield { type: 'result', subtype: 'success', is_error: true, result: `Rejected key ${KEY}` }

@@ -17,6 +17,12 @@ const model = computed({
   }
 })
 
+// The menu is as wide as its descriptions need (up to 24rem), not as the select, and wraps them.
+const MODEL_MENU_UI = {
+  content: 'w-auto min-w-(--reka-select-trigger-width) max-w-[min(24rem,var(--reka-select-content-available-width))]',
+  itemDescription: 'text-clip whitespace-normal'
+}
+
 const effort = computed({
   get: () => settings.value.effort ?? DEFAULT_EFFORT,
   set: (value: EffortLevel | typeof DEFAULT_EFFORT) => {
@@ -32,6 +38,7 @@ const effort = computed({
       :items="models"
       variant="ghost"
       size="sm"
+      :ui="MODEL_MENU_UI"
       aria-label="Model"
       data-test="ai-chat-model"
     />
