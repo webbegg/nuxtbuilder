@@ -74,7 +74,8 @@ onMounted(scroll)
 
 <template>
   <UCard
-    :ui="{ body: 'p-0 sm:p-0' }"
+    class="flex flex-col lg:min-h-0"
+    :ui="{ body: 'p-0 sm:p-0 lg:min-h-0 lg:flex-1' }"
     data-test="agenda-grid"
   >
     <template #header>
@@ -123,7 +124,7 @@ onMounted(scroll)
 
     <div
       ref="scroller"
-      class="max-h-[60vh] overflow-y-auto"
+      class="max-h-[60vh] overflow-y-auto lg:h-full lg:max-h-none"
     >
       <p
         v-if="view.grid.length === 0"

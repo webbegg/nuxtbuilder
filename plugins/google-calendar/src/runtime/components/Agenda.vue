@@ -84,8 +84,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- On wide windows it fills the page's height (at least the left column's), and the hour grid
+       scrolls within it. -->
   <div
-    class="space-y-6"
+    class="flex flex-col gap-6 lg:flex-1"
     data-test="agenda"
   >
     <div class="text-center">
@@ -143,7 +145,7 @@ onBeforeUnmount(() => {
 
     <div
       v-else-if="signedIn && today"
-      class="grid items-start gap-6 lg:grid-cols-[1fr_1.2fr]"
+      class="grid gap-6 lg:flex-1 lg:grid-cols-[1fr_1.2fr]"
     >
       <div class="space-y-6">
         <NowCard
@@ -165,14 +167,17 @@ onBeforeUnmount(() => {
           :now="now"
         />
       </div>
-      <HourGrid
-        :today="today"
-        :tomorrow="tomorrow"
-        :today-start="todayStart"
-        :now="now"
-        :busy="busy"
-        @join="join"
-      />
+      <div class="relative lg:min-h-96">
+        <HourGrid
+          class="lg:absolute lg:inset-0"
+          :today="today"
+          :tomorrow="tomorrow"
+          :today-start="todayStart"
+          :now="now"
+          :busy="busy"
+          @join="join"
+        />
+      </div>
     </div>
 
     <p
