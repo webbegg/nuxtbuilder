@@ -67,14 +67,13 @@ describe('transcript turns', () => {
     ])
   })
 
-  it("skips tool results, meta and sidechain messages: they are no user's turn", () => {
+  it("skips meta and sidechain messages and tool results as turns: they are no user's turn", () => {
     const turns = transcriptTurns([
       user('u1', 'Hi'),
       user('m1', 'Caveat: local command', { isMeta: true }),
-      user('t1', [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }]),
       user('s1', 'Subagent prompt', { isSidechain: true }),
       assistant('s2', [{ type: 'text', text: 'Subagent reply' }], { isSidechain: true }),
-      assistant('a1', [{ type: 'tool_use', id: 't', name: 'Read', input: {} }]),
+      user('t1', [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }]),
       assistant('a2', [{ type: 'text', text: 'Done.' }])
     ])
 
@@ -85,6 +84,30 @@ describe('transcript turns', () => {
         status: 'completed',
         items: [{ id: 'a2:0', kind: 'text', text: 'Done.', streaming: false }]
       }
+    ])
+  })
+
+  it('restores the tool calls of a reply, in order, with their outputs', () => {
+    const turns = transcriptTurns([
+      user('u1', 'Fix it'),
+      assistant('a1', [
+        { type: 'text', text: 'Looking.' },
+        { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }
+      ]),
+      user('r1', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'const a = 1' }] }]),
+      assistant('a2', [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'false' } }]),
+      user('r2', [{ type: 'tool_result', tool_use_id: 't2', content: 'exit 1', is_error: true }]),
+      assistant('a3', [{ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'sleep 9' } }]),
+      assistant('a4', [{ type: 'text', text: 'Fixed.' }])
+    ])
+
+    expect(turns[0]?.items).toEqual([
+      { id: 'a1:0', kind: 'text', text: 'Looking.', streaming: false },
+      { id: 't1', kind: 'tool', name: 'Read', input: { file_path: 'a.ts' }, status: 'done', output: 'const a = 1' },
+      { id: 't2', kind: 'tool', name: 'Bash', input: { command: 'false' }, status: 'error', output: 'exit 1' },
+      // A call the transcript holds no result of was cut short.
+      { id: 't3', kind: 'tool', name: 'Bash', input: { command: 'sleep 9' }, status: 'stopped', output: '' },
+      { id: 'a4:0', kind: 'text', text: 'Fixed.', streaming: false }
     ])
   })
 

@@ -227,7 +227,8 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
   file, pattern...) and its status; expanded, its full input and output. Consecutive tool calls
   group under a summary such as "Ran 3 commands, read 2 files", open while one of them runs.
   Once the turn has ended, everything before its final answer folds into "Worked for 3m 4s" (or
-  "Stopped after ..."). A chat reopened from history doesn't fold: its turns' times are unknown.
+  "Stopped after ..."). A chat reopened from history shows its tool calls with their outputs but
+  doesn't fold: its turns' times are unknown.
   The grouping and the fold are ported from cclient (`src/timeline.ts`).
 
 ## Model and effort
@@ -295,7 +296,8 @@ Channels:
 - `plugin:ai-chat:chats` answers the saved chats (`{ id, title, createdAt, updatedAt }`), most
   recently active first.
 - `plugin:ai-chat:open-chat` (a chat id) answers `{ chat, turns }`, the turns rebuilt from the
-  saved transcript (user messages with their images, reply text and thinking), or `null` for an unknown chat.
+  saved transcript (user messages with their images, reply text and thinking, tool calls with their
+  outputs, and a refused API request as the turn's error), or `null` for an unknown chat.
 - `plugin:ai-chat:delete-chat` (a chat id) stops the chat's running turn, then deletes its index
   entry, its transcripts, its local copy and its folder.
 

@@ -1,6 +1,7 @@
 // The chat history's channels and what travels on them, shared by the main module and the
 // chat page, so it stays free of Nuxt, Node and Electron imports.
-import type { Turn, TurnItem } from './conversation'
+import type { ToolCall, Turn, TurnItem } from './conversation'
+import { createTranslator } from './events'
 import type { ChatLink } from './linking'
 import { createTurnErrorExplainer } from './turn-errors'
 
@@ -83,12 +84,15 @@ interface TranscriptEntry {
 
 /**
  * The turns of a saved transcript (the SDK's JSONL entries), for the chat page: each user
- * message (its text and images) starts a turn, and the text and thinking blocks of the replies that follow are its
- * items. A refused API request the agent saved as a reply is the turn's error instead.
- * Tool results, meta and subagent (sidechain) messages, and unreadable entries are skipped.
+ * message (its text and images) starts a turn, and the text and thinking blocks and tool calls
+ * (with their results) of the replies that follow are its items. A refused API request the
+ * agent saved as a reply is the turn's error instead. Meta and subagent (sidechain) messages
+ * and unreadable entries are skipped.
  */
 export function transcriptTurns(entries: readonly unknown[]): Turn[] {
   const turns: Turn[] = []
+  // Reads tool calls and results as the live chat does.
+  const translate = createTranslator()
   for (const value of entries) {
     if (typeof value !== 'object' || value === null) continue
     const entry = value as TranscriptEntry
@@ -96,6 +100,14 @@ export function transcriptTurns(entries: readonly unknown[]): Turn[] {
     const content = typeof entry.message === 'object' ? entry.message?.content : undefined
 
     if (entry.type === 'user') {
+      const turn = turns.at(-1)
+      for (const event of translate({ type: 'user', message: { content } })) {
+        if (event.type !== 'tool-end' || !turn) continue
+        const tool = turn.items.find(
+          (item): item is ToolCall => item.kind === 'tool' && item.id === event.id
+        )
+        if (tool) Object.assign(tool, { status: event.status, output: event.output })
+      }
       const prompt = userText(content)
       const images = userImages(content)
       if (prompt !== undefined || images.length > 0) {
@@ -118,6 +130,12 @@ export function transcriptTurns(entries: readonly unknown[]): Turn[] {
       content.forEach((block: unknown, index) => {
         const item = replyItem(block, `${String(entry.uuid)}:${index}`)
         if (item) turn.items.push(item)
+        for (const event of translate({ type: 'assistant', message: { content: [block] } })) {
+          if (event.type === 'tool-start') {
+            // A call the transcript holds no result of was cut short.
+            turn.items.push({ ...event.item, status: 'stopped', output: '' })
+          }
+        }
       })
     }
   }
