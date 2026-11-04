@@ -1,5 +1,6 @@
-// The models the user's API key can use, read from the Claude Agent SDK once and kept until
-// the key changes. Ported from cclient's `listModels` in `src/main/claude.js`.
+// The models the agent offers, read from the Claude Agent SDK once and kept until the key
+// changes. The SDK answers them without signing in, so a missing or refused login only shows
+// on a turn (`turn-errors.ts`). Ported from cclient's `listModels` in `src/main/claude.js`.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -36,7 +37,6 @@ export function createModelCatalog({
   let listing: Promise<ModelEntry[]> | undefined
 
   async function load(): Promise<ModelEntry[]> {
-    // Without a key, the models are those of the user's Claude Code login.
     const apiKey = await readApiKey()
     const cwd = join(dataDirectory, 'models')
     const configDirectory = join(dataDirectory, 'claude')

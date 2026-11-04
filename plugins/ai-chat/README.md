@@ -91,7 +91,8 @@ in a child process:
 - Without one, it signs in with the user's Claude Code login, as cclient does: the inherited
   `ANTHROPIC_API_KEY` is removed (it would take precedence over the login), and Claude Code's own
   config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is kept, since the login is kept there.
-  The model list is the login's, and a refused login or an account with no usage left says so.
+  A refused login or an account with no usage left says so on the turn; the model list needs no
+  sign-in.
 - `settingSources: []`: neither the user's nor a folder's Claude settings apply.
 - An unlinked chat runs with no tools (`tools: []`), in an empty folder of its own,
   `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
