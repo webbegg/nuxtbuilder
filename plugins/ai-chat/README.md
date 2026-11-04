@@ -24,7 +24,7 @@ are defined in its [glossary](GLOSSARY.md).
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
 | The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
 | Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
-| Reply markdown: marked, then DOMPurify; web links open in the system browser | `src/markdown.ts` |
+| Reply markdown: marked, then DOMPurify; web links open in the system browser, images show as links | `src/markdown.ts` |
 | Code highlighting: Shiki, JS regex engine, a theme of Nuxt UI's CSS variables | `src/highlight.ts` |
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
 | The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
@@ -220,7 +220,9 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
 
 - Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify, which also
   drops styles (`<style>`, `style=`) and forms, so a reply cannot restyle or cover the app or ask
-  for input. Top-level code blocks render on their own, with a copy button, and are highlighted
+  for input. No image in a reply loads, since a remote one could carry data out in its address:
+  a web image shows as a link to it (named by its alt text, else its address) that opens in the
+  system browser; any other image, or one inside a link, keeps only its alt text. Video, audio and other media that would load from the web are dropped. Top-level code blocks render on their own, with a copy button, and are highlighted
   by Shiki once they stop streaming. Shiki uses its JavaScript regex engine, because the app's
   CSP blocks WebAssembly, and a theme of CSS variables (`createCssVariablesTheme`) that fall back
   to Nuxt UI's: keywords `--ui-primary`, strings `--ui-success`, comments `--ui-text-muted`, the
