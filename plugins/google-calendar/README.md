@@ -2,7 +2,8 @@
 
 Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
 every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
-syncs the meetings from the account's primary calendar; the tray shows the next one.
+syncs the meetings from the account's primary calendar; the tray shows the next one. It also
+offers today's agenda, `<GoogleCalendarAgenda>`, for an app page such as Indaface's Home.
 
 | Part | Where |
 | --- | --- |
@@ -10,6 +11,8 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 | A meeting, the meeting set, the "due" rule and the next alert time | `src/meetings.ts` |
 | Google Calendar sync: full and incremental syncs, when they run, what is stored | `src/sync.ts` |
 | Which Calendar events are meetings, and their Join link | `src/events.ts` |
+| Today's agenda: its channels, which events are today's, finished, now and next | `src/agenda.ts` |
+| `<GoogleCalendarAgenda>`: today's events, or a sign-in prompt | `src/runtime/components/Agenda.vue` |
 | The plugin's one tray group, shared by the session item and the next meeting | `src/main.ts` (kit: `createTrayParts`) |
 | Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
@@ -17,7 +20,7 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 | The account Settings shows, and its channels | `src/account.ts` |
 | Settings → General section: the account with Sign in or Sign out | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
-| Wiring (page, settings section, main entry, channels) | `src/module.ts` |
+| Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
 
 ## Behavior
 
@@ -33,6 +36,25 @@ syncs the meetings from the account's primary calendar; the tray shows the next 
 - **Dismiss** (`plugin:google-calendar:dismiss`) marks every listed meeting handled and closes the
   alert.
 - `plugin:google-calendar:alert` answers the page with what the alert lists.
+
+## Today's agenda
+
+`<GoogleCalendarAgenda>` (from `src/runtime/components`, so the app renders it in its own page)
+lists today's events in the system's time zone: all-day events first, then timed ones by start,
+each with its start and end time, title, organizer, and **Join** when it has a video link.
+Events that ended are dimmed; the ones under way are marked Now, and the next one to start Next.
+Signed out, it shows a sign-in prompt, as Settings → General does. Declined and cancelled events
+are not listed.
+
+- `plugin:google-calendar:today` answers today's events (`TodayAgenda` in `src/agenda.ts`): the
+  synced ones, ended ones of today included, or the given or seeded meetings when it does not
+  sync. A timed event that overlaps today counts; an all-day event counts on each of its days.
+- `plugin:google-calendar:join-event` (with an event id) opens the video link of one of today's
+  events and marks it handled, so it no longer alerts, or leaves an open alert, as the alert's
+  Join does. Only one of today's events with a video link can be joined; the link never reaches
+  the page.
+- Pushes reach only the plugin's own pages (`/google-calendar/...`), so the component reads by
+  invoke: on mount, on window focus and every 30 seconds, which also moves the marks along.
 
 ## Timing
 
@@ -61,7 +83,8 @@ Sync (`src/sync.ts`) reads the primary calendar with the Calendar API v3 `events
 (`https://www.googleapis.com/calendar/v3/calendars/primary/events`, `singleEvents=true`, so each
 occurrence of a recurring event is its own event), with the session's access token.
 
-- **Window.** A full sync lists the events from now to **7 days** ahead (`timeMin` and `timeMax`),
+- **Window.** A full sync lists the events from the start of the local day, for today's agenda,
+  to **7 days** ahead of now (`timeMin` and `timeMax`),
   through every page, and keeps the `nextSyncToken` of the last page. Later syncs send that
   `syncToken` instead (Google refuses it together with `timeMin`/`timeMax`) and apply only what
   changed. Incremental syncs cannot move the window, so a full sync runs again once a day: an
@@ -87,18 +110,19 @@ occurrence of a recurring event is its own event), with the session's access tok
   event, with dates, is not), not cancelled, and not declined by me. An event with no one else
   invited counts too, so every timed event on the calendar alerts. An event that stops
   qualifying, or is cancelled or deleted, is removed. A missing title reads "(No title)"; the
-  organizer is their name, else their email.
+  organizer is their name, else their email. All-day events that are not cancelled or declined
+  are kept too, for today's agenda only: they never alert.
 - **Join link**: the event's Google Meet link (`hangoutLink`), else the first `video` entry point
   of its conference (`conferenceData.entryPoints`). Without either, the meeting alerts without
   Join.
-- **Stored.** After each sync, the sync token, the time of the last full sync and the meetings are
-  saved encrypted in the plugin's secret store (key `sync`, in
+- **Stored.** After each sync, the sync token, the time of the last full sync, the meetings (those
+  that ended today included, for the agenda) and the all-day events are saved encrypted in the plugin's secret store (key `sync`, in
   `<userData>/secrets/google-calendar.bin`), because they hold the meetings' titles, start and
   end times, organizers and video links. After a restart the last known meetings alert even
   offline, and the next sync is incremental, unless the stored sync was made under other rules
   for which events are meetings (its `meetingRules` differs): then the next sync lists the window
   again, so events the old rules skipped come in. When the operating system offers no encryption,
-  the meetings are kept in memory only (each start runs a full sync) and the failure is logged.
+  they are kept in memory only (each start runs a full sync) and the failure is logged.
   A `sync` key an earlier version left in plain storage is deleted at startup.
 - **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
   alert closes) and deletes the stored `sync`; a sync under way is dropped. Signing in again runs
@@ -207,5 +231,6 @@ with a fake sign-in, a Map-backed secret store and a fake token endpoint. `src/s
 covers sync at the main module, with a fake Google Calendar API (`fakeGoogleCalendar` in
 `src/test-fakes.ts`: paging, sync tokens, cancelled entries in incremental syncs, 410, failures)
 and the kit's fake clock: each sync rule, the meeting rules, the Join link, changes reaching an open
-alert, the tray item, restarts and signing out. `src/runtime` is
+alert, the tray item, restarts, signing out and today's agenda with its Join. The tests run in a
+fixed time zone, `Europe/Madrid` (`vitest.config.ts`), so "today" is a local day, not UTC. `src/runtime` is
 type-checked by the app that installs the plugin (`pnpm typecheck` in that app).
