@@ -73,7 +73,7 @@ export function localDate(at: number): string {
 }
 
 /** The start of the local day after the one of `at`, a DST change included. */
-const startOfNextLocalDay = (at: number): number => {
+export const startOfNextLocalDay = (at: number): number => {
   const date = new Date(startOfLocalDay(at))
   date.setDate(date.getDate() + 1)
   return date.getTime()
