@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgendaTimedEvent, AgendaStatus } from './agenda'
-import { daySummary, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
+import { daySummary, duration, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
 
 // TZ is Europe/Madrid (vitest.config.ts): 2026-11-04 is UTC+1.
 const MINUTE = 60_000
@@ -190,6 +190,19 @@ describe('google-calendar day view: the greeting', () => {
       'Good afternoon',
       'Good afternoon',
       'Have a wonderful evening'
+    ])
+  })
+})
+
+describe('google-calendar day view: durations', () => {
+  it('reads minutes and hours, rounded to the minute', () => {
+    expect([0, 29_000, 45 * MINUTE, HOUR, 90 * MINUTE + 20_000, -MINUTE].map(duration)).toEqual([
+      '0 min',
+      '0 min',
+      '45 min',
+      '1 h',
+      '1 h 30 min',
+      '0 min'
     ])
   })
 })
