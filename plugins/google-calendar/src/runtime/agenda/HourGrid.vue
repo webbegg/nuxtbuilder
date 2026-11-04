@@ -18,7 +18,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ join: [id: string] }>()
 
-const HOUR_PX = 56
+/** The least height of an hour; it grows to fill the space the grid has. */
+const MIN_HOUR_PX = 56
+/** The scroller's vertical padding, so the first and last hour labels are not clipped. */
+const PAD_PX = 24
 const TABS = ['today', 'tomorrow'] as const
 
 const picked = ref<(typeof TABS)[number]>()
@@ -40,8 +43,14 @@ const range = computed(() => {
   }
 })
 const hours = computed(() => Array.from({ length: range.value.to - range.value.from }, (_, i) => range.value.from + i))
-const top = (at: number) => (hourOf(at) - range.value.from) * HOUR_PX
-const height = (event: AgendaTimedEvent) => Math.max(22, (hourOf(event.end) - hourOf(event.start)) * HOUR_PX - 2)
+// The hours stretch to fill the scroller (measured below); once they no longer fit at their least
+// height, it scrolls. `floor` keeps a content-sized scroller (narrow windows) from growing them.
+const scrollerHeight = ref(0)
+const hourPx = computed(() =>
+  Math.max(MIN_HOUR_PX, Math.floor((scrollerHeight.value - PAD_PX) / hours.value.length))
+)
+const top = (at: number) => (hourOf(at) - range.value.from) * hourPx.value
+const height = (event: AgendaTimedEvent) => Math.max(22, (hourOf(event.end) - hourOf(event.start)) * hourPx.value - 2)
 
 const blocks = computed(() => lanes(view.value.grid))
 const nowTop = computed(() => (isToday.value ? top(props.now) : undefined))
@@ -66,10 +75,20 @@ const scroller = ref<HTMLElement>()
 const scroll = async () => {
   await nextTick()
   const target = nowTop.value ?? top(view.value.grid[0]?.start ?? day.value + 9 * HOUR)
-  scroller.value?.scrollTo({ top: Math.max(0, target - HOUR_PX) })
+  scroller.value?.scrollTo({ top: Math.max(0, target - hourPx.value) })
 }
 watch(tab, scroll)
-onMounted(scroll)
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  if (scroller.value) {
+    observer = new ResizeObserver(([entry]) => {
+      scrollerHeight.value = entry?.contentRect.height ?? 0
+    })
+    observer.observe(scroller.value)
+  }
+  void scroll()
+})
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
@@ -106,6 +125,12 @@ onMounted(scroll)
       >
         No more meetings today. Here's tomorrow.
       </p>
+      <p
+        v-if="view.grid.length === 0"
+        class="mt-3 text-sm text-muted"
+      >
+        No timed events {{ isToday ? 'today' : 'tomorrow' }}.
+      </p>
       <div
         v-if="view.bands.length > 0"
         class="mt-3 flex flex-wrap gap-1.5"
@@ -124,23 +149,17 @@ onMounted(scroll)
 
     <div
       ref="scroller"
-      class="max-h-[60vh] overflow-y-auto lg:h-full lg:max-h-none"
+      class="max-h-[60vh] overflow-y-auto py-3 lg:h-full lg:max-h-none"
     >
-      <p
-        v-if="view.grid.length === 0"
-        class="px-4 pt-3 text-sm text-muted"
-      >
-        No timed events {{ isToday ? 'today' : 'tomorrow' }}.
-      </p>
       <div
         class="relative mr-3 ml-14"
-        :style="{ height: `${hours.length * HOUR_PX}px` }"
+        :style="{ height: `${hours.length * hourPx}px` }"
       >
         <div
           v-for="hour in hours"
           :key="hour"
           class="absolute inset-x-0 border-t border-default"
-          :style="{ top: `${(hour - range.from) * HOUR_PX}px` }"
+          :style="{ top: `${(hour - range.from) * hourPx}px` }"
         >
           <span class="absolute -top-2 -left-12 text-xs text-muted tabular-nums">{{ String(hour).padStart(2, '0') }}:00</span>
         </div>
@@ -192,7 +211,7 @@ onMounted(scroll)
         </div>
 
         <div
-          v-if="nowTop !== undefined && nowTop >= 0 && nowTop <= hours.length * HOUR_PX"
+          v-if="nowTop !== undefined && nowTop >= 0 && nowTop <= hours.length * hourPx"
           class="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-error"
           :style="{ top: `${nowTop}px` }"
         >
