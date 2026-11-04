@@ -155,6 +155,14 @@ describe('linking a folder to a chat', () => {
     expect(options().permissionMode).toBe('default')
   })
 
+  it.each([
+    ['chat id', { chatId: '../other', access: 'full-access' }, 'Plugin "ai-chat" cannot set the access mode: the chat id is invalid.'],
+    ['access mode', { chatId: CHAT, access: 'bypassPermissions' }, 'Plugin "ai-chat" cannot set the access mode: the access mode is unknown.']
+  ])('says which part of an access mode request is wrong: the %s', async (_name, request, message) => {
+    const { call } = await setup(agent())
+    await expect(call('plugin:ai-chat:set-access', request)).rejects.toThrow(message)
+  })
+
   it('refuses an access mode for a chat with no linked folder', async () => {
     const { setAccess } = await setup(agent())
     await expect(setAccess('full-access')).rejects.toThrow(/Link a folder/)

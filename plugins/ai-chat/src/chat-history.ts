@@ -1,7 +1,7 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
 import { readdir, realpath, rm } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
 import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './history'
@@ -123,10 +123,10 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
     /** The links of the chats not saved yet (never sent), by chat id. */
     unsavedLinks: (): Map<string, ChatLink> => new Map(unsavedLinks),
 
-    /** The worktree folders the saved chats name, as saved (checked or not). */
+    /** The worktree folders the saved chats name, normalized (checked or not). */
     async savedWorktreePaths(): Promise<Set<string>> {
       const paths = (await readIndex()).chats.map((record) => pathOfWorktree(record.link))
-      return new Set(paths.filter((path): path is string => typeof path === 'string'))
+      return new Set(paths.filter((path) => path !== undefined))
     },
 
     /** The SDK session the next turn of `chatId` resumes, if it has run one. */
@@ -200,10 +200,14 @@ async function storedLink(
   return link
 }
 
-/** The worktree path a saved link names, if any. */
-function pathOfWorktree(link: unknown): unknown {
+/**
+ * The worktree path a saved link names, if any, normalized (`.`, `..` and a trailing `/`
+ * resolved) so two spellings of one folder compare equal.
+ */
+function pathOfWorktree(link: unknown): string | undefined {
   const worktree = (link as { worktree?: unknown } | undefined)?.worktree
-  return (worktree as { path?: unknown } | undefined)?.path
+  const path = (worktree as { path?: unknown } | undefined)?.path
+  return typeof path === 'string' && isAbsolute(path) ? resolve(path) : undefined
 }
 
 /**
@@ -227,7 +231,7 @@ async function storedWorktree(value: unknown, dataDirectory: string): Promise<Ch
   if (real !== join(await resolvedPath(root), ...parts)) return undefined
   const realCwd = await resolvedPath(cwd)
   if (realCwd !== real && !isInside(real, realCwd)) return undefined
-  return { branch, base, commit, path, cwd }
+  return { branch, base, commit, path: resolve(path), cwd: resolve(cwd) }
 }
 
 /**
