@@ -719,19 +719,40 @@ describe('google-calendar sync: across restarts', () => {
 
   // An earlier version skipped events with no one else invited, and an incremental sync only
   // returns events that changed, so a skipped event that never changed would stay missing.
-  it('lists the window again after a restart when an earlier version stored the sync', async () => {
+  const me = { email: 'me@example.com', self: true, organizer: true, responseStatus: 'accepted' as const }
+  /** Stores what a run with `meetingRules` would leave: the sync, but no solo `focus` meeting. */
+  const storedByEarlierRules = async (meetingRules: unknown) => {
     const calendar = fakeGoogleCalendar()
-    const me = { email: 'me@example.com', self: true, organizer: true, responseStatus: 'accepted' as const }
     calendar.put(event('focus', NOW + HOUR, { attendees: [me] }))
     const secretValues = new Map<string, string>()
     await (await started({ calendar, secretValues })).stop()
     const earlier = JSON.parse(secretValues.get('sync')!)
     delete earlier.meetingRules
-    secretValues.set('sync', JSON.stringify({ ...earlier, meetings: [] }))
-    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
-    expect(second.queries()).toEqual([expect.objectContaining({ timeMin: expect.any(String) })])
-    await second.clock.advanceTo(NOW + HOUR - MINUTE)
-    expect(second.alerted()).toEqual(['focus'])
+    secretValues.set('sync', JSON.stringify({ ...earlier, ...(meetingRules === undefined ? {} : { meetingRules }), meetings: [] }))
+    return { calendar, secretValues }
+  }
+
+  it.each([['no meeting rules', undefined], ['other meeting rules', 1]])(
+    'lists the window again after a restart when the stored sync has %s',
+    async (_, meetingRules) => {
+      const { calendar, secretValues } = await storedByEarlierRules(meetingRules)
+      const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+      expect(second.queries()).toEqual([expect.objectContaining({ timeMin: expect.any(String) })])
+      await second.clock.advanceTo(NOW + HOUR - MINUTE)
+      expect(second.alerted()).toEqual(['focus'])
+    }
+  )
+
+  it('still lists the window again on the next start when that sync failed', async () => {
+    const { calendar, secretValues } = await storedByEarlierRules(undefined)
+    const stored = secretValues.get('sync')
+    calendar.fail({ status: 500 })
+    await (await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })).stop()
+    expect(secretValues.get('sync')).toBe(stored)
+    const third = await started({ calendar, secretValues, clock: fakeClock(NOW + 2 * MINUTE) })
+    expect(third.queries()).toEqual([expect.objectContaining({ timeMin: expect.any(String) })])
+    await third.clock.advanceTo(NOW + HOUR - MINUTE)
+    expect(third.alerted()).toEqual(['focus'])
   })
 
   it('alerts the last known meetings after a restart while Google cannot be reached', async () => {
