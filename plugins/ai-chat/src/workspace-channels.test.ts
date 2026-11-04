@@ -531,4 +531,17 @@ describe('a chat in its own worktree', () => {
     await send()
     expect(options(1).cwd).toBe(join(dataDirectory, 'chats', CHAT))
   })
+
+  it('marks the saved chats that work in a worktree of their own', async () => {
+    const { call, link, setMode, send } = await setup()
+    await link()
+    await setMode('worktree')
+    await send()
+    await link(repo.dir, 'chat-2')
+    await send('Hi', 'chat-2')
+
+    const chats = (await call('plugin:ai-chat:chats')) as Record<string, unknown>[]
+    expect(chats.find(({ id }) => id === CHAT)).toMatchObject({ worktree: true })
+    expect(chats.find(({ id }) => id === 'chat-2')).not.toHaveProperty('worktree')
+  })
 })

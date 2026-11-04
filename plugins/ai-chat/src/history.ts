@@ -21,6 +21,27 @@ export interface ChatSummary {
   createdAt: number
   /** When the chat's latest turn started, in milliseconds since the epoch. */
   updatedAt: number
+  /** Set when the chat works in a worktree of its own, which deleting the chat removes. */
+  worktree?: true
+}
+
+/** What the page asks before deleting a chat, when deleting it loses work. */
+export interface DeleteConfirmation {
+  title: string
+  description: string
+}
+
+/**
+ * What the page asks before deleting `chat`, or `undefined` when it deletes it right away:
+ * a chat in its own worktree takes the worktree, and its uncommitted changes, with it.
+ */
+export function deleteConfirmation(chat: ChatSummary): DeleteConfirmation | undefined {
+  if (!chat.worktree) return undefined
+  return {
+    title: `Delete "${chat.title}"?`,
+    description:
+      'The chat works in a worktree of its own: deleting the chat removes it, and the uncommitted changes in its worktree are discarded. Its branch stays if something was committed to it.'
+  }
 }
 
 /**

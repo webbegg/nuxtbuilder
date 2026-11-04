@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatTitle, transcriptTurns } from './history'
+import { chatTitle, deleteConfirmation, transcriptTurns } from './history'
 
 describe('chat title', () => {
   it("is the chat's first message", () => {
@@ -127,5 +127,19 @@ describe('transcript turns', () => {
         user('u1', 42)
       ])
     ).toEqual([])
+  })
+})
+
+describe('deleting a chat', () => {
+  const chat = { id: 'chat-1', title: 'Fix the build', createdAt: 1, updatedAt: 2 }
+
+  it('needs no confirmation for a chat without a worktree', () => {
+    expect(deleteConfirmation(chat)).toBeUndefined()
+  })
+
+  it("is confirmed first for a chat in its own worktree: the worktree's uncommitted changes go", () => {
+    const confirmation = deleteConfirmation({ ...chat, worktree: true })
+    expect(confirmation?.title).toBe('Delete "Fix the build"?')
+    expect(confirmation?.description).toMatch(/uncommitted changes in its worktree are discarded/)
   })
 })

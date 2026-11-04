@@ -62,11 +62,13 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
    * the first turn saves the chat with its link.
    */
   const unsavedLinks = new Map<string, ChatLink>()
-  const summary = ({ id, title, createdAt, updatedAt }: ChatRecord): ChatSummary => ({
+  const summary = ({ id, title, createdAt, updatedAt, link }: ChatRecord): ChatSummary => ({
     id,
     title,
     createdAt,
-    updatedAt
+    updatedAt,
+    // As saved: a warning before deleting the chat errs on the safe side.
+    ...(pathOfWorktree(link) !== undefined && { worktree: true as const })
   })
 
   return {

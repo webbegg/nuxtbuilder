@@ -13,9 +13,10 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
-import { HISTORY_CHANNELS, type ChatSummary, type SavedChat } from '../../history'
+import { HISTORY_CHANNELS, deleteConfirmation, type ChatSummary, type DeleteConfirmation, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
+import ChatDeleteConfirm from '../components/ChatDeleteConfirm.vue'
 import { finalReplyText } from '../../reply'
 import ChatCopyButton from '../components/ChatCopyButton.vue'
 import ChatMarkdown from '../components/ChatMarkdown.vue'
@@ -183,7 +184,24 @@ async function openChat(id: string): Promise<void> {
   chatId.value = id
 }
 
-async function deleteChat(id: string): Promise<void> {
+// The chat waiting for the user to confirm its deletion, and what they are asked.
+const pendingDelete = ref<{ id: string, confirmation: DeleteConfirmation }>()
+
+/** Deletes chat `id`, once the user confirms it when deleting it loses work. */
+function deleteChat(id: string): void {
+  const chat = chats.value.find(entry => entry.id === id)
+  const confirmation = chat && deleteConfirmation(chat)
+  if (confirmation) pendingDelete.value = { id, confirmation }
+  else void removeChat(id)
+}
+
+function confirmDelete(): void {
+  const pending = pendingDelete.value
+  pendingDelete.value = undefined
+  if (pending) void removeChat(pending.id)
+}
+
+async function removeChat(id: string): Promise<void> {
   if (!(await history('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
   openChats.close(id)
   delete links.value[id]
@@ -443,6 +461,11 @@ async function addDroppedReferences(files: File[]): Promise<void> {
             @new="newChat"
             @open="openChat"
             @delete="deleteChat"
+          />
+          <ChatDeleteConfirm
+            :confirmation="pendingDelete?.confirmation"
+            @confirm="confirmDelete"
+            @cancel="pendingDelete = undefined"
           />
         </template>
       </AppNavbar>
