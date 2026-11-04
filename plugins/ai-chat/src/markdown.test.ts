@@ -29,6 +29,23 @@ describe('renderMarkdown', () => {
     expect(block).toEqual({ kind: 'html', html: '<p><img src="x.png"></p>\n' })
   })
 
+  it('drops styles, which could restyle or cover the app', () => {
+    const [block] = renderMarkdown(
+      '<style>body { display: none }</style><p style="position: fixed; inset: 0">Hi</p>'
+    )
+
+    expect(block).toEqual({ kind: 'html', html: '<p>Hi</p>' })
+  })
+
+  it('drops forms and their fields, which could ask for the API key, keeping their text', () => {
+    const [block] = renderMarkdown(
+      '<form action="https://example.com"><input name="key"><textarea></textarea>' +
+        '<select><option>a</option></select><button>Send</button></form>'
+    )
+
+    expect(block).toEqual({ kind: 'html', html: 'aSend' })
+  })
+
   // The host's window-open handler sends `target="_blank"` http(s) links to the system browser.
   it('opens web links in a new window, which the host sends to the system browser', () => {
     const [block] = renderMarkdown('[docs](https://example.com/a) and <http://example.com>')

@@ -211,7 +211,9 @@ Both reject an unlinked chat, an invalid chat id and arguments of the wrong shap
 Nuxt UI renders text parts as plain text, so the page renders the reply through the message
 `content` slot:
 
-- Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify. Top-level code
+- Markdown goes through marked (GitHub-flavored, line breaks kept), then DOMPurify, which also
+  drops styles (`<style>`, `style=`) and forms, so a reply cannot restyle or cover the app or ask
+  for input. Top-level code
   blocks render on their own, with a copy button, and are highlighted by Shiki once they stop
   streaming. Shiki uses its JavaScript regex engine, because the app's CSP blocks WebAssembly, and
   the `github-light-default` / `github-dark-default` pair picked by the color mode: switching the

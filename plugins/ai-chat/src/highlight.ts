@@ -5,7 +5,7 @@ import type { HighlighterCore } from 'shiki/core'
 import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { bundledLanguages } from 'shiki/langs'
-import { sanitizeHtml } from './markdown'
+import { sanitizeHighlightedHtml } from './markdown'
 
 export type ColorMode = 'light' | 'dark'
 
@@ -39,5 +39,5 @@ export async function highlightCode(
   if (!shiki.getLoadedLanguages().includes(lang)) {
     await shiki.loadLanguage(bundledLanguages[lang as keyof typeof bundledLanguages])
   }
-  return sanitizeHtml(shiki.codeToHtml(code, { lang, theme: CODE_THEMES[mode] }))
+  return sanitizeHighlightedHtml(shiki.codeToHtml(code, { lang, theme: CODE_THEMES[mode] }))
 }
