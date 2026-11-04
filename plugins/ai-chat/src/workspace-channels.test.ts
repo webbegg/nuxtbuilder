@@ -1,7 +1,7 @@
 // A linked chat's branches and branch mode, through the main module's channels, on real git
 // repositories in temporary folders and a fake SDK `query`.
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -362,5 +362,84 @@ describe('a chat in its own worktree', () => {
 
     expect(second.options().cwd).toBe(repo.dir)
     expect(existsSync(join(outside, 'keep.txt'))).toBe(true)
+  })
+
+  /**
+   * Saves chat `CHAT` linked to the repository with `worktree` written into its index entry,
+   * as an edited storage would, restarts the plugin, runs a turn and deletes the chat.
+   */
+  async function restartWithWorktree(worktree: (commit: string) => Record<string, unknown>) {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(), storedValues)
+    await first.link()
+    await first.send()
+    const index = storedValues.get('chats') as { chats: { link: Record<string, unknown> }[] }
+    index.chats[0]!.link.worktree = worktree(repo.git('rev-parse', 'main'))
+    const second = await setup(agent(), storedValues)
+    await second.send()
+    const cwd = second.options().cwd
+    await second.call('plugin:ai-chat:delete-chat', CHAT)
+    return cwd
+  }
+
+  it.each([
+    ['not in a folder named after its repository', (base: string) => join(base, 'ai-chat-00000000')],
+    ['in a folder not named after its branch', (base: string) => join(base, 'project', 'ai-chat-11111111')],
+    ['below the folder of its branch', (base: string) => join(base, 'project', 'ai-chat-00000000', 'x')]
+  ])('ignores a saved worktree %s', async (_shape, pathOf) => {
+    const path = pathOf(join(dataDirectory, 'worktrees'))
+    await mkdir(path, { recursive: true })
+    await writeFile(join(path, 'keep.txt'), 'keep\n')
+
+    const cwd = await restartWithWorktree((commit) => ({
+      branch: 'ai-chat/00000000',
+      base: 'main',
+      commit,
+      path,
+      cwd: path
+    }))
+
+    expect(cwd).toBe(repo.dir)
+    expect(existsSync(join(path, 'keep.txt'))).toBe(true)
+  })
+
+  it('ignores a saved worktree that a link leads out of the data directory', async () => {
+    const outside = await mkdtemp(join(repo.scratch, 'outside-'))
+    await mkdir(join(outside, 'ai-chat-00000000'))
+    await writeFile(join(outside, 'ai-chat-00000000', 'keep.txt'), 'keep\n')
+    await mkdir(join(dataDirectory, 'worktrees'), { recursive: true })
+    await symlink(outside, join(dataDirectory, 'worktrees', 'project'))
+    const path = join(dataDirectory, 'worktrees', 'project', 'ai-chat-00000000')
+
+    const cwd = await restartWithWorktree((commit) => ({
+      branch: 'ai-chat/00000000',
+      base: 'main',
+      commit,
+      path,
+      cwd: path
+    }))
+
+    expect(cwd).toBe(repo.dir)
+    expect(existsSync(join(outside, 'ai-chat-00000000', 'keep.txt'))).toBe(true)
+  })
+
+  it("ignores a saved worktree that is another chat's", async () => {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(), storedValues)
+    await first.link()
+    const { worktree } = await first.setMode('worktree')
+    await first.send()
+    await first.link(repo.dir, 'chat-2')
+    await first.send('Hi', 'chat-2')
+    await writeFile(join(worktree!.cwd, 'work.txt'), 'work\n')
+    const index = storedValues.get('chats') as { chats: { id: string; link: ChatLink }[] }
+    index.chats.find(({ id }) => id === 'chat-2')!.link.worktree = { ...worktree! }
+
+    const second = await setup(agent(), storedValues)
+    await second.send('Hi', 'chat-2')
+    await second.call('plugin:ai-chat:delete-chat', 'chat-2')
+
+    expect(second.options().cwd).toBe(repo.dir)
+    expect(existsSync(join(worktree!.cwd, 'work.txt'))).toBe(true)
   })
 })

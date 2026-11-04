@@ -1,7 +1,7 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
-import { readdir, rm } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { readdir, realpath, rm } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { DesktopStorage } from '@nuxtbuilder/kit/main'
 import { DEFAULT_ACCESS_MODE, isAccessMode } from './access'
 import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './history'
@@ -83,12 +83,13 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
 
     /** The saved chat `chatId` with its turns, or `null` when it was never saved. */
     async open(chatId: string): Promise<SavedChat | null> {
-      const record = await find(chatId)
+      const index = await readIndex()
+      const record = index.chats.find(({ id }) => id === chatId)
       if (!record) return null
       const sessionId = record.sessionIds.at(-1)
       const entries =
         sessionId === undefined ? null : await sessionStore.load({ projectKey: '', sessionId })
-      const link = storedLink(record.link, dataDirectory)
+      const link = await storedLink(record, index, dataDirectory)
       return {
         chat: summary(record),
         turns: transcriptTurns(entries ?? []),
@@ -98,8 +99,9 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
 
     /** The folder linked to `chatId` and its access mode, or `undefined` while it is unlinked. */
     async linkOf(chatId: string): Promise<ChatLink | undefined> {
-      const record = await find(chatId)
-      return record ? storedLink(record.link, dataDirectory) : unsavedLinks.get(chatId)
+      const index = await readIndex()
+      const record = index.chats.find(({ id }) => id === chatId)
+      return record ? storedLink(record, index, dataDirectory) : unsavedLinks.get(chatId)
     },
 
     /** Links `link.folder` to `chatId`, in `link.access`, replacing its link, if any. */
@@ -164,34 +166,71 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
 }
 
 /**
- * The link a chat's index entry holds, read back from the (unencrypted, editable) storage:
- * none unless its folder is an absolute path; an unknown access mode reads as the safest one,
- * and a worktree reads as none unless the plugin could have created it (`storedWorktree`).
+ * The link of `record` read back from the (unencrypted, editable) storage: none unless its
+ * folder is an absolute path; an unknown access mode reads as the safest one, and a worktree
+ * reads as none unless the plugin could have created it for this chat (`storedWorktree`).
  */
-function storedLink(value: unknown, dataDirectory: string): ChatLink | undefined {
+async function storedLink(
+  record: ChatRecord,
+  index: ChatIndex,
+  dataDirectory: string
+): Promise<ChatLink | undefined> {
+  const value: unknown = record.link
   if (typeof value !== 'object' || value === null) return undefined
   const { folder, access, worktree } = value as Record<string, unknown>
   if (typeof folder !== 'string' || !isAbsolute(folder)) return undefined
   const link: ChatLink = { folder, access: isAccessMode(access) ? access : DEFAULT_ACCESS_MODE }
-  const stored = storedWorktree(worktree, dataDirectory)
-  if (stored) link.worktree = stored
+  const stored = await storedWorktree(worktree, dataDirectory)
+  // Two chats never share a worktree: deleting one would discard the other's changes.
+  const shared = index.chats.some(
+    (other) => other !== record && stored && pathOfWorktree(other.link) === stored.path
+  )
+  if (stored && !shared) link.worktree = stored
   return link
 }
 
+/** The worktree path a saved link names, if any. */
+function pathOfWorktree(link: unknown): unknown {
+  const worktree = (link as { worktree?: unknown } | undefined)?.worktree
+  return (worktree as { path?: unknown } | undefined)?.path
+}
+
 /**
- * A chat's worktree read back from the storage: only one with a branch the plugin names, in a
- * folder of its own inside the plugin's worktrees folder, and working in that folder. Deleting
- * the chat removes that folder.
+ * A chat's worktree read back from the storage: only one with a branch the plugin names, in
+ * the very folder the plugin creates for that branch, `<worktrees>/<repository>/<branch>` (the
+ * branch's `/` written `-`), and working in that folder. Links are resolved, so none leads out
+ * of the plugin's worktrees folder. Deleting the chat removes that folder.
  */
-function storedWorktree(value: unknown, dataDirectory: string): ChatWorktree | undefined {
+async function storedWorktree(value: unknown, dataDirectory: string): Promise<ChatWorktree | undefined> {
   if (typeof value !== 'object' || value === null) return undefined
   const { branch, base, commit, path, cwd } = value as Record<string, unknown>
   if (typeof branch !== 'string' || !WORKTREE_BRANCH.test(branch)) return undefined
   if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) return undefined
   if (typeof base !== 'string' || typeof path !== 'string' || typeof cwd !== 'string') return undefined
-  if (!isAbsolute(path) || !isInside(worktreesFolder(dataDirectory), path)) return undefined
+  const root = worktreesFolder(dataDirectory)
+  if (!isAbsolute(path) || !isInside(root, path)) return undefined
+  const parts = relative(root, path).split(sep)
+  if (parts.length !== 2 || parts[0] === '.' || parts[1] !== branch.replace('/', '-')) return undefined
   if (cwd !== path && !isInside(path, cwd)) return undefined
+  const real = await resolvedPath(path)
+  if (real !== join(await resolvedPath(root), ...parts)) return undefined
+  const realCwd = await resolvedPath(cwd)
+  if (realCwd !== real && !isInside(real, realCwd)) return undefined
   return { branch, base, commit, path, cwd }
+}
+
+/**
+ * `path` with its links resolved: those of the part that exists, the rest as written (a
+ * worktree's folder may be gone).
+ */
+async function resolvedPath(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    const parent = dirname(path)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === path) return path
+    return join(await resolvedPath(parent), basename(path))
+  }
 }
 
 /** Whether `path` is a folder below `folder` (not `folder` itself). */
