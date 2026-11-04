@@ -8,8 +8,7 @@ export interface CalendarEvent {
   start?: { dateTime?: unknown; date?: unknown }
   end?: { dateTime?: unknown; date?: unknown }
   organizer?: { email?: unknown; displayName?: unknown }
-  attendees?: Array<{ self?: unknown; resource?: unknown; responseStatus?: unknown }>
-  attendeesOmitted?: unknown
+  attendees?: Array<{ self?: unknown; responseStatus?: unknown }>
   hangoutLink?: unknown
   conferenceData?: { entryPoints?: Array<{ entryPointType?: unknown; uri?: unknown }> }
 }
@@ -24,14 +23,6 @@ const timeOf = (time: CalendarEvent['start']): number | undefined => {
   return Number.isFinite(at) ? at : undefined
 }
 
-/**
- * Whether someone other than me (not a meeting room) is invited. When Google left guests out
- * of the event (`attendeesOmitted`), there are others.
- */
-const hasOtherAttendees = (event: CalendarEvent): boolean =>
-  event.attendeesOmitted === true ||
-  (event.attendees ?? []).some((attendee) => attendee.self !== true && attendee.resource !== true)
-
 const declinedByMe = (event: CalendarEvent): boolean =>
   (event.attendees ?? []).some(
     (attendee) => attendee.self === true && attendee.responseStatus === 'declined'
@@ -44,17 +35,15 @@ const videoUrlOf = (event: CalendarEvent): string | undefined =>
 
 /**
  * The meeting `event` is, or `undefined` when it does not qualify for alerts. A meeting is
- * not all-day (it has a start and end time, not dates), not cancelled, not declined by me,
- * and has at least one other attendee.
+ * not all-day (it has a start and end time, not dates), not cancelled, and not declined by me.
+ * An event with no one else invited counts too.
  */
 export function meetingFromEvent(event: CalendarEvent): Meeting | undefined {
   const id = text(event.id)
   const start = timeOf(event.start)
   const end = timeOf(event.end)
   if (id === undefined || start === undefined || end === undefined) return undefined
-  if (event.status === 'cancelled' || declinedByMe(event) || !hasOtherAttendees(event)) {
-    return undefined
-  }
+  if (event.status === 'cancelled' || declinedByMe(event)) return undefined
   const videoUrl = videoUrlOf(event)
   return {
     id,

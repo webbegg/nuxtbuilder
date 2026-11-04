@@ -394,6 +394,18 @@ describe('google-calendar sync: network failures', () => {
     expect(queries()).toHaveLength(2)
   })
 
+  it('logs the reason Google gives for an HTTP error', async () => {
+    const { clock, calendar, log } = await started()
+    const message = 'Google Calendar API has not been used in project 123 before or it is disabled.'
+    calendar.fail({ status: 403, body: { error: { code: 403, message } } }, { status: 500, body: 'oops' })
+    await clock.advance(SYNC_MS)
+    await clock.advance(SYNC_MS)
+    expect(log.error.mock.calls.map(([, error]) => (error as Error).message)).toEqual([
+      `Google Calendar answered HTTP 403: ${message}`,
+      'Google Calendar answered HTTP 500'
+    ])
+  })
+
   it('applies nothing from a sync whose later page fails, and starts over from the same token', async () => {
     const calendar = fakeGoogleCalendar({ pageSize: 1 })
     calendar.put(event('standup', NOW + 30_000))
@@ -486,14 +498,23 @@ describe('google-calendar sync: which events are meetings', () => {
   it.each<[string, Partial<GoogleEvent>]>([
     ['an all-day event', { start: { date: '2026-11-03' }, end: { date: '2026-11-04' } }],
     ['an event I declined', { attendees: [{ ...me, responseStatus: 'declined' }, grace] }],
-    ['an event with no attendees (just my calendar)', { attendees: undefined }],
-    ['an event where I am the only attendee', { attendees: [{ ...me, organizer: true, responseStatus: 'accepted' }] }],
-    ['an event with only me and a meeting room', { attendees: [{ ...me, responseStatus: 'accepted' }, room] }]
+    ['an event I declined as its only attendee', { attendees: [{ ...me, responseStatus: 'declined' }] }]
   ])('does not alert %s', async (_, overrides) => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + 30_000, overrides))
     const { alerted } = await started({ calendar })
     expect(alerted()).toEqual([])
+  })
+
+  it.each<[string, Partial<GoogleEvent>]>([
+    ['an event with no attendees (just my calendar)', { attendees: undefined }],
+    ['an event where I am the only attendee', { attendees: [{ ...me, organizer: true, responseStatus: 'accepted' }] }],
+    ['an event with only me and a meeting room', { attendees: [{ ...me, responseStatus: 'accepted' }, room] }]
+  ])('alerts %s, with no one else invited', async (_, overrides) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 30_000, overrides))
+    const { alerted } = await started({ calendar })
+    expect(alerted()).toEqual(['standup'])
   })
 
   it('does not alert a cancelled event (one-off or a cancelled instance of a recurring one)', async () => {
@@ -696,6 +717,44 @@ describe('google-calendar sync: across restarts', () => {
     expect(second.alerted()).toEqual(['standup', 'review'])
   })
 
+  // An earlier version skipped events with no one else invited, and an incremental sync only
+  // returns events that changed, so a skipped event that never changed would stay missing.
+  const me = { email: 'me@example.com', self: true, organizer: true, responseStatus: 'accepted' as const }
+  /** Stores what a run with `meetingRules` would leave: the sync, but no solo `focus` meeting. */
+  const storedByEarlierRules = async (meetingRules: unknown) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('focus', NOW + HOUR, { attendees: [me] }))
+    const secretValues = new Map<string, string>()
+    await (await started({ calendar, secretValues })).stop()
+    const earlier = JSON.parse(secretValues.get('sync')!)
+    delete earlier.meetingRules
+    secretValues.set('sync', JSON.stringify({ ...earlier, ...(meetingRules === undefined ? {} : { meetingRules }), meetings: [] }))
+    return { calendar, secretValues }
+  }
+
+  it.each([['no meeting rules', undefined], ['other meeting rules', 1]])(
+    'lists the window again after a restart when the stored sync has %s',
+    async (_, meetingRules) => {
+      const { calendar, secretValues } = await storedByEarlierRules(meetingRules)
+      const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+      expect(second.queries()).toEqual([expect.objectContaining({ timeMin: expect.any(String) })])
+      await second.clock.advanceTo(NOW + HOUR - MINUTE)
+      expect(second.alerted()).toEqual(['focus'])
+    }
+  )
+
+  it('still lists the window again on the next start when that sync failed', async () => {
+    const { calendar, secretValues } = await storedByEarlierRules(undefined)
+    const stored = secretValues.get('sync')
+    calendar.fail({ status: 500 })
+    await (await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })).stop()
+    expect(secretValues.get('sync')).toBe(stored)
+    const third = await started({ calendar, secretValues, clock: fakeClock(NOW + 2 * MINUTE) })
+    expect(third.queries()).toEqual([expect.objectContaining({ timeMin: expect.any(String) })])
+    await third.clock.advanceTo(NOW + HOUR - MINUTE)
+    expect(third.alerted()).toEqual(['focus'])
+  })
+
   it('alerts the last known meetings after a restart while Google cannot be reached', async () => {
     const calendar = fakeGoogleCalendar()
     calendar.put(event('standup', NOW + HOUR))
@@ -726,6 +785,7 @@ describe('google-calendar sync: across restarts', () => {
     const { storedValues, secretValues } = await started({ calendar })
     expect(storedValues.has('sync')).toBe(false)
     expect(JSON.parse(secretValues.get('sync')!)).toEqual({
+      meetingRules: 2,
       syncToken: 'sync-0-1',
       fullSyncAt: NOW,
       meetings: [expect.objectContaining({ id: 'standup', title: 'Standup' })]

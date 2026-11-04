@@ -35,6 +35,13 @@ const REQUEST_TIMEOUT_MS = 30_000
 /** The storage key of what the last sync left. */
 const KEY = 'sync'
 
+/**
+ * The version of the rules for which events are meetings (`events.ts`). A stored sync from
+ * other rules lists the window again: an incremental sync returns only changed events, so an
+ * event the old rules skipped would stay missing. 2: events with no one else invited count.
+ */
+const MEETING_RULES = 2
+
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
   meetings: MutableMeetingSet
@@ -89,6 +96,7 @@ interface SyncState {
 
 /** `SyncState` as stored. */
 interface StoredState {
+  meetingRules: number
   syncToken: string
   fullSyncAt: number
   meetings: Meeting[]
@@ -156,7 +164,10 @@ export function createCalendarSync({
       }
       if (response.status === 410) throw new SyncTokenExpired('The sync token is no longer valid')
       if (response.status === 401) throw new AccessTokenRefused('Google Calendar answered HTTP 401')
-      if (!response.ok) throw new Error(`Google Calendar answered HTTP ${response.status}`)
+      if (!response.ok) {
+        const reason = await googleReason(response)
+        throw new Error(`Google Calendar answered HTTP ${response.status}${reason ? `: ${reason}` : ''}`)
+      }
       const page = (await response.json()) as EventsPage
       events.push(...(Array.isArray(page.items) ? page.items : []))
       if (typeof page.nextPageToken === 'string') {
@@ -221,6 +232,7 @@ export function createCalendarSync({
   const save = (): void => {
     if (!state) return
     const value: StoredState = {
+      meetingRules: MEETING_RULES,
       syncToken: state.syncToken,
       fullSyncAt: state.fullSyncAt,
       meetings: [...state.meetings.values()]
@@ -328,6 +340,20 @@ const parseJson = (text: string): unknown => {
   }
 }
 
+/**
+ * The `error.message` of a Google API error body, such as why it refused the request (the
+ * Calendar API is not enabled), at most 300 characters; `undefined` when there is none.
+ */
+async function googleReason(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { error?: { message?: unknown } }
+    const message = body?.error?.message
+    return typeof message === 'string' && message !== '' ? message.slice(0, 300) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const isMeeting = (value: unknown): value is Meeting => {
   if (typeof value !== 'object' || value === null) return false
   const meeting = value as Record<string, unknown>
@@ -341,17 +367,21 @@ const isMeeting = (value: unknown): value is Meeting => {
   )
 }
 
-/** The stored state, or `undefined` when it is missing or not understood (a full sync follows). */
+/**
+ * The stored state, or `undefined` when it is missing or not understood (a full sync follows).
+ * A state from other meeting rules keeps its meetings, so they alert while Google cannot be
+ * reached, but is due a full sync.
+ */
 function parseState(value: unknown): SyncState | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { syncToken, fullSyncAt, meetings } = value as Partial<Record<keyof StoredState, unknown>>
+  const { meetingRules, syncToken, fullSyncAt, meetings } = value as Partial<Record<keyof StoredState, unknown>>
   if (typeof syncToken !== 'string' || !Number.isFinite(fullSyncAt) || !Array.isArray(meetings)) {
     return undefined
   }
   if (!meetings.every(isMeeting)) return undefined
   return {
     syncToken,
-    fullSyncAt: fullSyncAt as number,
+    fullSyncAt: meetingRules === MEETING_RULES ? (fullSyncAt as number) : 0,
     meetings: new Map(meetings.map((meeting) => [meeting.id, meeting]))
   }
 }
