@@ -20,6 +20,14 @@ describe('highlightCode', () => {
     expect(await highlightCode('whatever', 'not-a-language')).toBeUndefined()
   })
 
+  it('leaves a block over 2,000 lines to the plain block, which coloring would freeze the chat on', async () => {
+    expect(await highlightCode(Array(2001).fill('a').join('\n'), 'ts')).toBeUndefined()
+  })
+
+  it('colors a block of 2,000 lines', async () => {
+    expect(await highlightCode(Array(2000).fill('a').join('\n'), 'ts')).toContain('<pre')
+  })
+
   it('escapes the code it highlights', async () => {
     const html = await highlightCode('<img src=x onerror=alert(1)>', 'html')
 

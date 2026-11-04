@@ -222,9 +222,12 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
   drops styles (`<style>`, `style=`) and forms, so a reply cannot restyle or cover the app or ask
   for input. No image in a reply loads, since a remote one could carry data out in its address:
   a web image shows as a link to it (named by its alt text, else its address) that opens in the
-  system browser; any other image, or one inside a link, keeps only its alt text. Video, audio and other media that would load from the web are dropped. Top-level code blocks render on their own, with a copy button, and are highlighted
-  by Shiki once they stop streaming. Shiki uses its JavaScript regex engine, because the app's
-  CSP blocks WebAssembly, and a theme of CSS variables (`createCssVariablesTheme`) that fall back
+  system browser; any other image, or one inside a link, keeps only its alt text. Video, audio
+  and other media that would load from the web are dropped. Top-level code blocks render on their
+  own, with a copy button, and are highlighted by Shiki once they stop streaming (a block over
+  2,000 lines stays plain, since coloring it could freeze the chat; if Shiki fails to start, the
+  next block tries again). Shiki uses its JavaScript regex engine, because the app's CSP blocks
+  WebAssembly, and a theme of CSS variables (`createCssVariablesTheme`) that fall back
   to Nuxt UI's: keywords `--ui-primary`, strings `--ui-success`, comments `--ui-text-muted`, the
   block `--ui-bg-elevated`... So highlighted code follows the app's theme and color mode without
   highlighting again. An app recolors a token with its `--ai-chat-code-*` variable (such as
