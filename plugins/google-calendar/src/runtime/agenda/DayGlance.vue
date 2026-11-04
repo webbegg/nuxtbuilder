@@ -3,7 +3,7 @@
 // time left (blocks of 30 minutes or more between 9:00 and 18:00), a day bar from 8 to 20 and
 // the free blocks. Special events are not meetings, but they are not free time either.
 import type { TodayAgenda } from '../../agenda'
-import { HOUR, daySummary, duration } from '../../day-view'
+import { clockHour, daySummary, duration } from '../../day-view'
 import { dayLabel, time } from './format'
 
 const props = defineProps<{
@@ -20,7 +20,7 @@ const TICKS = [8, 10, 12, 14, 16, 18, 20]
 
 const summary = computed(() => daySummary(props.agenda.timed, props.day, props.now ?? props.day))
 const pct = (at: number) =>
-  Math.min(100, Math.max(0, (((at - props.day) / HOUR - BAR_FROM) / (BAR_TO - BAR_FROM)) * 100))
+  Math.min(100, Math.max(0, ((clockHour(at, props.day) - BAR_FROM) / (BAR_TO - BAR_FROM)) * 100))
 </script>
 
 <template>

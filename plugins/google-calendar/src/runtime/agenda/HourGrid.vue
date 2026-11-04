@@ -5,7 +5,7 @@
 // A Today / Tomorrow toggle switches to tomorrow on its own once today's regular events are over.
 // Join is for today's events only.
 import { startOfNextLocalDay, type AgendaTimedEvent, type TodayAgenda } from '../../agenda'
-import { HOUR, isDayDone, lanes, splitDay, type Band } from '../../day-view'
+import { HOUR, clockHour, isDayDone, lanes, splitDay, type Band } from '../../day-view'
 import { dayLabel, time } from './format'
 
 const props = defineProps<{
@@ -26,11 +26,10 @@ const todayDone = computed(() => isDayDone(props.today.timed, props.now))
 const tab = computed(() => picked.value ?? (todayDone.value && props.tomorrow ? 'tomorrow' : 'today'))
 const isToday = computed(() => tab.value === 'today')
 const day = computed(() => (isToday.value ? props.todayStart : startOfNextLocalDay(props.todayStart)))
-const nextDay = computed(() => startOfNextLocalDay(day.value))
 const view = computed(() => splitDay((isToday.value ? props.today : props.tomorrow) ?? { allDay: [], timed: [] }, day.value))
 
-// Where an event sits within the day, in hours from its start (clipped to the day).
-const hourOf = (at: number) => (Math.min(Math.max(at, day.value), nextDay.value) - day.value) / HOUR
+// Where a time sits within the day, in clock hours (clipped to the day).
+const hourOf = (at: number) => clockHour(at, day.value)
 const range = computed(() => {
   const hours = view.value.grid.flatMap((event) => [hourOf(event.start), hourOf(event.end)])
   // Today's grid reaches now, so the now line shows in the evening too.
