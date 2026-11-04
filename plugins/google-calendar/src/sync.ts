@@ -35,6 +35,13 @@ const REQUEST_TIMEOUT_MS = 30_000
 /** The storage key of what the last sync left. */
 const KEY = 'sync'
 
+/**
+ * The version of the rules for which events are meetings (`events.ts`). A stored sync from
+ * other rules lists the window again: an incremental sync returns only changed events, so an
+ * event the old rules skipped would stay missing. 2: events with no one else invited count.
+ */
+const MEETING_RULES = 2
+
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
   meetings: MutableMeetingSet
@@ -89,6 +96,7 @@ interface SyncState {
 
 /** `SyncState` as stored. */
 interface StoredState {
+  meetingRules: number
   syncToken: string
   fullSyncAt: number
   meetings: Meeting[]
@@ -221,6 +229,7 @@ export function createCalendarSync({
   const save = (): void => {
     if (!state) return
     const value: StoredState = {
+      meetingRules: MEETING_RULES,
       syncToken: state.syncToken,
       fullSyncAt: state.fullSyncAt,
       meetings: [...state.meetings.values()]
@@ -341,17 +350,21 @@ const isMeeting = (value: unknown): value is Meeting => {
   )
 }
 
-/** The stored state, or `undefined` when it is missing or not understood (a full sync follows). */
+/**
+ * The stored state, or `undefined` when it is missing or not understood (a full sync follows).
+ * A state from other meeting rules keeps its meetings, so they alert while Google cannot be
+ * reached, but is due a full sync.
+ */
 function parseState(value: unknown): SyncState | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { syncToken, fullSyncAt, meetings } = value as Partial<Record<keyof StoredState, unknown>>
+  const { meetingRules, syncToken, fullSyncAt, meetings } = value as Partial<Record<keyof StoredState, unknown>>
   if (typeof syncToken !== 'string' || !Number.isFinite(fullSyncAt) || !Array.isArray(meetings)) {
     return undefined
   }
   if (!meetings.every(isMeeting)) return undefined
   return {
     syncToken,
-    fullSyncAt: fullSyncAt as number,
+    fullSyncAt: meetingRules === MEETING_RULES ? (fullSyncAt as number) : 0,
     meetings: new Map(meetings.map((meeting) => [meeting.id, meeting]))
   }
 }

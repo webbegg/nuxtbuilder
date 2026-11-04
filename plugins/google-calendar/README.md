@@ -84,8 +84,8 @@ occurrence of a recurring event is its own event), with the session's access tok
   of those failures in a row is logged. An HTTP error (such as 503 or 429) waits for the 90-second
   tick.
 - **Which events are meetings** (`src/events.ts`): an event with a start and end time (an all-day
-  event, with dates, is not), not cancelled, not declined by me, and with at least one other
-  attendee (meeting rooms do not count; `attendeesOmitted` counts as others). An event that stops
+  event, with dates, is not), not cancelled, and not declined by me. An event with no one else
+  invited counts too, so every timed event on the calendar alerts. An event that stops
   qualifying, or is cancelled or deleted, is removed. A missing title reads "(No title)"; the
   organizer is their name, else their email.
 - **Join link**: the event's Google Meet link (`hangoutLink`), else the first `video` entry point
@@ -95,7 +95,9 @@ occurrence of a recurring event is its own event), with the session's access tok
   saved encrypted in the plugin's secret store (key `sync`, in
   `<userData>/secrets/google-calendar.bin`), because they hold the meetings' titles, start and
   end times, organizers and video links. After a restart the last known meetings alert even
-  offline, and the next sync is incremental. When the operating system offers no encryption,
+  offline, and the next sync is incremental, unless the stored sync was made under other rules
+  for which events are meetings (its `meetingRules` differs): then the next sync lists the window
+  again, so events the old rules skipped come in. When the operating system offers no encryption,
   the meetings are kept in memory only (each start runs a full sync) and the failure is logged.
   A `sync` key an earlier version left in plain storage is deleted at startup.
 - **Signing out**, a refresh Google refuses, or starting signed out clears the meetings (an open
