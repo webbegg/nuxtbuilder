@@ -2,7 +2,7 @@
 // chat's changes leave the user's checkout alone. Ported from cclient's `src/main/worktrees.js`,
 // plus removing it again when its chat is deleted.
 import { randomBytes } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { listBranches } from './branches'
 import { git } from './git'
@@ -10,6 +10,9 @@ import type { ChatWorktree } from './workspace'
 
 /** The branches the plugin creates for worktrees: `ai-chat/<8 hex digits>`. */
 export const WORKTREE_BRANCH = /^ai-chat\/[0-9a-f]{8}$/
+
+/** The folders the plugin checks those branches out in: `ai-chat-<8 hex digits>`. */
+const WORKTREE_FOLDER = /^ai-chat-[0-9a-f]{8}$/
 
 /**
  * Creates a worktree for a chat working in `cwd`: a new `ai-chat/<8 hex>` branch from the
@@ -52,4 +55,32 @@ export async function removeWorktree(repository: string, worktree: ChatWorktree)
   await git(repository, ['update-ref', '-d', `refs/heads/${worktree.branch}`, worktree.commit]).catch(
     () => {}
   )
+}
+
+/** The folders right below `folder` that are folders, not links (none when it is missing). */
+async function subfolders(folder: string): Promise<string[]> {
+  const items = await readdir(folder, { withFileTypes: true }).catch(() => [])
+  return items.filter((item) => item.isDirectory()).map((item) => join(folder, item.name))
+}
+
+/**
+ * Removes the worktrees the plugin created in `root` (`<root>/<repository>/ai-chat-<8 hex>`,
+ * no link followed) whose folder is not in `keep`, with any changes not committed in them, and
+ * prunes them from their repository. Nothing else in `root` is touched; their branches stay.
+ */
+export async function removeWorktreesExcept(root: string, keep: Set<string>): Promise<void> {
+  for (const repositoryFolder of await subfolders(root)) {
+    for (const path of await subfolders(repositoryFolder)) {
+      if (!WORKTREE_FOLDER.test(basename(path)) || keep.has(path)) continue
+      // The repository the worktree belongs to, from the worktree itself.
+      const repository = await git(path, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+        .then((output) => output.trim())
+        .catch(() => undefined)
+      if (repository) {
+        await git(repository, ['worktree', 'remove', '--force', '--force', path]).catch(() => {})
+      }
+      await rm(path, { recursive: true, force: true })
+      if (repository) await git(repository, ['worktree', 'prune']).catch(() => {})
+    }
+  }
 }

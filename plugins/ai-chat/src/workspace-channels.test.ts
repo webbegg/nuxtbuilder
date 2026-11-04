@@ -442,4 +442,38 @@ describe('a chat in its own worktree', () => {
     expect(second.options().cwd).toBe(repo.dir)
     expect(existsSync(join(worktree!.cwd, 'work.txt'))).toBe(true)
   })
+
+  it('removes the worktree of a chat never sent when the app stops', async () => {
+    const { ctx, link, setMode } = await setup()
+    await link()
+    const { worktree } = await setMode('worktree')
+
+    for (const hook of ctx.hooks.stop) await hook()
+
+    expect(existsSync(worktree!.path)).toBe(false)
+    expect(repo.git('worktree', 'list')).not.toContain(worktree!.path)
+    expect(repo.git('for-each-ref', '--format=%(refname:short)', 'refs/heads')).toBe('feature\nmain')
+  })
+
+  it("removes, at start, the plugin's worktrees no saved chat works in", async () => {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(), storedValues)
+    await first.link()
+    const saved = (await first.setMode('worktree')).worktree!
+    await first.send()
+    await first.link(repo.dir, 'chat-2')
+    // Left behind as if the app had crashed before chat-2 was sent.
+    const orphan = (await first.setMode('worktree', undefined, 'chat-2')).worktree!
+    const other = join(dataDirectory, 'worktrees', 'project', 'notes')
+    await mkdir(other, { recursive: true })
+
+    const second = await setup(agent(), storedValues)
+    for (const hook of second.ctx.hooks.start) await hook()
+
+    await vi.waitFor(() => expect(existsSync(orphan.path)).toBe(false))
+    expect(repo.git('worktree', 'list')).not.toContain(orphan.path)
+    expect(existsSync(saved.cwd)).toBe(true)
+    expect(repo.git('worktree', 'list')).toContain(saved.path)
+    expect(existsSync(other)).toBe(true)
+  })
 })

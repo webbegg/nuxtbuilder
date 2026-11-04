@@ -16,14 +16,14 @@ import {
   type BranchList,
   type ChatWorktree
 } from './workspace'
-import { createWorktree, removeWorktree } from './worktrees'
+import { createWorktree, removeWorktree, removeWorktreesExcept } from './worktrees'
 
 export interface WorkspaceChannelsDependencies {
   handle: DesktopMainContext['handle']
   /** The plugin's data directory: the chats' worktrees go in its `worktrees` folder. */
   dataDirectory: string
   /** Where each chat's link (with its worktree) and session are saved. */
-  history: Pick<ChatHistory, 'linkOf' | 'link' | 'sessionOf'>
+  history: Pick<ChatHistory, 'linkOf' | 'link' | 'sessionOf' | 'unsavedLinks' | 'savedWorktreePaths'>
   /** Whether a turn of a chat is running: the branch waits for it. */
   isRunning: (chatId: string) => boolean
 }
@@ -154,6 +154,23 @@ export function registerWorkspaceChannels({
       serialized(async () => {
         const link = await history.linkOf(chatId)
         if (link?.worktree) await removeWorktree(link.folder, link.worktree)
-      })
+      }),
+
+    /** Removes the worktrees of the chats never sent, as when the app stops: none is saved. */
+    removeUnsentWorktrees: () =>
+      serialized(async () => {
+        for (const link of history.unsavedLinks().values()) {
+          if (link.worktree) await removeWorktree(link.folder, link.worktree)
+        }
+      }),
+
+    /**
+     * Removes the worktrees the plugin created that no saved chat works in, as those of chats
+     * never sent when the app did not stop cleanly.
+     */
+    removeUnusedWorktrees: () =>
+      serialized(async () =>
+        removeWorktreesExcept(worktreesFolder(dataDirectory), await history.savedWorktreePaths())
+      )
   }
 }

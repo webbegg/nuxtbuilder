@@ -118,6 +118,15 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         await storage.set(INDEX_KEY, index)
       }),
 
+    /** The links of the chats not saved yet (never sent), by chat id. */
+    unsavedLinks: (): Map<string, ChatLink> => new Map(unsavedLinks),
+
+    /** The worktree folders the saved chats name, as saved (checked or not). */
+    async savedWorktreePaths(): Promise<Set<string>> {
+      const paths = (await readIndex()).chats.map((record) => pathOfWorktree(record.link))
+      return new Set(paths.filter((path): path is string => typeof path === 'string'))
+    },
+
     /** The SDK session the next turn of `chatId` resumes, if it has run one. */
     async sessionOf(chatId: string): Promise<string | undefined> {
       return (await find(chatId))?.sessionIds.at(-1)

@@ -56,7 +56,7 @@ export interface AiChatMainDependencies {
  * chat's turns through the Claude Agent SDK and pushes their events to the chat page.
  */
 export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStop, secrets, storage, push, dataDirectory, pickFolder }) => {
+  defineDesktopMain(({ handle, onStart, onStop, secrets, storage, push, dataDirectory, pickFolder }) => {
     const readApiKey = () => secrets.get(API_KEY_SECRET)
     // The models the key can use: listed again once the key changes.
     const models = createModelCatalog({ query, dataDirectory, readApiKey })
@@ -242,8 +242,17 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       return { model, effort } satisfies ModelSettings
     })
 
-    // A turn's agent runs as a child process: end every turn with the app.
-    onStop(() => engine.stopAll())
+    // Left-over worktrees are cleaned up in the background: the app starts without waiting.
+    onStart(() => {
+      workspace.removeUnusedWorktrees().catch(() => {})
+    })
+
+    // A turn's agent runs as a child process: end every turn with the app. The worktrees of
+    // chats never sent go with it, as nothing saved names them.
+    onStop(async () => {
+      engine.stopAll()
+      await workspace.removeUnsentWorktrees()
+    })
   })
 
 // Each turn starts the SDK's program from where the app has it (`agent-program.ts`): the SDK's
