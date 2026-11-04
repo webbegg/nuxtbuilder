@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -8,7 +9,7 @@ import { ACCOUNT_CHANNELS } from './account'
 
 // The module is exercised without a running Nuxt: `nuxt/kit` is faked so the test sees
 // exactly what the plugin registers.
-const kit = vi.hoisted(() => ({ extendPages: vi.fn() }))
+const kit = vi.hoisted(() => ({ extendPages: vi.fn(), addComponentsDir: vi.fn() }))
 
 vi.mock('nuxt/kit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('nuxt/kit')>()),
@@ -75,6 +76,15 @@ describe('google-calendar plugin module', () => {
         ]
       }
     ])
+  })
+
+  it("adds its components under the GoogleCalendar prefix, today's agenda among them", async () => {
+    await googleCalendar({}, nuxt)
+
+    expect(kit.addComponentsDir).toHaveBeenCalledOnce()
+    const [dir] = kit.addComponentsDir.mock.calls[0]!
+    expect(dir.prefix).toBe('GoogleCalendar')
+    expect(existsSync(join(dir.path, 'Agenda.vue'))).toBe(true)
   })
 
   it('adds the Google account section to Settings → General, from a file that exists', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeClock, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { ACCOUNT_CHANNELS } from './account'
-import { AGENDA_CHANNELS, type TodayAgenda } from './agenda'
+import { AGENDA_CHANNELS, isAllDayToday, isToday, todayAgenda, type TodayAgenda } from './agenda'
 import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
 import { createGoogleCalendarMain } from './main'
 import {
@@ -1062,5 +1062,82 @@ describe("google-calendar sync: today's agenda", () => {
       )
     }
     expect(ctx.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('moves an event that turns all-day to the all-day list, and drops one declined or cancelled later', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('a', NOW + HOUR))
+    calendar.put(event('b', NOW + 2 * HOUR))
+    calendar.put(event('c', NOW + 3 * HOUR))
+    calendar.put(event('trip', 0, allDay('2026-10-30', '2026-11-10')))
+    calendar.put(event('yesterday', 0, allDay('2026-11-02', '2026-11-03')))
+    const { call, clock, alerted } = await started({ calendar })
+    calendar.put(event('a', 0, allDay('2026-11-03', '2026-11-04')))
+    calendar.put(event('b', NOW + 2 * HOUR, { attendees: [{ ...me, responseStatus: 'declined' }] }))
+    calendar.cancel('c')
+    await clock.advance(SYNC_MS)
+    const agenda = await today(call)
+    expect(agenda.allDay.map((entry) => entry.id)).toEqual(['trip', 'a'])
+    expect(agenda.timed).toEqual([])
+    await clock.advanceTo(NOW + HOUR - 30_000)
+    expect(alerted()).toEqual([])
+  })
+
+  it('keeps to the local day: leaves out 00:30 tomorrow, keeps one that crossed midnight into today', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('tomorrow', DAY_START + DAY + 30 * MINUTE))
+    calendar.put(event('across', DAY_START - 30 * MINUTE, { end: { dateTime: iso(DAY_START + 30 * MINUTE) } }))
+    calendar.put(event('yesterday', DAY_START - 2 * HOUR))
+    const { call } = await started({ calendar })
+    expect((await today(call)).timed.map((entry) => `${entry.id}:${entry.status}`)).toEqual(['across:finished'])
+  })
+
+  it('remembers a Join from the agenda across a restart', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const storedValues = new Map<string, unknown>()
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, storedValues, secretValues })
+    await first.call(AGENDA_CHANNELS.join, 'standup')
+    await flush()
+    await first.stop()
+    const second = await started({ calendar, storedValues, secretValues, clock: fakeClock(NOW + 9 * MINUTE + 30_000) })
+    expect(second.alerted()).toEqual([])
+    expect(second.ctx.alerts.open).not.toHaveBeenCalled()
+  })
+
+  it('still alerts an event it refused to join for want of a video link', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('room', NOW + 10 * MINUTE, { hangoutLink: undefined }))
+    const { call, clock, alerted } = await started({ calendar })
+    await expect(call(AGENDA_CHANNELS.join, 'room')).rejects.toThrow()
+    await clock.advanceTo(NOW + 9 * MINUTE + 30_000)
+    expect(alerted()).toEqual(['room'])
+  })
+
+  it('still alerts an event whose link could not be opened', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const clock = fakeClock(NOW)
+    const ctx = fakeContext(undefined, undefined, false, clock)
+    ctx.openExternal.mockRejectedValue(new Error('no browser'))
+    const { call, alerted } = await started({ calendar, ctx, clock })
+    await expect(call(AGENDA_CHANNELS.join, 'standup')).rejects.toThrow('no browser')
+    await clock.advanceTo(NOW + 9 * MINUTE + 30_000)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('counts a 25-hour day (the end of summer time) and marks every event at the next start as next', () => {
+    const noon = Date.UTC(2026, 9, 25, 11, 0) // 12:00 in Madrid, the day summer time ends
+    const meeting = (id: string, start: number) => ({ id, title: id, organizer: '', start, end: start + 30 * MINUTE })
+    const early = meeting('early', Date.UTC(2026, 9, 24, 22, 30)) // 00:30, summer time
+    const late = meeting('late', Date.UTC(2026, 9, 25, 22, 30)) // 23:30
+    const after = meeting('after', Date.UTC(2026, 9, 25, 23, 30)) // 00:30 the next day
+    expect([early, late, after].filter((entry) => isToday(entry, noon)).map((entry) => entry.id)).toEqual(['early', 'late'])
+    const agenda = todayAgenda([meeting('x', noon + HOUR), meeting('y', noon + HOUR), meeting('z', noon + 2 * HOUR)], [], noon)
+    expect(agenda.timed.map((entry) => entry.status)).toEqual(['next', 'next', 'later'])
+    const day = { id: 'd', title: '', organizer: '', date: '2026-10-25', endDate: '2026-10-26' }
+    expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 22, 59))).toBe(true)
+    expect(isAllDayToday(day, Date.UTC(2026, 9, 25, 23, 0))).toBe(false)
   })
 })
