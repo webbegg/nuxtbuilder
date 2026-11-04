@@ -164,7 +164,10 @@ export function createCalendarSync({
       }
       if (response.status === 410) throw new SyncTokenExpired('The sync token is no longer valid')
       if (response.status === 401) throw new AccessTokenRefused('Google Calendar answered HTTP 401')
-      if (!response.ok) throw new Error(`Google Calendar answered HTTP ${response.status}`)
+      if (!response.ok) {
+        const reason = await googleReason(response)
+        throw new Error(`Google Calendar answered HTTP ${response.status}${reason ? `: ${reason}` : ''}`)
+      }
       const page = (await response.json()) as EventsPage
       events.push(...(Array.isArray(page.items) ? page.items : []))
       if (typeof page.nextPageToken === 'string') {
@@ -332,6 +335,20 @@ export function createCalendarSync({
 const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The `error.message` of a Google API error body, such as why it refused the request (the
+ * Calendar API is not enabled), at most 300 characters; `undefined` when there is none.
+ */
+async function googleReason(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { error?: { message?: unknown } }
+    const message = body?.error?.message
+    return typeof message === 'string' && message !== '' ? message.slice(0, 300) : undefined
   } catch {
     return undefined
   }

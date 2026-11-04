@@ -394,6 +394,18 @@ describe('google-calendar sync: network failures', () => {
     expect(queries()).toHaveLength(2)
   })
 
+  it('logs the reason Google gives for an HTTP error', async () => {
+    const { clock, calendar, log } = await started()
+    const message = 'Google Calendar API has not been used in project 123 before or it is disabled.'
+    calendar.fail({ status: 403, body: { error: { code: 403, message } } }, { status: 500, body: 'oops' })
+    await clock.advance(SYNC_MS)
+    await clock.advance(SYNC_MS)
+    expect(log.error.mock.calls.map(([, error]) => (error as Error).message)).toEqual([
+      `Google Calendar answered HTTP 403: ${message}`,
+      'Google Calendar answered HTTP 500'
+    ])
+  })
+
   it('applies nothing from a sync whose later page fails, and starts over from the same token', async () => {
     const calendar = fakeGoogleCalendar({ pageSize: 1 })
     calendar.put(event('standup', NOW + 30_000))
