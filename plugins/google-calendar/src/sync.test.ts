@@ -804,8 +804,8 @@ describe('google-calendar sync: changes reach the open alert', () => {
     calendar.put(event('standup', NOW + 2 * MINUTE + 30_000))
     await clock.advanceTo(NOW + SYNC_MS)
     expect(alert()?.meetings.map(({ id, start }) => [id, start])).toEqual([
-      ['standup', NOW + 2 * MINUTE + 30_000],
-      ['review', NOW + 2 * MINUTE]
+      ['review', NOW + 2 * MINUTE],
+      ['standup', NOW + 2 * MINUTE + 30_000]
     ])
   })
 

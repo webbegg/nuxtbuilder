@@ -173,7 +173,11 @@ export function createGoogleCalendarMain({
       const at = now()
       const meetings = meetingSet.current()
       handled.prune(meetings, at)
-      show(meetings.filter((meeting) => isDue(meeting, at, handled.quietUntil)))
+      show(
+        meetings
+          .filter((meeting) => isDue(meeting, at, handled.quietUntil))
+          .sort((a, b) => a.start - b.start)
+      )
       const upcoming = nextMeeting(meetings, at)
       showNext(upcoming, at)
       const next = earliest(

@@ -118,10 +118,17 @@ describe('google-calendar main module: open', () => {
 
   it('lists a meeting from one minute before its start until its end', async () => {
     const at = (start: number, end: number): Meeting => ({ ...review, id: `${start}`, start, end })
-    const due = [at(NOW + MINUTE, NOW + 2 * MINUTE), at(NOW - MINUTE, NOW + 1)]
+    const [soon, ongoing] = [at(NOW + MINUTE, NOW + 2 * MINUTE), at(NOW - MINUTE, NOW + 1)]
     const notDue = [at(NOW + MINUTE + 1, NOW + 2 * MINUTE), at(NOW - 2 * MINUTE, NOW)]
-    const { ctx } = await started([...due, ...notDue])
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(...due), FULLSCREEN)
+    const { ctx } = await started([soon, ongoing, ...notDue])
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(ongoing, soon), FULLSCREEN)
+  })
+
+  it('lists the due meetings earliest first, whatever their order in the meeting set', async () => {
+    const late = { ...review, id: 'late', start: NOW + 20_000, end: NOW + MINUTE }
+    const early = { ...review, id: 'early', start: NOW - 20 * MINUTE, end: NOW + MINUTE }
+    const { ctx } = await started([late, early])
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(early, late), FULLSCREEN)
   })
 
   it('opens nothing when no meeting is due', async () => {
@@ -445,7 +452,7 @@ describe('google-calendar main module: meeting set changes', () => {
     meetings.replace([later, standup])
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
     await clock.advanceTo(later.start - MINUTE)
-    expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(later, standup))
+    expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(standup, later))
   })
 
   it('takes a listed meeting off the alert when it moves later, and alerts it at its new time', async () => {
@@ -457,7 +464,7 @@ describe('google-calendar main module: meeting set changes', () => {
     await clock.advanceTo(moved.start - MINUTE - 1)
     expect(ctx.alerts.update).toHaveBeenCalledOnce()
     await clock.advance(1)
-    expect(ctx.alerts.update).toHaveBeenLastCalledWith(listed(moved, review))
+    expect(ctx.alerts.update).toHaveBeenLastCalledWith(listed(review, moved))
   })
 
   it('alerts a meeting moved earlier at its new alert time, not its old one', async () => {
