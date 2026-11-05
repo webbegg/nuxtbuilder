@@ -89,6 +89,20 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toEqual({ route: '/hello/alert', data: { n: 2 }, size: { width: 500 } })
   })
 
+  it('keeps the fullscreen mode the alert was opened with, when one was given', () => {
+    const ctx = fakeDesktopMainContext()
+    ctx.alerts.open('/hello/alert', { n: 1 }, { fullscreen: true })
+    ctx.alerts.update({ n: 2 })
+    expect(ctx.alert).toEqual({ route: '/hello/alert', data: { n: 2 }, fullscreen: true })
+    ctx.alerts.open('/hello/alert', { n: 3 }, { fullscreen: false, height: 300 })
+    expect(ctx.alert).toEqual({
+      route: '/hello/alert',
+      data: { n: 3 },
+      size: { height: 300 },
+      fullscreen: false
+    })
+  })
+
   it('keeps secrets and stored values in memory, storing copies', async () => {
     const ctx = fakeDesktopMainContext()
     const value = { ids: ['a'] }

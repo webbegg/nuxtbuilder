@@ -5,6 +5,7 @@ import {
   ALERT_WINDOW_SIZE,
   buildAlertWindowOptions,
   createAlertWindows,
+  resolveAlertLayout,
   type AlertWindowLike,
   type AlertWindows
 } from './alert-window'
@@ -13,8 +14,18 @@ const BASE = {
   platform: 'darwin' as NodeJS.Platform,
   dark: false,
   theme: 'mono' as const,
-  workArea: { x: 1440, y: 25, width: 1920, height: 1055 },
+  display: {
+    bounds: { x: 1440, y: 0, width: 1920, height: 1080 },
+    workArea: { x: 1440, y: 25, width: 1920, height: 1055 }
+  },
   preloadPath: '/app/out/preload/index.cjs'
+}
+
+const WEB_PREFERENCES = {
+  preload: '/app/out/preload/index.cjs',
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false
 }
 
 describe('buildAlertWindowOptions', () => {
@@ -53,7 +64,7 @@ describe('buildAlertWindowOptions', () => {
   it('never starts outside a work area smaller than the alert', () => {
     const options = buildAlertWindowOptions({
       ...BASE,
-      workArea: { x: -800, y: 0, width: 300, height: 200 }
+      display: { ...BASE.display, workArea: { x: -800, y: 0, width: 300, height: 200 } }
     })
     expect(options).toMatchObject({ x: -800, y: 0 })
   })
@@ -64,12 +75,128 @@ describe('buildAlertWindowOptions', () => {
   })
 
   it('uses the same sandboxed preload as the main window', () => {
-    expect(buildAlertWindowOptions(BASE).webPreferences).toEqual({
-      preload: '/app/out/preload/index.cjs',
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false
+    expect(buildAlertWindowOptions(BASE).webPreferences).toEqual(WEB_PREFERENCES)
+    expect(
+      buildAlertWindowOptions({ ...BASE, layout: { fullscreen: true } }).webPreferences
+    ).toEqual(WEB_PREFERENCES)
+  })
+
+  it('builds the same options as before fullscreen alerts for a sized alert', () => {
+    const sized = {
+      width: 420,
+      height: 360,
+      x: 1440 + Math.round((1920 - 420) / 2),
+      y: 25 + Math.round((1055 - 360) / 2),
+      type: 'panel',
+      frame: false,
+      show: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      backgroundColor: '#ffffff',
+      webPreferences: WEB_PREFERENCES
+    }
+    expect(buildAlertWindowOptions(BASE)).toEqual(sized)
+    expect(
+      buildAlertWindowOptions({
+        ...BASE,
+        layout: { fullscreen: false, size: { ...ALERT_WINDOW_SIZE } }
+      })
+    ).toEqual(sized)
+  })
+
+  const FULLSCREEN = {
+    x: 1440,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    frame: false,
+    show: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    roundedCorners: false,
+    backgroundColor: '#00000000',
+    webPreferences: WEB_PREFERENCES
+  }
+
+  it('covers the whole display, menu bar included, over a blurred desktop on macOS', () => {
+    expect(buildAlertWindowOptions({ ...BASE, layout: { fullscreen: true } })).toEqual({
+      ...FULLSCREEN,
+      type: 'panel',
+      enableLargerThanScreen: true,
+      transparent: true,
+      vibrancy: 'fullscreen-ui',
+      visualEffectState: 'active'
     })
+  })
+
+  it('covers the whole display over an acrylic backdrop on Windows', () => {
+    expect(
+      buildAlertWindowOptions({ ...BASE, platform: 'win32', layout: { fullscreen: true } })
+    ).toEqual({ ...FULLSCREEN, backgroundMaterial: 'acrylic' })
+  })
+
+  it('covers the whole display with a transparent window on Linux (no native blur)', () => {
+    expect(
+      buildAlertWindowOptions({ ...BASE, platform: 'linux', layout: { fullscreen: true } })
+    ).toEqual({ ...FULLSCREEN, transparent: true })
+  })
+
+  it('never uses native fullscreen, which would open a Space of its own on macOS', () => {
+    const options = buildAlertWindowOptions({ ...BASE, layout: { fullscreen: true } })
+    expect(options.fullscreenable).toBe(false)
+    expect(options).not.toHaveProperty('fullscreen')
+    expect(options).not.toHaveProperty('simpleFullscreen')
+  })
+})
+
+describe('resolveAlertLayout', () => {
+  it('opens a sized alert at the default size when the plugin gives no options', () => {
+    expect(resolveAlertLayout('calendar')).toEqual({
+      fullscreen: false,
+      size: { width: 420, height: 360 }
+    })
+    expect(resolveAlertLayout('calendar', {})).toEqual({
+      fullscreen: false,
+      size: { width: 420, height: 360 }
+    })
+  })
+
+  it('resolves the size of an alert that is not fullscreen', () => {
+    expect(resolveAlertLayout('calendar', { fullscreen: false, width: 500.4 })).toEqual({
+      fullscreen: false,
+      size: { width: 500, height: 360 }
+    })
+  })
+
+  it('opens a fullscreen alert without a size', () => {
+    expect(resolveAlertLayout('calendar', { fullscreen: true })).toEqual({ fullscreen: true })
+  })
+
+  it.each([{ width: 500 }, { height: 300 }, { width: 500, height: 300 }])(
+    'refuses %j together with fullscreen, naming the plugin',
+    (size) => {
+      expect(() => resolveAlertLayout('calendar', { fullscreen: true, ...size })).toThrow(
+        `Plugin "calendar": a fullscreen alert covers the whole display, so it takes no width or height, got ${JSON.stringify(size)}.`
+      )
+    }
+  )
+
+  it.each(['yes', 1, null])('refuses the fullscreen option %j, which is not a boolean', (value) => {
+    expect(() =>
+      resolveAlertLayout('calendar', { fullscreen: value as unknown as boolean })
+    ).toThrow(
+      `Plugin "calendar": the alert fullscreen option must be true or false, got ${JSON.stringify(value)}.`
+    )
   })
 })
 
@@ -88,6 +215,7 @@ interface FakeWindow {
 
 const ORIGIN = 'http://127.0.0.1:4000'
 const CURSOR_AREA = { x: 1440, y: 25, width: 1920, height: 1055 }
+const CURSOR_DISPLAY = { bounds: { x: 1440, y: 0, width: 1920, height: 1080 }, workArea: CURSOR_AREA }
 
 function setup(): {
   alerts: AlertWindows
@@ -133,7 +261,7 @@ function setup(): {
     platform: 'darwin',
     preloadPath: '/app/out/preload/index.cjs',
     appearance: () => ({ dark: true, theme: 'mono' }),
-    cursorWorkArea: () => CURSOR_AREA,
+    cursorDisplay: () => CURSOR_DISPLAY,
     createWindow,
     log
   })
@@ -150,7 +278,7 @@ describe('createAlertWindows', () => {
         platform: 'darwin',
         dark: true,
         theme: 'mono',
-        workArea: CURSOR_AREA,
+        display: CURSOR_DISPLAY,
         preloadPath: '/app/out/preload/index.cjs'
       })
     )
@@ -368,6 +496,67 @@ describe('createAlertWindows', () => {
       expect(windows).toHaveLength(0)
     }
   )
+
+  it('opens a fullscreen alert over the whole display under the cursor', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', { n: 1 }, { fullscreen: true })
+    expect(windows).toHaveLength(1)
+    expect(windows[0]?.options).toEqual(
+      buildAlertWindowOptions({
+        platform: 'darwin',
+        dark: true,
+        theme: 'mono',
+        display: CURSOR_DISPLAY,
+        preloadPath: '/app/out/preload/index.cjs',
+        layout: { fullscreen: true }
+      })
+    )
+    expect(windows[0]?.options).toMatchObject(CURSOR_DISPLAY.bounds)
+  })
+
+  it('raises a fullscreen alert like any alert and shows it without taking focus', () => {
+    const { alerts, windows } = setup()
+    alerts.forPlugin('calendar').open('/calendar/alert', {}, { fullscreen: true })
+    expect(windows[0]?.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver')
+    expect(windows[0]?.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true
+    })
+    windows[0]?.emit('ready-to-show')
+    expect(windows[0]?.showInactive).toHaveBeenCalledOnce()
+    expect(windows[0]?.loadURL).toHaveBeenCalledWith('http://127.0.0.1:4000/calendar/alert')
+  })
+
+  it('keeps the mode of an open alert that opens again with another one', () => {
+    const { alerts, windows } = setup()
+    const calendar = alerts.forPlugin('calendar')
+    calendar.open('/calendar/alert', { n: 1 }, { fullscreen: true })
+    calendar.open('/calendar/alert', { n: 2 }, { width: 520 })
+    calendar.open('/calendar/alert', { n: 3 })
+    expect(windows).toHaveLength(1)
+    expect(windows[0]?.options).toMatchObject({ width: 1920, height: 1080, transparent: true })
+    expect(windows[0]?.send).toHaveBeenLastCalledWith(ALERT_DATA_CHANNEL, { n: 3 })
+
+    windows[0]?.emit('closed')
+    calendar.open('/calendar/alert', { n: 4 })
+    expect(windows).toHaveLength(2)
+    expect(windows[1]?.options).toMatchObject({ width: 420, height: 360 })
+    expect(windows[1]?.options).not.toHaveProperty('transparent')
+
+    calendar.open('/calendar/alert', { n: 5 }, { fullscreen: true })
+    expect(windows).toHaveLength(2)
+  })
+
+  it.each([
+    [{ fullscreen: true, width: 500 }, /Plugin "calendar": a fullscreen alert covers the whole display/],
+    [{ fullscreen: 'yes' }, /Plugin "calendar": the alert fullscreen option must be true or false/]
+  ])('refuses the options %j and opens nothing', (options, message) => {
+    const { alerts, windows } = setup()
+    expect(() =>
+      alerts.forPlugin('calendar').open('/calendar/alert', {}, options as { fullscreen: boolean })
+    ).toThrow(message)
+    expect(windows).toHaveLength(0)
+  })
 
   it('logs a page that fails to load, naming the plugin', async () => {
     const { alerts, windows, log } = setup()

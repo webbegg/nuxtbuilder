@@ -71,7 +71,7 @@ Runtime, inside Electron:
   secret (see
   [packages/electron](packages/electron/README.md#sign-in-secrets-and-storage-for-plugins)).
 - Plugins can open one alert window each: frameless, above full-screen apps, on every workspace,
-  shown without taking focus. It loads a page of the app, so the same guards apply (see
+  shown without taking focus, sized or covering the whole display over a blurred desktop. It loads a page of the app, so the same guards apply (see
   [packages/electron](packages/electron/README.md#alert-windows)).
 
 The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](docs/writing-a-plugin.md).

@@ -173,7 +173,7 @@ async function registerIpcHandlers(
     platform: process.platform,
     preloadPath: join(__dirname, '../preload/index.cjs'),
     appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, theme }),
-    cursorWorkArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+    cursorDisplay: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()),
     createWindow: (options) => createAlertBrowserWindow(options, trustedOrigin),
     log: console
   })
