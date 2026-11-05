@@ -8,8 +8,22 @@ export interface Meeting {
   organizer: string
   /** The Google Meet link or the first video conference entry point, if any. */
   videoUrl?: string
+  /** The event's other `https:` links to join with, `videoUrl` left out (see `events.ts`). */
+  links?: MeetingLink[]
+  /** The event's description, as plain text. */
+  description?: string
+  /** The event's page in Google Calendar (`https:`). */
+  calendarUrl?: string
+  /** The event's color, or else its calendar's, as `#rrggbb`. */
+  color?: string
   /** Set on Google's special events (out of office, working location, focus time). */
   special?: true
+}
+
+/** One more way to join a meeting: what the alert shows, and the `https:` URL it opens. */
+export interface MeetingLink {
+  label: string
+  url: string
 }
 
 /**

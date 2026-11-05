@@ -67,6 +67,7 @@ describe('google-calendar plugin module', () => {
         channels: [
           'plugin:google-calendar:alert',
           'plugin:google-calendar:join',
+          'plugin:google-calendar:open-calendar',
           'plugin:google-calendar:dismiss',
           'plugin:google-calendar:today',
           'plugin:google-calendar:tomorrow',

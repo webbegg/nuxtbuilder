@@ -19,6 +19,7 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
     channels: [
       CHANNELS.alert,
       CHANNELS.join,
+      CHANNELS.openCalendar,
       CHANNELS.dismiss,
       AGENDA_CHANNELS.today,
       AGENDA_CHANNELS.tomorrow,

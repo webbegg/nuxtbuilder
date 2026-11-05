@@ -84,12 +84,15 @@ async function started(
 }
 
 const listed = (...meetings: Meeting[]): AlertData => ({
-  meetings: meetings.map(({ id, title, start, organizer, videoUrl }) => ({
+  meetings: meetings.map(({ id, title, start, end, organizer, videoUrl }) => ({
     id,
     title,
     start,
+    end,
     organizer,
-    joinable: videoUrl !== undefined
+    joinable: videoUrl !== undefined,
+    links: [],
+    calendarLink: false
   }))
 })
 

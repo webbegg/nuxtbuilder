@@ -68,12 +68,17 @@ const nextMeeting = (meetings: readonly Meeting[], now: number): Meeting | undef
   )
 
 const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
-  meetings: meetings.map(({ id, title, start, organizer, videoUrl }) => ({
+  meetings: meetings.map(({ id, title, start, end, organizer, videoUrl, links, calendarUrl, description, color }) => ({
     id,
     title,
     start,
+    end,
     organizer,
-    joinable: videoUrl !== undefined
+    joinable: videoUrl !== undefined,
+    links: (links ?? []).map((link) => link.label),
+    calendarLink: calendarUrl !== undefined,
+    ...(description === undefined ? {} : { description }),
+    ...(color === undefined ? {} : { color })
   }))
 })
 
@@ -218,15 +223,27 @@ export function createGoogleCalendarMain({
 
     handle(CHANNELS.alert, () => toAlertData(listed))
 
-    handle(CHANNELS.join, async (_event, id) => {
-      // The id comes from the renderer: only a listed meeting with a video link joins.
+    handle(CHANNELS.join, async (_event, id, link) => {
+      // The id and link index come from the renderer: only a listed meeting's own links open.
       const meeting = listed.find((candidate) => candidate.id === id)
-      if (!meeting?.videoUrl) {
-        throw new Error(`Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not a listed meeting with a video link.`)
+      const url = link === undefined
+        ? meeting?.videoUrl
+        : Number.isInteger(link) ? meeting?.links?.[link as number]?.url : undefined
+      if (url === undefined) {
+        const what = link === undefined ? 'a video link' : `link ${JSON.stringify(link)}`
+        throw new Error(`Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not a listed meeting with ${what}.`)
       }
       // Marked handled only once the browser opened, so a failure leaves Join available.
-      await openExternal(meeting.videoUrl)
-      await markHandled([meeting])
+      await openExternal(url)
+      await markHandled([meeting!])
+    })
+
+    handle(CHANNELS.openCalendar, async (_event, id) => {
+      const url = listed.find((candidate) => candidate.id === id)?.calendarUrl
+      if (url === undefined) {
+        throw new Error(`Plugin "google-calendar" cannot open the calendar page of ${JSON.stringify(id)}: it is not a listed meeting with one.`)
+      }
+      await openExternal(url)
     })
 
     handle(CHANNELS.dismiss, async () => {

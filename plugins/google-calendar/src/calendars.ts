@@ -34,6 +34,8 @@ export interface CalendarInfo {
   primary: boolean
   /** Whether it is ticked in Google Calendar: the default selection follows these. */
   ticked: boolean
+  /** Its color in Google Calendar, as lowercase `#rrggbb`; events without their own take it. */
+  color?: string
 }
 
 /** A calendar as the selection shows it: whether its events alert and show in the agenda. */
@@ -51,6 +53,7 @@ export interface CalendarListEntry {
   summaryOverride?: unknown
   primary?: unknown
   selected?: unknown
+  backgroundColor?: unknown
 }
 
 /** The calendar of a list entry, or `undefined` when it has no id. */
@@ -59,8 +62,20 @@ export function calendarFromEntry(entry: CalendarListEntry): CalendarInfo | unde
   const name = [entry.summaryOverride, entry.summary].find(
     (value): value is string => typeof value === 'string' && value !== ''
   )
-  return { id: entry.id, name: name ?? entry.id, primary: entry.primary === true, ticked: entry.selected === true }
+  const color = typeof entry.backgroundColor === 'string' && COLOR.test(entry.backgroundColor)
+    ? entry.backgroundColor.toLowerCase()
+    : undefined
+  return {
+    id: entry.id,
+    name: name ?? entry.id,
+    primary: entry.primary === true,
+    ticked: entry.selected === true,
+    ...(color === undefined ? {} : { color })
+  }
 }
+
+/** A color as `#rrggbb`. */
+export const COLOR = /^#[0-9a-f]{6}$/i
 
 /** The primary calendar first, then the others by name. */
 export const byPrimaryThenName = (a: CalendarInfo, b: CalendarInfo): number =>
