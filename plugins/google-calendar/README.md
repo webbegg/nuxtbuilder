@@ -29,8 +29,13 @@ page such as Indaface's Home.
 ## Behavior
 
 - A meeting is due from one minute before its start until its end, unless it was joined, OK'd
-  or is snoozed. Every due meeting is listed in the plugin's single alert window, which shows each
-  title, start time and organizer: the alert opens (`alerts.open`) when the first meeting becomes
+  or is snoozed. Every due meeting is listed in the plugin's single alert window, a fullscreen
+  overlay (`{ fullscreen: true }`) over a blurred view of the desktop, in the selected theme's
+  colors. It shows one meeting at a time, earliest first, with a "1 of 2" pager: the clock, the
+  title with its event or calendar color, the time range, a countdown ("The event will start in
+  56 seconds"), its notes as plain text, Open in Google Calendar, Join (with the other links in a
+  dropdown), OK and Snooze ("1 minute", "5 minutes", "Until Event" before the start, and 10, 15 or
+  30 minutes under the more button). The alert opens (`alerts.open`) when the first meeting becomes
   due, a meeting that becomes due while it is open is added to it (`alerts.update`), a meeting
   that ends leaves it, and an empty alert closes.
 - **Join** (`plugin:google-calendar:join`, with a meeting id) opens that meeting's video link in

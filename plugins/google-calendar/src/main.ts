@@ -154,7 +154,7 @@ export function createGoogleCalendarMain({
         if (shown !== undefined) alerts.close()
         shown = undefined
       } else if (shown === undefined) {
-        alerts.open(ALERT_ROUTE, data)
+        alerts.open(ALERT_ROUTE, data, { fullscreen: true })
         shown = key
       } else if (key !== shown) {
         alerts.update(data)

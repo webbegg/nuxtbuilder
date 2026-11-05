@@ -207,7 +207,7 @@ describe('google-calendar sync: first sync', () => {
           calendarLink: false
         }
       ]
-    })
+    }, { fullscreen: true })
   })
 })
 

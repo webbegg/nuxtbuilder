@@ -9,6 +9,8 @@ import { createMeetingSet, type Meeting, type MeetingSet } from './meetings'
 
 const NOW = Date.UTC(2026, 10, 3, 9, 59, 30)
 const MINUTE = 60_000
+/** How the plugin opens its alert: over the whole display. */
+const FULLSCREEN = { fullscreen: true }
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/google-calendar/alert' } }
 
 const standup: Meeting = {
@@ -104,11 +106,12 @@ describe('google-calendar main module: open', () => {
     )
   })
 
-  it('opens one alert at start listing every due meeting, and no meeting that is not due', async () => {
+  it('opens one fullscreen alert at start listing every due meeting, and no meeting that is not due', async () => {
     const { ctx } = await started([standup, review, later])
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(
       '/google-calendar/alert',
-      listed(standup, review)
+      listed(standup, review),
+      { fullscreen: true }
     )
     expect(ALERT_ROUTE).toBe('/google-calendar/alert')
   })
@@ -118,7 +121,7 @@ describe('google-calendar main module: open', () => {
     const due = [at(NOW + MINUTE, NOW + 2 * MINUTE), at(NOW - MINUTE, NOW + 1)]
     const notDue = [at(NOW + MINUTE + 1, NOW + 2 * MINUTE), at(NOW - 2 * MINUTE, NOW)]
     const { ctx } = await started([...due, ...notDue])
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(...due))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(...due), FULLSCREEN)
   })
 
   it('opens nothing when no meeting is due', async () => {
@@ -207,7 +210,7 @@ describe('google-calendar main module: OK', () => {
     const { ctx, call, clock } = await started([standup, later])
     await call(CHANNELS.dismiss, 'standup')
     await clock.advanceTo(later.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(later))
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(later), FULLSCREEN)
   })
 
   it.each([
@@ -233,7 +236,7 @@ describe('google-calendar main module: Snooze', () => {
     expect(ctx.alerts.open).toHaveBeenCalledOnce()
     await clock.advance(1)
     expect(ctx.alerts.open).toHaveBeenCalledTimes(2)
-    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(long))
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(long), FULLSCREEN)
   })
 
   it('hides only the snoozed meeting and keeps listing the others', async () => {
@@ -250,7 +253,7 @@ describe('google-calendar main module: Snooze', () => {
     await clock.advanceTo(standup.start - 1)
     expect(ctx.alerts.open).toHaveBeenCalledOnce()
     await clock.advance(1)
-    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(standup))
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
   })
 
   it('refuses Until Event once the meeting started', async () => {
@@ -281,7 +284,7 @@ describe('google-calendar main module: Snooze', () => {
     const second = await started([standup], { storedValues, clock })
     expect(second.ctx.alerts.open).not.toHaveBeenCalled()
     await clock.advanceTo(NOW + 5 * MINUTE)
-    expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
+    expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
   })
 
   it('forgets the snooze once it is over, so OK then handles the meeting for good', async () => {
@@ -305,7 +308,7 @@ describe('google-calendar main module: Snooze', () => {
     await clock.advanceTo(moved.start - MINUTE - 1)
     expect(ctx.alerts.open).toHaveBeenCalledOnce()
     await clock.advance(1)
-    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(moved))
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(moved), FULLSCREEN)
   })
 
   it.each([
@@ -331,7 +334,7 @@ describe('google-calendar main module: timing', () => {
     expect(ctx.alerts.open).not.toHaveBeenCalled()
     await clock.advance(1)
     expect(clock.now()).toBe(later.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later), FULLSCREEN)
   })
 })
 
@@ -343,7 +346,7 @@ describe('google-calendar main module: far-off meetings', () => {
     await clock.advanceTo(start - MINUTE - 1)
     expect(ctx.alerts.open).not.toHaveBeenCalled()
     await clock.advance(1)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(farOff))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(farOff), FULLSCREEN)
   })
 })
 
@@ -355,7 +358,7 @@ describe('google-calendar main module: grouping', () => {
     const b = at('b', NOW + 5 * MINUTE)
     const { ctx, clock } = await started([a, b])
     await clock.advanceTo(a.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(a, b))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(a, b), FULLSCREEN)
   })
 
   it('adds a meeting that becomes due to the open alert', async () => {
@@ -364,7 +367,7 @@ describe('google-calendar main module: grouping', () => {
     const { ctx, call, clock } = await started([first, second])
     await clock.advanceTo(first.start - MINUTE)
     await clock.advanceTo(second.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(first))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(first), FULLSCREEN)
     expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(first, second))
     expect(await call(CHANNELS.alert)).toEqual(listed(first, second))
   })
@@ -391,7 +394,7 @@ describe('google-calendar main module: sleep and clock changes', () => {
     const { ctx, resume, clock } = await started([overSleep, endedInSleep, afterSleep])
     clock.sleep(25 * MINUTE)
     await resume()
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(overSleep))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(overSleep), FULLSCREEN)
   })
 
   it('after wake, alerts the next meeting on time, not on the timer set before sleep', async () => {
@@ -408,7 +411,7 @@ describe('google-calendar main module: sleep and clock changes', () => {
     const { ctx, clock } = await started([later])
     clock.setWall(later.start - 30_000)
     await clock.clockChanged()
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later), FULLSCREEN)
   })
 
   it('does not alert early when the clock is set back', async () => {
@@ -418,7 +421,7 @@ describe('google-calendar main module: sleep and clock changes', () => {
     await clock.advanceTo(later.start - MINUTE - 1)
     expect(ctx.alerts.open).not.toHaveBeenCalled()
     await clock.advance(1)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(later), FULLSCREEN)
   })
 
   it('stops planning when the app quits, even on a later clock change', async () => {
@@ -440,7 +443,7 @@ describe('google-calendar main module: meeting set changes', () => {
     meetings.replace([later])
     expect(ctx.alerts.open).not.toHaveBeenCalled()
     meetings.replace([later, standup])
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
     await clock.advanceTo(later.start - MINUTE)
     expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(later, standup))
   })
@@ -463,7 +466,7 @@ describe('google-calendar main module: meeting set changes', () => {
     const moved = { ...later, start: NOW + 5 * MINUTE }
     meetings.replace([moved])
     await clock.advanceTo(moved.start - MINUTE)
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(moved))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(moved), FULLSCREEN)
   })
 
   it('takes a removed meeting off the alert and closes it when it is empty', async () => {
@@ -552,7 +555,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
 
     const { ctx, call } = await started([standup, review], { storedValues })
 
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review), FULLSCREEN)
     expect(await call(CHANNELS.alert)).toEqual(listed(review))
     expect(storedValues.get('handled')).toEqual({ standup: { end: NOW + 15 * MINUTE } })
   })
@@ -563,7 +566,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     await first.call(CHANNELS.join, 'standup')
 
     const second = await started([standup, review], { storedValues })
-    expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review))
+    expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(review), FULLSCREEN)
   })
 
   it('drops the record of a handled meeting once the meeting ends', async () => {
@@ -606,7 +609,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     vi.mocked(ctx.storage.get).mockRejectedValueOnce(new Error('disk on fire'))
     const log = { error: vi.fn() }
     await started([standup], { ctx, log })
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
     expect(log.error).toHaveBeenCalledWith(
       expect.stringContaining('google-calendar'),
       expect.objectContaining({ message: 'disk on fire' })
@@ -619,7 +622,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
   ])('ignores stored records it does not understand: %s', async (_case, value) => {
     const storedValues = new Map<string, unknown>([['handled', value]])
     const { ctx } = await started([standup], { storedValues })
-    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup), FULLSCREEN)
   })
 
   it('still joins and dismisses when the records cannot be saved', async () => {
@@ -639,6 +642,14 @@ describe('google-calendar main module: handled meetings across restarts', () => 
 })
 
 describe('google-calendar dev seed', () => {
+  it('seeds one meeting with links, notes and a calendar page, and one without', async () => {
+    const { ctx } = await started(devSeedMeetings(NOW))
+    const [standupSeed, reviewSeed] = (ctx.alerts.open.mock.calls[0]![1] as AlertData).meetings
+    expect(standupSeed).toMatchObject({ links: [expect.any(String), expect.any(String)], calendarLink: true, description: expect.any(String) })
+    expect(reviewSeed).toMatchObject({ links: [], calendarLink: false })
+    expect(reviewSeed).not.toHaveProperty('description')
+  })
+
   it('seeds two meetings that are due at once, one of them joinable', async () => {
     const { ctx } = await started(devSeedMeetings(NOW))
     const [route, data] = ctx.alerts.open.mock.calls[0]!
