@@ -4,30 +4,40 @@ import type { Meeting } from './meetings'
 /** The storage key of the handled meetings. */
 const KEY = 'handled'
 
-/** What is remembered of a joined or dismissed meeting: when it ends, when the record goes. */
+/**
+ * What is remembered of a joined, OK'd or snoozed meeting: when it ends, when the record
+ * goes at the latest, and for a snooze, until when (the record goes then too).
+ */
 interface HandledRecord {
   end: number
+  until?: number
 }
 
 /**
- * The joined and dismissed meetings, by meeting id, persisted in the plugin's storage until
- * each one ends, so a restart does not alert them again. Handling a meeting is final: a
- * handled meeting moved to another start does not alert again, and its record follows the
- * meeting's current end.
+ * The joined, OK'd and snoozed meetings, by meeting id, persisted in the plugin's storage
+ * until each one ends (a snooze until it is over), so a restart does not alert them again
+ * early. Handling a meeting is final: a handled meeting moved to another start does not
+ * alert again, and its record follows the meeting's current end. A snooze keeps its time.
  */
 export interface HandledMeetings {
   /** Reads the persisted records; an unreadable or unknown value counts as none. */
   load(): Promise<void>
-  has(meeting: Meeting): boolean
+  /** Until when `meeting` does not alert: `Infinity` when handled, a snooze's end, or none. */
+  quietUntil(meeting: Meeting): number | undefined
   /** Remembers `meetings` as handled and persists the records. */
   add(meetings: readonly Meeting[]): Promise<void>
   /**
+   * Remembers `meeting` as snoozed until `until` and persists the records; a snooze that
+   * reaches the meeting's end handles it.
+   */
+  snooze(meeting: Meeting, until: number): Promise<void>
+  /**
    * Follows each handled meeting's current end in `meetings`, drops the records of
-   * meetings that ended by `now` and persists any change.
+   * meetings that ended by `now` and of snoozes over by `now`, and persists any change.
    */
   prune(meetings: readonly Meeting[], now: number): void
-  /** The earliest record end after `now`, when the next record is dropped. */
-  nextEnd(now: number): number | undefined
+  /** The earliest record end or snooze end after `now`, when the next record is dropped. */
+  nextExpiry(now: number): number | undefined
   /** Resolves once every write started so far has finished. */
   settled(): Promise<void>
 }
@@ -61,12 +71,19 @@ export function createHandledMeetings(
         return
       }
       for (const [id, record] of Object.entries(isObject(value) ? value : {})) {
-        if (isRecord(record)) records.set(id, { end: record.end })
+        if (isRecord(record)) records.set(id, recordOf(record.end, record.until))
       }
     },
-    has: (meeting) => records.has(meeting.id),
+    quietUntil(meeting) {
+      const record = records.get(meeting.id)
+      return record && (record.until ?? Infinity)
+    },
     add(meetings) {
       for (const { id, end } of meetings) records.set(id, { end })
+      return persist()
+    },
+    snooze(meeting, until) {
+      records.set(meeting.id, recordOf(meeting.end, until < meeting.end ? until : undefined))
       return persist()
     },
     prune(meetings, now) {
@@ -79,16 +96,17 @@ export function createHandledMeetings(
         }
       }
       for (const [id, record] of records) {
-        if (record.end > now) continue
+        if (record.end > now && (record.until === undefined || record.until > now)) continue
         records.delete(id)
         changed = true
       }
       if (changed) void persist()
     },
-    nextEnd(now) {
+    nextExpiry(now) {
       let next: number | undefined
-      for (const { end } of records.values()) {
-        if (end > now && (next === undefined || end < next)) next = end
+      for (const { end, until } of records.values()) {
+        const at = Math.min(end, until ?? Infinity)
+        if (at > now && (next === undefined || at < next)) next = at
       }
       return next
     },
@@ -99,5 +117,10 @@ export function createHandledMeetings(
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const recordOf = (end: number, until: number | undefined): HandledRecord =>
+  until === undefined ? { end } : { end, until }
+
 const isRecord = (value: unknown): value is HandledRecord =>
-  isObject(value) && Number.isFinite(value.end)
+  isObject(value) &&
+  Number.isFinite(value.end) &&
+  (value.until === undefined || Number.isFinite(value.until))

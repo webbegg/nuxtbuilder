@@ -10,7 +10,9 @@ const meetings = computed(() => data.value?.meetings ?? [])
 const { run, busy, error: actionError } = useAsyncAction()
 
 const join = (id: string) => run(async () => useDesktop()?.invoke(CHANNELS.join, id))
-const dismiss = () => run(async () => useDesktop()?.invoke(CHANNELS.dismiss))
+const dismiss = () => run(async () => {
+  for (const { id } of meetings.value) await useDesktop()?.invoke(CHANNELS.dismiss, id)
+})
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 </script>

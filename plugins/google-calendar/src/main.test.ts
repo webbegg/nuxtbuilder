@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeClock as fakeClockAt, fakeDesktopMainContext, type FakeClock } from '@nuxtbuilder/kit/testing'
 import { AGENDA_CHANNELS, type TodayAgenda } from './agenda'
-import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { ALERT_ROUTE, CHANNELS, SNOOZE_MINUTES, type AlertData } from './alert'
 import { CALENDAR_CHANNELS } from './calendars'
 import { devSeedMeetings } from './dev-seed'
 import { createGoogleCalendarMain } from './main'
@@ -100,7 +100,7 @@ describe('google-calendar main module: open', () => {
   it('handles its alert, join and dismiss channels', async () => {
     const { ctx } = await started([])
     expect([...ctx.handlers.keys()]).toEqual(
-      expect.arrayContaining([CHANNELS.alert, CHANNELS.join, CHANNELS.dismiss])
+      expect.arrayContaining([CHANNELS.alert, CHANNELS.join, CHANNELS.dismiss, CHANNELS.snooze])
     )
   })
 
@@ -181,12 +181,22 @@ describe('google-calendar main module: Join', () => {
   })
 })
 
-describe('google-calendar main module: Dismiss', () => {
-  it('marks every listed meeting handled and closes the alert', async () => {
+describe('google-calendar main module: OK', () => {
+  it('marks only the shown meeting handled and keeps listing the others', async () => {
     const { ctx, call, resume } = await started([standup, review])
-    await call(CHANNELS.dismiss)
-    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    await call(CHANNELS.dismiss, 'standup')
+    expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(review))
+    expect(ctx.alerts.close).not.toHaveBeenCalled()
     expect(ctx.openExternal).not.toHaveBeenCalled()
+    await resume()
+    expect(await call(CHANNELS.alert)).toEqual(listed(review))
+  })
+
+  it('closes the alert once the last listed meeting is handled', async () => {
+    const { ctx, call, resume } = await started([standup, review])
+    await call(CHANNELS.dismiss, 'standup')
+    await call(CHANNELS.dismiss, 'review')
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
     expect(await call(CHANNELS.alert)).toEqual({ meetings: [] })
     ctx.alerts.open.mockClear()
     await resume()
@@ -195,9 +205,122 @@ describe('google-calendar main module: Dismiss', () => {
 
   it('leaves meetings that were not listed to alert later', async () => {
     const { ctx, call, clock } = await started([standup, later])
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'standup')
     await clock.advanceTo(later.start - MINUTE)
     expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(later))
+  })
+
+  it.each([
+    ['a meeting the alert does not list', 'later'],
+    ['an unknown id', 'nope'],
+    ['no id', undefined],
+    ['an argument that is not an id', 42]
+  ])('refuses %s without handling anything', async (_case, id) => {
+    const { call } = await started([standup, review, later])
+    await expect(call(CHANNELS.dismiss, id)).rejects.toThrow(/cannot handle .*: it is not a listed meeting/)
+    expect(await call(CHANNELS.alert)).toEqual(listed(standup, review))
+  })
+})
+
+describe('google-calendar main module: Snooze', () => {
+  it.each(SNOOZE_MINUTES)('hides the shown meeting for %i minutes, then alerts it again', async (minutes) => {
+    const long = { ...review, id: 'long', videoUrl: undefined }
+    const { ctx, call, clock } = await started([long])
+    await call(CHANNELS.snooze, 'long', minutes)
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    expect(await call(CHANNELS.alert)).toEqual({ meetings: [] })
+    await clock.advanceTo(NOW + minutes * MINUTE - 1)
+    expect(ctx.alerts.open).toHaveBeenCalledOnce()
+    await clock.advance(1)
+    expect(ctx.alerts.open).toHaveBeenCalledTimes(2)
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(long))
+  })
+
+  it('hides only the snoozed meeting and keeps listing the others', async () => {
+    const { ctx, call } = await started([standup, review])
+    await call(CHANNELS.snooze, 'standup', 1)
+    expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(review))
+    expect(ctx.alerts.close).not.toHaveBeenCalled()
+  })
+
+  it('hides the meeting until its start with Until Event', async () => {
+    const { ctx, call, clock } = await started([standup])
+    await call(CHANNELS.snooze, 'standup', 'start')
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    await clock.advanceTo(standup.start - 1)
+    expect(ctx.alerts.open).toHaveBeenCalledOnce()
+    await clock.advance(1)
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(standup))
+  })
+
+  it('refuses Until Event once the meeting started', async () => {
+    const { call } = await started([standup], { clock: fakeClock(standup.start) })
+    await expect(call(CHANNELS.snooze, 'standup', 'start')).rejects.toThrow(
+      'Plugin "google-calendar" cannot snooze "standup" until it starts: it already started.'
+    )
+    expect(await call(CHANNELS.alert)).toEqual(listed(standup))
+  })
+
+  it('does not alert the meeting again when the snooze reaches its end', async () => {
+    const storedValues = new Map<string, unknown>()
+    const { ctx, call, clock } = await started([standup], { storedValues })
+    await call(CHANNELS.snooze, 'standup', 30)
+    expect(storedValues.get('handled')).toEqual({ standup: { end: standup.end } })
+    await clock.advanceTo(standup.end - 1)
+    expect(ctx.alerts.open).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the snooze across a restart', async () => {
+    const storedValues = new Map<string, unknown>()
+    const first = await started([standup], { storedValues })
+    await first.call(CHANNELS.snooze, 'standup', 5)
+    await first.stop()
+    expect(storedValues.get('handled')).toEqual({ standup: { end: standup.end, until: NOW + 5 * MINUTE } })
+
+    const clock = fakeClock(NOW + MINUTE)
+    const second = await started([standup], { storedValues, clock })
+    expect(second.ctx.alerts.open).not.toHaveBeenCalled()
+    await clock.advanceTo(NOW + 5 * MINUTE)
+    expect(second.ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
+  })
+
+  it('forgets the snooze once it is over, so OK then handles the meeting for good', async () => {
+    const storedValues = new Map<string, unknown>()
+    const { ctx, call, clock } = await started([standup], { storedValues })
+    await call(CHANNELS.snooze, 'standup', 1)
+    await clock.advanceTo(NOW + MINUTE)
+    expect(storedValues.get('handled')).toEqual({})
+    await call(CHANNELS.dismiss, 'standup')
+    expect(storedValues.get('handled')).toEqual({ standup: { end: standup.end } })
+    await clock.advanceTo(standup.end - 1)
+    expect(ctx.alerts.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('alerts a snoozed meeting that moved to a later start a minute before its new start', async () => {
+    const meetings = createMeetingSet([standup])
+    const { ctx, call, clock } = await started(meetings)
+    await call(CHANNELS.snooze, 'standup', 1)
+    const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
+    meetings.replace([moved])
+    await clock.advanceTo(moved.start - MINUTE - 1)
+    expect(ctx.alerts.open).toHaveBeenCalledOnce()
+    await clock.advance(1)
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, listed(moved))
+  })
+
+  it.each([
+    ['a meeting the alert does not list', 'later', 5],
+    ['an unknown id', 'nope', 5],
+    ['a duration it does not offer', 'standup', 2],
+    ['a duration that is not a number', 'standup', '5'],
+    ['a negative duration', 'standup', -1],
+    ['no duration', 'standup', undefined]
+  ])('refuses %s without snoozing anything', async (_case, id, minutes) => {
+    const storedValues = new Map<string, unknown>()
+    const { call } = await started([standup, review, later], { storedValues })
+    await expect(call(CHANNELS.snooze, id, minutes)).rejects.toThrow(/Plugin "google-calendar" cannot snooze/)
+    expect(await call(CHANNELS.alert)).toEqual(listed(standup, review))
+    expect(storedValues.get('handled')).toBeUndefined()
   })
 })
 
@@ -364,7 +487,7 @@ describe('google-calendar main module: meeting set changes', () => {
   it('does not alert a dismissed meeting again when it moves to another start', async () => {
     const meetings = createMeetingSet([standup])
     const { ctx, call, clock } = await started(meetings)
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'standup')
     const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
     meetings.replace([moved])
     await clock.advanceTo(moved.start)
@@ -386,7 +509,7 @@ describe('google-calendar main module: meeting set changes', () => {
   it('does not alert a dismissed meeting again when only its end moves later', async () => {
     const meetings = createMeetingSet([standup])
     const { ctx, call, clock } = await started(meetings)
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'standup')
     meetings.replace([{ ...standup, end: standup.end + 30 * MINUTE }])
     await clock.advanceTo(standup.end + 10 * MINUTE)
     expect(ctx.alerts.open).toHaveBeenCalledOnce()
@@ -408,7 +531,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
 
   it.each([
     ['joined', (call: (channel: string, ...args: unknown[]) => unknown) => call(CHANNELS.join, 'standup')],
-    ['dismissed', (call: (channel: string, ...args: unknown[]) => unknown) => call(CHANNELS.dismiss)]
+    ['dismissed', (call: (channel: string, ...args: unknown[]) => unknown) => call(CHANNELS.dismiss, 'standup')]
   ])('does not alert a %s meeting again after a restart', async (_case, handleIt) => {
     const storedValues = new Map<string, unknown>()
     const first = await started([standup], { storedValues })
@@ -446,7 +569,8 @@ describe('google-calendar main module: handled meetings across restarts', () => 
   it('drops the record of a handled meeting once the meeting ends', async () => {
     const storedValues = new Map<string, unknown>()
     const { call, clock } = await started([standup, review], { storedValues })
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'standup')
+    await call(CHANNELS.dismiss, 'review')
     expect(storedIds(storedValues).sort()).toEqual(['review', 'standup'])
     await clock.advanceTo(standup.end)
     expect(storedIds(storedValues)).toEqual(['review'])
@@ -458,7 +582,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     const storedValues = new Map<string, unknown>()
     const meetings = createMeetingSet([standup])
     const { call, clock } = await started(meetings, { storedValues })
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'standup')
     const moved = { ...standup, start: NOW + 20 * MINUTE, end: NOW + 40 * MINUTE }
     meetings.replace([moved])
     await clock.advanceTo(standup.end)
@@ -470,7 +594,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
   it('drops records of meetings that ended while the app was not running', async () => {
     const storedValues = new Map<string, unknown>()
     const first = await started([standup], { storedValues })
-    await first.call(CHANNELS.dismiss)
+    await first.call(CHANNELS.dismiss, 'standup')
     await first.stop()
 
     await started([], { storedValues, clock: fakeClock(standup.end) })
@@ -489,8 +613,11 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     )
   })
 
-  it('ignores stored records it does not understand', async () => {
-    const storedValues = new Map<string, unknown>([['handled', ['standup']]])
+  it.each([
+    ['a list', ['standup']],
+    ['a snooze without a time', { standup: { end: NOW + 15 * MINUTE, until: 'soon' } }]
+  ])('ignores stored records it does not understand: %s', async (_case, value) => {
+    const storedValues = new Map<string, unknown>([['handled', value]])
     const { ctx } = await started([standup], { storedValues })
     expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, listed(standup))
   })
@@ -502,7 +629,7 @@ describe('google-calendar main module: handled meetings across restarts', () => 
     const { call } = await started([standup, review], { ctx, log })
     await call(CHANNELS.join, 'standup')
     expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith(listed(review))
-    await call(CHANNELS.dismiss)
+    await call(CHANNELS.dismiss, 'review')
     expect(ctx.alerts.close).toHaveBeenCalledOnce()
     expect(log.error).toHaveBeenCalledWith(
       expect.stringContaining('google-calendar'),

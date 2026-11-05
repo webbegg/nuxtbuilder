@@ -1,14 +1,14 @@
 # @nuxtbuilder/plugin-google-calendar
 
 Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
-every due meeting, with Join and Dismiss. It signs in to Google through the system browser and
+every due meeting, with Join, OK and Snooze. It signs in to Google through the system browser and
 syncs the meetings from the account's selected calendars; the tray shows the next one. It also
 offers a day dashboard of today's and tomorrow's agenda, `<GoogleCalendarAgenda>`, for an app
 page such as Indaface's Home.
 
 | Part | Where |
 | --- | --- |
-| Main module: planning the alert, Join and Dismiss, the next meeting in the tray | `src/main.ts` |
+| Main module: planning the alert, Join, OK and Snooze, the next meeting in the tray | `src/main.ts` |
 | A meeting, the meeting set, the "due" rule and the next alert time | `src/meetings.ts` |
 | Google Calendar sync: full and incremental syncs, when they run, what is stored | `src/sync.ts` |
 | Which Calendar events are meetings, and their Join link | `src/events.ts` |
@@ -17,7 +17,7 @@ page such as Indaface's Home.
 | `<GoogleCalendarAgenda>`: the day dashboard, or a sign-in prompt | `src/runtime/components/Agenda.vue` |
 | Its Now / Next card, day at a glance and hour grid | `src/runtime/agenda/` |
 | The plugin's one tray group, shared by the session item and the next meeting | `src/main.ts` (kit: `createTrayParts`) |
-| Handled (joined or dismissed) meetings, persisted until they end | `src/handled.ts` |
+| Handled (joined, OK'd or snoozed) meetings, persisted until they end | `src/handled.ts` |
 | Route, channels and the data the alert page gets | `src/alert.ts` |
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
@@ -28,17 +28,24 @@ page such as Indaface's Home.
 
 ## Behavior
 
-- A meeting is due from one minute before its start until its end, unless it was joined or
-  dismissed. Every due meeting is listed in the plugin's single alert window, which shows each
+- A meeting is due from one minute before its start until its end, unless it was joined, OK'd
+  or is snoozed. Every due meeting is listed in the plugin's single alert window, which shows each
   title, start time and organizer: the alert opens (`alerts.open`) when the first meeting becomes
   due, a meeting that becomes due while it is open is added to it (`alerts.update`), a meeting
   that ends leaves it, and an empty alert closes.
 - **Join** (`plugin:google-calendar:join`, with a meeting id) opens that meeting's video link in
-  the browser and marks it handled. The alert keeps the other meetings, or closes when none is
-  left. Only a listed meeting with a video link can be joined; the link never reaches the page. If
-  the browser cannot be opened, nothing changes.
-- **Dismiss** (`plugin:google-calendar:dismiss`) marks every listed meeting handled and closes the
-  alert.
+  the browser and marks it handled. With a link index as well, it opens that one of the meeting's
+  other `https:` links (other conference entry points, a link in the location), which the page
+  lists by label only. The alert keeps the other meetings, or closes when none is left. Only a
+  listed meeting's own links open; no URL reaches the page. If the browser cannot be opened,
+  nothing changes.
+- **Open in Google Calendar** (`plugin:google-calendar:open-calendar`, with a meeting id) opens
+  the event's Google Calendar page in the browser.
+- **OK** (`plugin:google-calendar:dismiss`, with a meeting id) marks that listed meeting handled.
+- **Snooze** (`plugin:google-calendar:snooze`, with a meeting id and `1`, `5`, `10`, `15` or `30`
+  minutes, or `'start'`) hides that listed meeting and alerts it again once the time is up.
+  `'start'` (Until Event) is only accepted before the meeting starts. A snooze that reaches the
+  meeting's end handles it.
 - `plugin:google-calendar:alert` answers the page with what the alert lists.
 
 ## Today's agenda
@@ -212,7 +219,8 @@ group is cleared when there is no next meeting and no session item.
 
 ## Handled meetings
 
-A joined or dismissed meeting is remembered by its id until it ends, in the plugin's plain storage
+A joined, OK'd or snoozed meeting is remembered by its id until it ends (a snooze until it is
+over: `{ end, until }`), in the plugin's plain storage
 (`storage`, key `handled`: `<userData>/plugin-storage/google-calendar.json`), so it does not alert
 again, even after a restart. Handling is final: a handled meeting moved to another start does not
 alert again. The record follows the meeting's current end if the meeting moves, and is dropped once
@@ -319,7 +327,7 @@ Google Calendar. A packaged app never seeds, whatever the environment.
 `pnpm test` here covers the module (page, settings section, channels) and the main module with a
 fake context, the kit's fake clock (wall and monotonic time, timers, sleep, clock changes) and a
 fake storage: the alert at T−60 s, grouping, adding to an open alert, sleep and wake, clock changes,
-meeting set changes, handled meetings across restarts, Join and Dismiss. `src/session.test.ts`
+meeting set changes, handled meetings across restarts, Join, OK and Snooze. `src/session.test.ts`
 covers the Google session,
 with a fake sign-in, a Map-backed secret store and a fake token endpoint. `src/sync.test.ts`
 covers sync at the main module, with a fake Google Calendar API (`fakeGoogleCalendar` in

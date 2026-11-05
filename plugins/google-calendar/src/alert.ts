@@ -14,9 +14,21 @@ export const CHANNELS = {
   join: 'plugin:google-calendar:join',
   /** Opens one listed meeting's page in Google Calendar, by id. */
   openCalendar: 'plugin:google-calendar:open-calendar',
-  /** Marks every listed meeting handled and closes the alert. */
-  dismiss: 'plugin:google-calendar:dismiss'
+  /** OK: marks one listed meeting handled, by id, so it does not alert again. */
+  dismiss: 'plugin:google-calendar:dismiss',
+  /**
+   * Hides one listed meeting, by id, for one of `SNOOZE_MINUTES` or until its start
+   * (`'start'`, before it starts only), then alerts it again. A snooze that reaches the
+   * meeting's end handles it.
+   */
+  snooze: 'plugin:google-calendar:snooze'
 } as const
+
+/** The minutes a meeting can be snoozed for. */
+export const SNOOZE_MINUTES = [1, 5, 10, 15, 30] as const
+
+/** How long to snooze for: minutes, or `'start'` for until the meeting starts. */
+export type SnoozeFor = (typeof SNOOZE_MINUTES)[number] | 'start'
 
 /** One meeting as the alert page shows it. Its links' URLs stay in the main process. */
 export interface AlertMeeting {

@@ -60,32 +60,36 @@ export function createMeetingSet(initial: readonly Meeting[] = []): MutableMeeti
 /** How long before its start a meeting starts to alert. */
 export const ALERT_LEAD_MS = 60_000
 
-/** Whether a meeting was already joined or dismissed. */
-export type IsHandled = (meeting: Meeting) => boolean
-
 /**
- * Whether `meeting` should be in the alert at `now`: from one minute before its start
- * until its end, unless it was already joined or dismissed (`isHandled`).
+ * Until when a meeting does not alert: `Infinity` once it is handled (joined or OK'd), the
+ * snooze's end while it is snoozed, `undefined` otherwise.
  */
-export function isDue(meeting: Meeting, now: number, isHandled: IsHandled): boolean {
-  return now >= meeting.start - ALERT_LEAD_MS && now < meeting.end && !isHandled(meeting)
+export type QuietUntil = (meeting: Meeting) => number | undefined
+
+/** When a meeting starts alerting: one minute before its start, or after its quiet time. */
+const alertsFrom = (meeting: Meeting, quietUntil: QuietUntil): number =>
+  Math.max(meeting.start - ALERT_LEAD_MS, quietUntil(meeting) ?? -Infinity)
+
+/** Whether the meeting alerts at `now`: from its alert time until its end, unless quiet. */
+export function isDue(meeting: Meeting, now: number, quietUntil: QuietUntil): boolean {
+  return now >= alertsFrom(meeting, quietUntil) && now < meeting.end
 }
 
 /**
  * The next moment after `now` when the due meetings change: a meeting's alert time
- * (one minute before its start) or the end of a due meeting. `undefined` when nothing
- * changes any more.
+ * (one minute before its start, or the end of its snooze) or the end of a due meeting.
+ * `undefined` when nothing changes any more.
  */
 export function nextChangeAt(
   meetings: readonly Meeting[],
   now: number,
-  isHandled: IsHandled
+  quietUntil: QuietUntil
 ): number | undefined {
   let next: number | undefined
   for (const meeting of meetings) {
-    if (isHandled(meeting)) continue
-    const alertAt = meeting.start - ALERT_LEAD_MS
-    const at = now < alertAt ? alertAt : now < meeting.end ? meeting.end : undefined
+    const from = alertsFrom(meeting, quietUntil)
+    if (from >= meeting.end) continue
+    const at = now < from ? from : now < meeting.end ? meeting.end : undefined
     if (at !== undefined && (next === undefined || at < next)) next = at
   }
   return next

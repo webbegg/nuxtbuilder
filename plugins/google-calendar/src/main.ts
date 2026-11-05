@@ -6,7 +6,7 @@ import {
   type OAuthClient
 } from '@nuxtbuilder/kit/main'
 import { AGENDA_CHANNELS, isToday, todayAgenda, tomorrowAgenda } from './agenda'
-import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { ALERT_ROUTE, CHANNELS, SNOOZE_MINUTES, type AlertData } from './alert'
 import { CALENDAR_CHANNELS, DEFAULT_SPECIAL_EVENTS } from './calendars'
 import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
@@ -173,12 +173,12 @@ export function createGoogleCalendarMain({
       const at = now()
       const meetings = meetingSet.current()
       handled.prune(meetings, at)
-      show(meetings.filter((meeting) => isDue(meeting, at, handled.has)))
+      show(meetings.filter((meeting) => isDue(meeting, at, handled.quietUntil)))
       const upcoming = nextMeeting(meetings, at)
       showNext(upcoming, at)
       const next = earliest(
-        nextChangeAt(meetings, at, handled.has),
-        handled.nextEnd(at),
+        nextChangeAt(meetings, at, handled.quietUntil),
+        handled.nextExpiry(at),
         upcoming?.start
       )
       if (next !== undefined) timer = timers.setTimeout(plan, next - at)
@@ -246,8 +246,36 @@ export function createGoogleCalendarMain({
       await openExternal(url)
     })
 
-    handle(CHANNELS.dismiss, async () => {
-      await markHandled(listed)
+    /** The listed meeting with the id the renderer sent, or an error naming what failed. */
+    const listedMeeting = (id: unknown, what: string): Meeting => {
+      const meeting = listed.find((candidate) => candidate.id === id)
+      if (!meeting) {
+        throw new Error(`Plugin "google-calendar" cannot ${what} ${JSON.stringify(id)}: it is not a listed meeting.`)
+      }
+      return meeting
+    }
+
+    handle(CHANNELS.dismiss, async (_event, id) => {
+      await markHandled([listedMeeting(id, 'handle')])
+    })
+
+    handle(CHANNELS.snooze, async (_event, id, snoozeFor) => {
+      const meeting = listedMeeting(id, 'snooze')
+      const at = now()
+      let until: number
+      if (snoozeFor === 'start') {
+        if (at >= meeting.start) {
+          throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)} until it starts: it already started.`)
+        }
+        until = meeting.start
+      } else if ((SNOOZE_MINUTES as readonly unknown[]).includes(snoozeFor)) {
+        until = at + (snoozeFor as number) * 60_000
+      } else {
+        throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)} for ${JSON.stringify(snoozeFor)}: it snoozes for ${SNOOZE_MINUTES.join(', ')} minutes or until the start.`)
+      }
+      const saved = handled.snooze(meeting, until)
+      plan()
+      await saved
     })
 
     /** Today's timed and all-day events: synced, or else the given meetings. */

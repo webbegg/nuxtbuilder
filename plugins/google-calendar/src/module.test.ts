@@ -69,6 +69,7 @@ describe('google-calendar plugin module', () => {
           'plugin:google-calendar:join',
           'plugin:google-calendar:open-calendar',
           'plugin:google-calendar:dismiss',
+          'plugin:google-calendar:snooze',
           'plugin:google-calendar:today',
           'plugin:google-calendar:tomorrow',
           'plugin:google-calendar:join-event',
