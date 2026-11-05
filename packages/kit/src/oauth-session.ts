@@ -101,10 +101,11 @@ export interface OAuthSession<Identity extends OAuthIdentity> {
   signOut(): Promise<OAuthAccount<Identity>>
   /**
    * Changes the client, or removes it (`undefined`, which leaves the account `unconfigured`).
-   * A refresh token belongs to the client that issued it, so a signed-in session is signed out
-   * first, as `signOut` does: when the stored session cannot be removed it rejects and keeps
-   * both the client and the session. A sign-in under way is cancelled (it rejects), and a
-   * refresh under way gives no token. Wins over a `loadClient` still reading at start.
+   * A refresh token belongs to the client that issued it, so the stored session is removed
+   * first (also one the start has not read yet), as `signOut` does: when it cannot be removed it
+   * rejects and keeps both the client and the session. A sign-in under way is cancelled (it
+   * rejects), and a refresh that answers after the change gives no token. Wins over a
+   * `loadClient` still reading at start.
    */
   setClient(client: OAuthClient | undefined): Promise<OAuthAccount<Identity>>
 }
@@ -426,12 +427,10 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
 
   const setClient = async (next: OAuthClient | undefined): Promise<OAuthAccount<Identity>> => {
     clientChanges++
-    if (state.status === 'signed-in') {
-      const { refreshToken } = state.session
-      // As in `signOut`: a failure keeps the session, and so the client it belongs to.
-      await secrets.delete(secretKey)
-      revoke(refreshToken)
-    }
+    // Also when not signed in: a stored session the start has not read yet belongs to the
+    // previous client. As in `signOut`, a failure keeps the session, and so its client.
+    await secrets.delete(secretKey)
+    if (state.status === 'signed-in') revoke(state.session.refreshToken)
     if (signingIn) {
       const flow = signingIn
       signingIn = undefined

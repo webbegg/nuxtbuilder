@@ -722,4 +722,23 @@ describe('createOAuthSession: a client loaded at start or changed later', () => 
 
     expect(ctx.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientId: 'other-id' }), expect.anything())
   })
+
+  it('removes a stored session not yet read at start when the client changes', async () => {
+    let finishLoad!: (client: typeof CLIENT) => void
+    const loadClient = () => new Promise<typeof CLIENT>((resolve) => (finishLoad = resolve))
+    const secretValues = storedSession()
+    const ctx = fakeDesktopMainContext({}, { secretValues, spy: vi.fn })
+    let session!: OAuthSession<Identity>
+    await defineDesktopMain((context) => {
+      session = createOAuthSession(context, { provider: provider(), loadClient })
+    })(ctx)
+    const starting = Promise.all(ctx.hooks.start.map((hook) => hook()))
+
+    expect(await session.setClient(OTHER)).toEqual({ status: 'signed-out' })
+    finishLoad(CLIENT)
+    await starting
+
+    expect(secretValues.has('session')).toBe(false)
+    expect(session.account()).toEqual({ status: 'signed-out' })
+  })
 })
