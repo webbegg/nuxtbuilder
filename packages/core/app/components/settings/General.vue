@@ -53,57 +53,49 @@ function sectionFailed(id: string, error: unknown) {
 </script>
 
 <template>
-  <UDashboardPanel id="settings-general">
-    <template #header>
-      <AppNavbar title="General" />
-    </template>
+  <div class="flex flex-col gap-6">
+    <div
+      v-if="view.visible"
+      class="flex flex-col gap-3"
+    >
+      <USwitch
+        :model-value="view.checked"
+        :loading="saving"
+        :disabled="saving"
+        label="Open at login"
+        description="Start the app automatically when you log in to your computer."
+        @update:model-value="toggle"
+      />
+      <UAlert
+        v-if="view.message"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-shield-alert"
+        :description="view.message"
+      />
+    </div>
 
-    <template #body>
-      <div class="flex max-w-xl flex-col gap-6">
-        <div
-          v-if="view.visible"
-          class="flex flex-col gap-3"
-        >
-          <USwitch
-            :model-value="view.checked"
-            :loading="saving"
-            :disabled="saving"
-            label="Open at login"
-            description="Start the app automatically when you log in to your computer."
-            @update:model-value="toggle"
-          />
-          <UAlert
-            v-if="view.message"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-shield-alert"
-            :description="view.message"
-          />
-        </div>
+    <NuxtErrorBoundary
+      v-for="section in sections"
+      :key="section.key"
+      @error="sectionFailed(section.id, $event)"
+    >
+      <component :is="section.component" />
+      <template #error>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          title="This section could not be shown."
+        />
+      </template>
+    </NuxtErrorBoundary>
 
-        <NuxtErrorBoundary
-          v-for="section in sections"
-          :key="section.key"
-          @error="sectionFailed(section.id, $event)"
-        >
-          <component :is="section.component" />
-          <template #error>
-            <UAlert
-              color="error"
-              variant="subtle"
-              icon="i-lucide-circle-alert"
-              title="This section could not be shown."
-            />
-          </template>
-        </NuxtErrorBoundary>
-
-        <p
-          v-if="state !== undefined && !view.visible && sections.length === 0"
-          class="text-sm text-muted"
-        >
-          There are no general settings to change here.
-        </p>
-      </div>
-    </template>
-  </UDashboardPanel>
+    <p
+      v-if="state !== undefined && !view.visible && sections.length === 0"
+      class="text-sm text-muted"
+    >
+      There are no general settings to change here.
+    </p>
+  </div>
 </template>

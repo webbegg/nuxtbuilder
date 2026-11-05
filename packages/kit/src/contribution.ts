@@ -72,7 +72,7 @@ export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): v
   })
 }
 
-/** Declares a section of the Settings → General page. */
+/** Declares a section of the General section of the Settings modal. */
 export function registerGeneralSettingsSection(
   nuxt: Pick<Nuxt, 'hook'>,
   section: DesktopSettingsSection

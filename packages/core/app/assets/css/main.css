@@ -52,17 +52,7 @@
 @utility app-navbar {
   padding-inline-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
 
-  /* macOS traffic lights sit at the top-left: when the sidebar collapses into the mobile
-     drawer (below lg) the navbar leading area needs the inset. */
-  @media (max-width: 1023.98px) {
-    :root[data-desktop-platform="darwin"] & {
-      padding-inline-start: 5rem;
-    }
-  }
-}
-
-/* macOS: inset the sidebar header past the traffic lights. */
-@utility app-sidebar-header {
+  /* macOS: the traffic lights sit at the top-left, over the navbar's leading area. */
   :root[data-desktop-platform="darwin"] & {
     padding-inline-start: 5rem;
   }

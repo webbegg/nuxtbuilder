@@ -44,7 +44,7 @@ const offlineAssets = {
   // The packaged app allows `connect-src 'self'` only, so icons come from the client bundle and
   // nothing is fetched at runtime: no Iconify API, no server bundle. The scan globs are relative to
   // each layer's root, so they cover this layer and every app extending it; `ts` is added for the
-  // icon names in utils (navigation, theme icon sets).
+  // icon names in utils (settings sections, theme icon sets).
   icon: {
     provider: 'none' as const,
     fallbackToApi: false,

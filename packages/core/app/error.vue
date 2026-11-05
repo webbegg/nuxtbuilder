@@ -7,7 +7,7 @@ const props = defineProps<{
 
 const view = computed(() => resolveErrorView(props.error))
 
-// The shell's sidebar links navigate without clearing the error, so clear it
+// The navbar's Home button navigates without clearing the error, so clear it
 // on any route change; otherwise the error page would stay on screen.
 const stopWatching = useRouter().afterEach(() => clearError())
 onScopeDispose(stopWatching)

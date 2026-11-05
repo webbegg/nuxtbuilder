@@ -6,7 +6,7 @@ the `@nuxtbuilder/plugin-hello` and `@nuxtbuilder/plugin-ai-chat` plugins and ow
 | File | Role |
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']` and `modules: ['@nuxtbuilder/plugin-hello', '@nuxtbuilder/plugin-ai-chat']` |
-| `app/pages/index.vue`, `app/components/AppLogo.vue` | The app's own content; a same-named file overrides the layer's |
+| `app/pages/index.vue` | The app's own content; a same-named file overrides the layer's |
 | `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | The app's identity over the framework's base packaging config, and its icons |
 | `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |

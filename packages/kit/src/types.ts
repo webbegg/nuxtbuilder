@@ -39,7 +39,7 @@ export interface DesktopPluginMain {
 }
 
 /**
- * A section a plugin contributes to the Settings → General page, collected through the
+ * A section a plugin contributes to the General section of the Settings modal, collected through the
  * `desktop:general-settings-sections` Nuxt hook. Sections render below the built-in
  * settings, in plugin order.
  */

@@ -67,7 +67,7 @@ drives the first window whose path starts with that value.
 | `open` | launch the app a second time (`pnpm exec electron .`): a background app's running copy opens its main window and the second copy exits |
 | `ss [name]` | renderer screenshot |
 | `url` | current renderer URL |
-| `goto <path>` | client-side navigation through the Nuxt router (`/`, `/settings/appearance`, `/hello`) |
+| `goto <path>` | client-side navigation through the Nuxt router (`/`, `/hello`); Settings is a modal: `click [aria-label=Settings]` |
 | `text [css]` | `innerText` of the selector (default `body`) |
 | `click <css>` / `click-text <text>` | DOM click; `click-text` matches `a, button, label, [role]`, exact text first, then contains |
 | `eval <js>` | evaluate in the renderer, promises awaited, prints JSON (e.g. `window.desktop.ping()` gives `"pong"`) |
