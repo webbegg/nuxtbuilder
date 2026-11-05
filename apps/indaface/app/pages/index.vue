@@ -25,7 +25,7 @@ onBeforeUnmount(() => clearInterval(timer))
 
     <template #body>
       <!-- The day dashboard (Now / Next, hour grid) from the google-calendar plugin, with the open
-           Jira tickets (the jira plugin) in place of its day at a glance. -->
+           Jira tickets (the jira plugin) in place of its day at a glance, shown even when signed out of Google. -->
       <GoogleCalendarAgenda>
         <template #glance>
           <JiraTickets />

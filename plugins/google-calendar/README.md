@@ -58,7 +58,8 @@ Google's special events (out of office, working location, focus time).
   over (on a day with only special events, once those are), it shows tomorrow.
   A page can put its own card there instead with the `glance` slot
   (`<GoogleCalendarAgenda><template #glance>…</template></GoogleCalendarAgenda>`); Indaface shows
-  its Jira tickets.
+  its Jira tickets. That card still shows, below the sign-in card, while the account is signed out
+  or today's events fail to load.
 - **Hour grid** with a Today / Tomorrow toggle: an event's height follows its length, overlapping
   events sit side by side, and a red line marks now. Ended events are dimmed, the ones under way
   outlined, special ones within the day muted; Join is on today's events that have not ended.

@@ -4,7 +4,8 @@
 // above the day at a glance, beside an hour grid of today or tomorrow. The main
 // module pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
 // and every 30 seconds, which also moves the finished, now and next marks along. The `glance`
-// slot replaces the day at a glance card, such as with Indaface's Jira tickets.
+// slot replaces the day at a glance card, such as with Indaface's Jira tickets; it still shows,
+// in the left column's width, while the account is signed out or the agenda failed to load.
 import { ACCOUNT_CHANNELS, requestAccount, type AccountChannel, type GoogleAccount } from '../../account'
 import { AGENDA_CHANNELS, startOfLocalDay, startOfNextLocalDay, type AgendaChannel, type TodayAgenda } from '../../agenda'
 import { isDayDone } from '../../day-view'
@@ -91,46 +92,58 @@ onBeforeUnmount(() => {
     class="flex flex-col gap-6 lg:flex-1"
     data-test="agenda"
   >
-    <UCard v-if="loadError || (account && !signedIn)">
-      <p
-        v-if="loadError"
-        class="text-sm text-error"
-        data-test="agenda-load-error"
-      >
-        Could not load today's events: {{ loadError }}
-      </p>
+    <template v-if="loadError || (account && !signedIn)">
+      <UCard>
+        <p
+          v-if="loadError"
+          class="text-sm text-error"
+          data-test="agenda-load-error"
+        >
+          Could not load today's events: {{ loadError }}
+        </p>
 
+        <div
+          v-else-if="account && !signedIn"
+          class="flex items-center justify-between gap-4"
+          data-test="agenda-sign-in"
+        >
+          <p
+            v-if="account.status === 'signing-in'"
+            class="text-sm text-muted"
+          >
+            Finish signing in in your browser.
+          </p>
+          <p
+            v-else-if="account.status === 'unconfigured'"
+            class="text-sm text-muted"
+          >
+            Google sign-in is not configured in this build.
+          </p>
+          <p
+            v-else
+            class="text-sm text-muted"
+          >
+            Sign in to Google to see today's events.
+          </p>
+          <UButton
+            v-if="account.status !== 'unconfigured'"
+            :label="account.status === 'signing-in' ? 'Restart sign-in' : 'Sign in'"
+            data-test="agenda-sign-in-button"
+            @click="signIn"
+          />
+        </div>
+      </UCard>
+
+      <!-- Without today's events, the page's glance card (if any) still shows, as wide as the
+           dashboard's left column. -->
       <div
-        v-else-if="account && !signedIn"
-        class="flex items-center justify-between gap-4"
-        data-test="agenda-sign-in"
+        v-if="$slots.glance"
+        class="grid gap-6 lg:grid-cols-[1fr_1.2fr]"
+        data-test="agenda-glance-signed-out"
       >
-        <p
-          v-if="account.status === 'signing-in'"
-          class="text-sm text-muted"
-        >
-          Finish signing in in your browser.
-        </p>
-        <p
-          v-else-if="account.status === 'unconfigured'"
-          class="text-sm text-muted"
-        >
-          Google sign-in is not configured in this build.
-        </p>
-        <p
-          v-else
-          class="text-sm text-muted"
-        >
-          Sign in to Google to see today's events.
-        </p>
-        <UButton
-          v-if="account.status !== 'unconfigured'"
-          :label="account.status === 'signing-in' ? 'Restart sign-in' : 'Sign in'"
-          data-test="agenda-sign-in-button"
-          @click="signIn"
-        />
+        <slot name="glance" />
       </div>
-    </UCard>
+    </template>
 
     <div
       v-else-if="signedIn && today"
