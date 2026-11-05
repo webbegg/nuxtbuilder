@@ -3,9 +3,12 @@ name: release-mac
 # Builds the Indaface macOS app for Apple silicon (arm64).
 # - A manual run (Actions > release-mac > Run workflow) uploads the dmg and zip as a run artifact.
 # - A pushed `v*` tag also attaches them to a draft GitHub Release, to review and publish by hand.
+# - A pull request that changes this workflow runs the build only, to check it before merging.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release-mac.yml']
   workflow_dispatch:
 
 permissions:
