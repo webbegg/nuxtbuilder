@@ -30,7 +30,8 @@ async function load(): Promise<void> {
     const [nextAccount, nextToday, nextTomorrow] = await Promise.all([
       invoke<GoogleAccount>(ACCOUNT_CHANNELS.account),
       invoke<TodayAgenda>(AGENDA_CHANNELS.today),
-      invoke<TodayAgenda>(AGENDA_CHANNELS.tomorrow)
+      // Tomorrow is extra: if it fails, today still shows, without the Tomorrow tab.
+      invoke<TodayAgenda>(AGENDA_CHANNELS.tomorrow).catch(() => undefined)
     ])
     account.value = nextAccount
     today.value = nextToday

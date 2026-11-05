@@ -55,13 +55,15 @@ Google's special events (out of office, working location, focus time).
 - **Day at a glance**: the regular events, their time (overlaps merged), the free time left (free
   blocks of 30 minutes or more between 9:00 and 18:00, from now on; special events are not free),
   a day bar from 8 to 20 with now marked, and the free blocks. Once today's regular events are
-  over, it shows tomorrow.
+  over (on a day with only special events, once those are), it shows tomorrow.
 - **Hour grid** with a Today / Tomorrow toggle: an event's height follows its length, overlapping
   events sit side by side, and a red line marks now. Ended events are dimmed, the ones under way
   outlined, special ones within the day muted; Join is on today's events that have not ended.
   All-day events, and special events that start before the day or end after it, are bands above
   the grid ("Out of office · from 18:00", "until 9:30"; the same title and span merge as "×2").
-  Once today's regular events are over, it shows Tomorrow on its own; the toggle still switches.
+  Once today's regular events are over (on a day with only special events, once those are), it
+  shows Tomorrow on its own; the toggle still switches, and a tab picked by hand resets at midnight.
+  If tomorrow's agenda fails to load, today still shows, without the Tomorrow tab.
 - `greeting(now)` (export `@nuxtbuilder/plugin-google-calendar/day-view`) gives the greeting for the
   time of day, which Indaface's Home shows in its bar with the date: Good morning (5:00–12:00), Good
   afternoon (12:00–18:00), else Have a wonderful evening.
