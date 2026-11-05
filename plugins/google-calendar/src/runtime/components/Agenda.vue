@@ -3,7 +3,8 @@
 // of the signed-in Google account, for an app page such as Indaface's Home: the Now / Next card
 // above the day at a glance, beside an hour grid of today or tomorrow. The main
 // module pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
-// and every 30 seconds, which also moves the finished, now and next marks along.
+// and every 30 seconds, which also moves the finished, now and next marks along. The `glance`
+// slot replaces the day at a glance card, such as with Indaface's Jira tickets.
 import { ACCOUNT_CHANNELS, requestAccount, type AccountChannel, type GoogleAccount } from '../../account'
 import { AGENDA_CHANNELS, startOfLocalDay, startOfNextLocalDay, type AgendaChannel, type TodayAgenda } from '../../agenda'
 import { isDayDone } from '../../day-view'
@@ -143,17 +144,20 @@ onBeforeUnmount(() => {
           :busy="busy"
           @join="join"
         />
-        <DayGlance
-          v-if="glanceTomorrow && tomorrow"
-          :agenda="tomorrow"
-          :day="startOfNextLocalDay(todayStart)"
-        />
-        <DayGlance
-          v-else
-          :agenda="today"
-          :day="todayStart"
-          :now="now"
-        />
+        <!-- The `glance` slot lets the page put its own card below Now / Next instead. -->
+        <slot name="glance">
+          <DayGlance
+            v-if="glanceTomorrow && tomorrow"
+            :agenda="tomorrow"
+            :day="startOfNextLocalDay(todayStart)"
+          />
+          <DayGlance
+            v-else
+            :agenda="today"
+            :day="todayStart"
+            :now="now"
+          />
+        </slot>
       </div>
       <div class="relative lg:min-h-96">
         <HourGrid

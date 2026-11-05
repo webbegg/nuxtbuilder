@@ -29,6 +29,7 @@
     "@nuxtbuilder/core": "workspace:*",
     "@nuxtbuilder/electron": "workspace:*",
     "@nuxtbuilder/plugin-google-calendar": "workspace:*",
+    "@nuxtbuilder/plugin-jira": "workspace:*",
     "electron": "^39.2.6",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",

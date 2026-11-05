@@ -56,6 +56,9 @@ Google's special events (out of office, working location, focus time).
   blocks of 30 minutes or more between 9:00 and 18:00, from now on; special events are not free),
   a day bar from 8 to 20 with now marked, and the free blocks. Once today's regular events are
   over (on a day with only special events, once those are), it shows tomorrow.
+  A page can put its own card there instead with the `glance` slot
+  (`<GoogleCalendarAgenda><template #glance>…</template></GoogleCalendarAgenda>`); Indaface shows
+  its Jira tickets.
 - **Hour grid** with a Today / Tomorrow toggle: an event's height follows its length, overlapping
   events sit side by side, and a red line marks now. Ended events are dimmed, the ones under way
   outlined, special ones within the day muted; Join is on today's events that have not ended.

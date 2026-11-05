@@ -180,6 +180,9 @@ importers:
       '@nuxtbuilder/plugin-google-calendar':
         specifier: workspace:*
         version: link:../../plugins/google-calendar
+      '@nuxtbuilder/plugin-jira':
+        specifier: workspace:*
+        version: link:../../plugins/jira
       electron:
         specifier: ^39.2.6
         version: 39.8.10(supports-color@10.2.2)
