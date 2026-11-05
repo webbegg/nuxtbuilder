@@ -128,8 +128,19 @@ describe('google-calendar day view: whether the day is done', () => {
     expect(isDayDone(events, at(21))).toBe(true)
   })
 
-  it('is done on a day without regular events', () => {
+  it('is done on a day without any event', () => {
     expect(isDayDone([], at(8))).toBe(true)
+  })
+
+  it('on a day with only special events, is done once they ended, not from midnight', () => {
+    const events = [timed('focus', at(10), at(12), 'later', special), timed('wfh', at(9), at(17), 'later', special)]
+    expect(isDayDone(events, at(8))).toBe(false)
+    expect(isDayDone(events, at(16, 59))).toBe(false)
+    expect(isDayDone(events, at(17))).toBe(true)
+  })
+
+  it('on a day with only special events, is not done while one goes on past midnight', () => {
+    expect(isDayDone([timed('ooo', at(18), at(33), 'later', special)], at(21))).toBe(false)
   })
 })
 

@@ -104,9 +104,14 @@ export function nowCard(timed: readonly AgendaTimedEvent[]): NowCard {
   return { hero, alongside, then: current.length > 0 ? next[0] : undefined }
 }
 
-/** Whether every regular event has ended at `now` (true on a day without any). */
-export const isDayDone = (timed: readonly AgendaTimedEvent[], now: number): boolean =>
-  timed.filter(regular).every((event) => event.end <= now)
+/**
+ * Whether every regular event has ended at `now`. On a day with only special events, whether they
+ * all have, so today keeps showing them (focus time, out of office…); true on a day without events.
+ */
+export function isDayDone(timed: readonly AgendaTimedEvent[], now: number): boolean {
+  const meetings = timed.filter(regular)
+  return (meetings.length > 0 ? meetings : timed).every((event) => event.end <= now)
+}
 
 export interface DaySummary {
   /** Regular events. */

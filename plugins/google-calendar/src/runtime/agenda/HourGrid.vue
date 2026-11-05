@@ -26,7 +26,14 @@ const TABS = ['today', 'tomorrow'] as const
 
 const picked = ref<(typeof TABS)[number]>()
 const todayDone = computed(() => isDayDone(props.today.timed, props.now))
-const tab = computed(() => picked.value ?? (todayDone.value && props.tomorrow ? 'tomorrow' : 'today'))
+// Without tomorrow's agenda (it failed to load) only Today shows.
+const tab = computed(() =>
+  props.tomorrow ? (picked.value ?? (todayDone.value ? 'tomorrow' : 'today')) : 'today'
+)
+// A tab picked yesterday does not carry over to the new day.
+watch(() => props.todayStart, () => {
+  picked.value = undefined
+})
 const isToday = computed(() => tab.value === 'today')
 const day = computed(() => (isToday.value ? props.todayStart : startOfNextLocalDay(props.todayStart)))
 const view = computed(() => splitDay((isToday.value ? props.today : props.tomorrow) ?? { allDay: [], timed: [] }, day.value))
