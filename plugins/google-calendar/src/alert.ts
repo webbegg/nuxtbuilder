@@ -21,7 +21,13 @@ export const CHANNELS = {
    * (`'start'`, before it starts only), then alerts it again. A snooze that reaches the
    * meeting's end handles it.
    */
-  snooze: 'plugin:google-calendar:snooze'
+  snooze: 'plugin:google-calendar:snooze',
+  /**
+   * Test alert, from Settings: lists a sample meeting starting in one minute, so the alert
+   * opens to show how it looks. It is kept in memory only, never in the tray or the agenda,
+   * and OK and Snooze work on it as on a meeting.
+   */
+  test: 'plugin:google-calendar:test'
 } as const
 
 /** The minutes a meeting can be snoozed for. */

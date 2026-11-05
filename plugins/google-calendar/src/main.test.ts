@@ -334,6 +334,70 @@ describe('google-calendar main module: Snooze', () => {
   })
 })
 
+describe('google-calendar main module: test alert', () => {
+  /** The test meeting as the alert shows it, for a test sent at `at`. */
+  const testAlert = (at = NOW) => ({
+    id: `test-${at}`,
+    title: 'Test alert',
+    start: at + MINUTE,
+    end: at + 16 * MINUTE,
+    organizer: 'Settings',
+    joinable: false,
+    links: [],
+    calendarLink: false,
+    description: 'A sample meeting, to see how alerts look. Choose OK to close it.'
+  })
+
+  it('opens the fullscreen alert with a sample meeting starting in one minute', async () => {
+    const { ctx, call } = await started([])
+    await call(CHANNELS.test)
+    expect(ctx.alerts.open).toHaveBeenCalledExactlyOnceWith(ALERT_ROUTE, { meetings: [testAlert()] }, FULLSCREEN)
+  })
+
+  it('lists the sample meeting with the due meetings, earliest first', async () => {
+    const { ctx, call } = await started([standup])
+    await call(CHANNELS.test)
+    const [shown] = listed(standup).meetings
+    expect(ctx.alerts.update).toHaveBeenCalledExactlyOnceWith({ meetings: [shown, testAlert()] })
+  })
+
+  it("leaves the agenda and the tray's next meeting as they are", async () => {
+    const { ctx, call } = await started([later])
+    const agenda = await call(AGENDA_CHANNELS.today)
+    const tray = ctx.trayItems
+    await call(CHANNELS.test)
+    expect(await call(AGENDA_CHANNELS.today)).toEqual(agenda)
+    expect(ctx.trayItems).toEqual(tray)
+  })
+
+  it('closes on OK, and a second test opens a new sample meeting', async () => {
+    const { ctx, call, clock } = await started([])
+    await call(CHANNELS.test)
+    await call(CHANNELS.dismiss, testAlert().id)
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    await clock.advance(1000)
+    await call(CHANNELS.test)
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, { meetings: [testAlert(NOW + 1000)] }, FULLSCREEN)
+  })
+
+  it('snoozes like a meeting: hidden for a minute, then shown again', async () => {
+    const { ctx, call, clock } = await started([])
+    await call(CHANNELS.test)
+    await call(CHANNELS.snooze, testAlert().id, 1)
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+    await clock.advance(MINUTE)
+    expect(ctx.alerts.open).toHaveBeenCalledTimes(2)
+    expect(ctx.alerts.open).toHaveBeenLastCalledWith(ALERT_ROUTE, { meetings: [testAlert()] }, FULLSCREEN)
+  })
+
+  it('leaves the alert at its end', async () => {
+    const { ctx, call, clock } = await started([])
+    await call(CHANNELS.test)
+    await clock.advanceTo(testAlert().end)
+    expect(ctx.alerts.close).toHaveBeenCalledOnce()
+  })
+})
+
 describe('google-calendar main module: timing', () => {
   it("opens the alert exactly 60 seconds before a meeting's start", async () => {
     const { ctx, clock } = await started([later])

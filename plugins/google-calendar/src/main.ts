@@ -138,6 +138,13 @@ export function createGoogleCalendarMain({
       meetingSet = isMeetingSet(source) ? source : createMeetingSet(source)
     }
     let listed: Meeting[] = []
+    /** The sample meeting of the last test alert, until it ends. */
+    let testMeeting: Meeting | undefined
+    /** The meetings that alert: the meeting set's, and the test alert's. */
+    const alerting = (): readonly Meeting[] => {
+      const meetings = meetingSet.current()
+      return testMeeting ? [...meetings, testMeeting] : meetings
+    }
     /** What the open alert shows (as JSON), or `undefined` when no alert is open. */
     let shown: string | undefined
     let timer: unknown
@@ -171,14 +178,15 @@ export function createGoogleCalendarMain({
       cancelTimer()
       if (!running) return
       const at = now()
-      const meetings = meetingSet.current()
+      if (testMeeting && at >= testMeeting.end) testMeeting = undefined
+      const meetings = alerting()
       handled.prune(meetings, at)
       show(
         meetings
           .filter((meeting) => isDue(meeting, at, handled.quietUntil))
           .sort((a, b) => a.start - b.start)
       )
-      const upcoming = nextMeeting(meetings, at)
+      const upcoming = nextMeeting(meetingSet.current(), at)
       showNext(upcoming, at)
       const next = earliest(
         nextChangeAt(meetings, at, handled.quietUntil),
@@ -280,6 +288,19 @@ export function createGoogleCalendarMain({
       const saved = handled.snooze(meeting, until)
       plan()
       await saved
+    })
+
+    handle(CHANNELS.test, () => {
+      const at = now()
+      testMeeting = {
+        id: `test-${at}`,
+        title: 'Test alert',
+        start: at + 60_000,
+        end: at + 16 * 60_000,
+        organizer: 'Settings',
+        description: 'A sample meeting, to see how alerts look. Choose OK to close it.'
+      }
+      plan()
     })
 
     /** Today's timed and all-day events: synced, or else the given meetings. */

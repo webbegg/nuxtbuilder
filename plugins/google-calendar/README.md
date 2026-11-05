@@ -22,7 +22,7 @@ page such as Indaface's Home.
 | Google session: Google's endpoints and scopes, the account email, revoking at Google, the tray item | `src/session.ts` (kit: `createOAuthSession`) |
 | The account Settings shows, and its channels | `src/account.ts` |
 | The account's calendars and the selection, and their channels | `src/calendars.ts` |
-| Settings → General section: the account with Sign in or Sign out, its calendars to select and how special events show | `src/runtime/settings/GeneralSection.vue` |
+| Settings → General section: the account with Sign in or Sign out, its calendars to select, how special events show and Test alert | `src/runtime/settings/GeneralSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
 | Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
 
@@ -51,6 +51,11 @@ page such as Indaface's Home.
   minutes, or `'start'`) hides that listed meeting and alerts it again once the time is up.
   `'start'` (Until Event) is only accepted before the meeting starts. A snooze that reaches the
   meeting's end handles it.
+- **Test alert** (Settings → General → Meeting alerts, `plugin:google-calendar:test`), signed in
+  or not, lists a sample meeting "Test alert" starting in one minute, with notes and no links,
+  so the alert opens right away. It is kept in memory only, until its end 15 minutes after its
+  start, and never shows in the tray or the agenda; OK and Snooze work on it as on a meeting.
+  Each press lists a new one in place of the last.
 - `plugin:google-calendar:alert` answers the page with what the alert lists.
 
 ## Today's agenda
@@ -314,7 +319,9 @@ client: its client id and, optionally, its secret.
 
 ## Seeing an alert in development
 
-Without a Google account to sign in to, ask for a seed:
+In any build, Settings → General → Test alert opens the alert with a sample meeting.
+
+To see real-looking meetings without a Google account to sign in to, ask for a seed:
 
 ```bash
 # from the directory of an app that installs the plugin
