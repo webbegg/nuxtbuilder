@@ -67,9 +67,17 @@ jobs:
       # (right-click > Open, or `xattr -dr com.apple.quarantine Indaface.app`).
       - name: Package the macOS app
         working-directory: apps/indaface
+        env:
+          # electron-builder skips signing on pull request builds unless asked; ad-hoc
+          # signing uses no secrets, so a pull request build is signed like a release.
+          CSC_FOR_PULL_REQUEST: 'true'
         run: >-
           pnpm exec electron-builder --mac dmg zip --arm64 --publish never
           -c.mac.identity=- -c.mac.hardenedRuntime=false
+
+      # Fails the build when the app is unsigned or its signature does not cover the bundle.
+      - name: Verify the app signature
+        run: codesign --verify --deep --strict apps/indaface/dist/mac-arm64/Indaface.app
 
       - name: Upload the artifacts
         uses: actions/upload-artifact@v7
