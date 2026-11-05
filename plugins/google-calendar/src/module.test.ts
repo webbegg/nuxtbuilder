@@ -77,7 +77,9 @@ describe('google-calendar plugin module', () => {
           'plugin:google-calendar:set-special-events',
           'plugin:google-calendar:account',
           'plugin:google-calendar:sign-in',
-          'plugin:google-calendar:sign-out'
+          'plugin:google-calendar:sign-out',
+          'plugin:google-calendar:client',
+          'plugin:google-calendar:set-client'
         ]
       }
     ])

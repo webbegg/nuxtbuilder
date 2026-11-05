@@ -14,6 +14,33 @@ export interface GoogleCalendarOptions {
 
 const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
+const trimmed = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+
+/**
+ * The OAuth client entered in Settings, from the renderer: a non-empty client id and an optional
+ * secret, both trimmed (an empty secret is left out). Throws for anything else.
+ */
+export function clientFromInput(input: unknown): OAuthClient {
+  const { clientId, clientSecret } = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const id = trimmed(clientId)
+  if (!id || (clientSecret !== undefined && typeof clientSecret !== 'string')) {
+    throw new Error('The Google OAuth client needs a client id, and its secret must be text.')
+  }
+  const secret = trimmed(clientSecret)
+  return secret ? { clientId: id, clientSecret: secret } : { clientId: id }
+}
+
+/** The OAuth client stored from Settings (JSON), or `undefined` when none or unreadable. */
+export function storedClientFrom(value: string | undefined): OAuthClient | undefined {
+  if (value === undefined) return undefined
+  try {
+    return clientFromInput(JSON.parse(value))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The Google Cloud "Desktop app" OAuth client from the plugin options, or `undefined` when no
  * client id is set. Its secret is not confidential and may ship.

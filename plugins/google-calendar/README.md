@@ -269,13 +269,35 @@ googleCalendar: {
 
 | Option | Type | Meaning |
 | --- | --- | --- |
-| `clientId` | `string` | The OAuth client id. Without it, sign-in is not configured |
+| `clientId` | `string` | The OAuth client id. Without it, a client entered in Settings is used, if any |
 | `clientSecret` | `string` | The client's secret, which Google requires for a Desktop-app client (and documents as not confidential) |
 
 Plugin options are read when the app is built and written into the main bundle only, never into
 the page code. `createGoogleCalendarMain` also takes the client as its `google` option. Without a
-client id the account is `unconfigured`: Settings says so and the tray shows a disabled "Google
-sign-in is not configured".
+client id, Settings → General offers a form for one (see below).
+
+### An OAuth client entered in Settings
+
+When the build has no client id, Settings → General asks for a Google Cloud "Desktop app" OAuth
+client: its client id and, optionally, its secret.
+
+- `plugin:google-calendar:set-client` takes `{ clientId, clientSecret? }` (both trimmed; an empty
+  secret is left out) and answers the account, now `signed-out`. Without a client id it rejects
+  with "The Google OAuth client needs a client id, and its secret must be text." and stores
+  nothing. `null` removes the client, and the account is `unconfigured` again.
+- The client is stored as JSON under `oauth-client` in the plugin's secret store (`ctx.secrets`,
+  encrypted with Electron safeStorage) and read at start, so it stays across restarts. An
+  unreadable stored value counts as none.
+- Changing or removing the client signs out, since a refresh token belongs to the client that
+  issued it. If the stored session cannot be removed, the change is refused, the previous client
+  is put back and the account stays signed in.
+- `plugin:google-calendar:client` answers where the client comes from: `{ source: 'build' }`,
+  `{ source: 'settings', clientId }` or `{ source: 'none' }`. The secret never goes back to the
+  page.
+- A client from the build always wins: Settings shows no form, and `set-client` rejects with
+  "This build has its own Google OAuth client, so it cannot be changed in Settings."
+- Without either client the account is `unconfigured`: Settings shows the form, the agenda points
+  to Settings, and the tray shows a disabled "Google sign-in is not configured".
 
 ## Seeing an alert in development
 

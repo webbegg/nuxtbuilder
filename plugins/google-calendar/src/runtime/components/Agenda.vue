@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
             v-else-if="account.status === 'unconfigured'"
             class="text-sm text-muted"
           >
-            Google sign-in is not configured in this build.
+            Google sign-in is not configured: add an OAuth client in Settings.
           </p>
           <p
             v-else
