@@ -22,7 +22,9 @@ export default defineNuxtConfig({
     // See docs/writing-a-plugin.md at the repository root.
     '@nuxt/eslint',
     // Meeting alerts: an always-on-top window one minute before a meeting starts.
-    '@nuxtbuilder/plugin-google-calendar'
+    '@nuxtbuilder/plugin-google-calendar',
+    // Home's Jira tickets: an API token in Settings → General, or the Atlassian CLI.
+    '@nuxtbuilder/plugin-jira'
   ],
 
   devtools: {

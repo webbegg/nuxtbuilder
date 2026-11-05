@@ -27,6 +27,7 @@ packages/electron/ main process, preload, electron-vite factory and the shared p
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
 plugins/google-calendar/  meeting alerts for Indaface: Google sign-in, Calendar sync, an alert window and its page
 plugins/ai-chat/   a Claude agent chat on the user's own API key: history, linked folders, access modes
+plugins/jira/      the open Jira tickets assigned to you (Indaface Home): API token, Atlassian CLI fallback
 docs/              guides
 ```
 
@@ -100,6 +101,7 @@ repository root:
 - [plugins/google-calendar](plugins/google-calendar/README.md): meeting alerts (Indaface)
 - [plugins/ai-chat](plugins/ai-chat/README.md): a Claude chat with history, linked folders and
   access modes ([glossary](plugins/ai-chat/GLOSSARY.md))
+- [plugins/jira](plugins/jira/README.md): the open Jira tickets assigned to you (Indaface)
 
 ## Continuous integration
 
