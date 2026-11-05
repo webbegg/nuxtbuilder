@@ -590,3 +590,136 @@ describe('createOAuthSession: signing out', () => {
     expect(revoke).not.toHaveBeenCalled()
   })
 })
+
+describe('createOAuthSession: a client loaded at start or changed later', () => {
+  const OTHER = { clientId: 'other-id' }
+
+  it('reads the client from `loadClient` at start when none is given, then the stored session', async () => {
+    const loadClient = vi.fn(async () => CLIENT)
+    const { session, requests } = await started({
+      secretValues: storedSession(),
+      session: { client: undefined, loadClient }
+    })
+
+    expect(loadClient).toHaveBeenCalledOnce()
+    expect(session.account()).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0]!.form.get('client_id')).toBe('client-id')
+  })
+
+  it('stays unconfigured, and leaves the stored session, when `loadClient` finds none or fails', async () => {
+    for (const loadClient of [async () => undefined, async () => Promise.reject(new Error('unreadable'))]) {
+      const { session, secretValues, changes } = await started({
+        secretValues: storedSession(),
+        session: { client: undefined, loadClient }
+      })
+
+      expect(session.account()).toEqual({ status: 'unconfigured' })
+      expect(changes).toEqual([])
+      expect(secretValues.has('session')).toBe(true)
+    }
+  })
+
+  it('does not call `loadClient` when a client is given', async () => {
+    const loadClient = vi.fn(async () => OTHER)
+    const { session } = await started({ session: { loadClient } })
+
+    expect(loadClient).not.toHaveBeenCalled()
+    expect(session.account()).toEqual({ status: 'signed-out' })
+  })
+
+  it('leaves unconfigured once a client is set, and signs in with it', async () => {
+    const { ctx, session, changes } = await started({ session: { client: undefined } })
+
+    expect(await session.setClient(OTHER)).toEqual({ status: 'signed-out' })
+    await session.signIn()
+
+    expect(ctx.signIn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ clientId: 'other-id' }),
+      expect.anything()
+    )
+    expect(ctx.signIn.mock.calls[0]![0]).not.toHaveProperty('clientSecret')
+    expect(changes[0]).toEqual({ status: 'signed-out' })
+    expect(session.account()).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+  })
+
+  it('goes back to unconfigured when the client is removed: sign-in is refused again', async () => {
+    const { ctx, session } = await started()
+
+    expect(await session.setClient(undefined)).toEqual({ status: 'unconfigured' })
+
+    await expect(session.signIn()).rejects.toThrow('Example sign-in is not configured')
+    expect(ctx.signIn).not.toHaveBeenCalled()
+  })
+
+  it('signs out when the client changes while signed in: the stored session is removed and revoked', async () => {
+    const { session, secretValues, revoke, requests, respondWith } = await started({ secretValues: storedSession() })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+
+    expect(await session.setClient(OTHER)).toEqual({ status: 'signed-out' })
+
+    expect(secretValues.has('session')).toBe(false)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('refresh-0', { signal: expect.any(AbortSignal) })
+    respondWith(refreshed('access-3'))
+    expect(await session.accessToken()).toBeUndefined()
+  })
+
+  it('keeps the client and the session when the stored session cannot be removed', async () => {
+    const { ctx, session, revoke } = await started({ secretValues: storedSession() })
+    vi.mocked(ctx.secrets.delete).mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(session.setClient(OTHER)).rejects.toThrow('disk full')
+
+    expect(session.account()).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+    expect(revoke).not.toHaveBeenCalled()
+  })
+
+  it('cancels a sign-in under way: it rejects, nothing is stored, and the account is signed out', async () => {
+    const { ctx, session, secretValues } = await started()
+    let finish!: (value: DesktopSignInTokens) => void
+    ctx.signIn.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const pending = session.signIn()
+    pending.catch(() => {})
+
+    expect(await session.setClient(OTHER)).toEqual({ status: 'signed-out' })
+    finish(tokens())
+
+    await expect(pending).rejects.toThrow()
+    expect(ctx.signIn.mock.calls[0]![1]?.signal?.aborted).toBe(true)
+    expect(secretValues.has('session')).toBe(false)
+    expect(session.account()).toEqual({ status: 'signed-out' })
+  })
+
+  it('gives no access token from a refresh that was under way when the client changed', async () => {
+    const { session, requests, respondWith } = await started({ secretValues: storedSession() })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const { respond, release } = held({ status: 200, body: { access_token: 'access-old', expires_in: 3600 } })
+    respondWith(respond)
+    const token = session.accessToken({ refresh: true })
+
+    await session.setClient(OTHER)
+    release()
+
+    expect(await token).toBeUndefined()
+    expect(session.account()).toEqual({ status: 'signed-out' })
+  })
+
+  it('lets a client set while `loadClient` is still reading win over the loaded one', async () => {
+    let finishLoad!: (client: typeof CLIENT) => void
+    const loadClient = () => new Promise<typeof CLIENT>((resolve) => (finishLoad = resolve))
+    const secretValues = storedSession()
+    const ctx = fakeDesktopMainContext({ signIn: vi.fn(async () => tokens()) }, { secretValues, spy: vi.fn })
+    let session!: OAuthSession<Identity>
+    await defineDesktopMain((context) => {
+      session = createOAuthSession(context, { provider: provider(), loadClient })
+    })(ctx)
+    const starting = Promise.all(ctx.hooks.start.map((hook) => hook()))
+
+    await session.setClient(OTHER)
+    finishLoad(CLIENT)
+    await starting
+    await session.signIn()
+
+    expect(ctx.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientId: 'other-id' }), expect.anything())
+  })
+})

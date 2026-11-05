@@ -52,6 +52,12 @@ export interface OAuthSessionOptions<Identity extends OAuthIdentity> {
   provider: OAuthProvider<Identity>
   /** Without a client the account is `unconfigured` and sign-in is refused. */
   client?: OAuthClient
+  /**
+   * Reads the client at start when no `client` is given, such as one the user entered and the
+   * plugin stored; `undefined` or a rejection leaves the account `unconfigured`. The stored
+   * session is read once it answers. `setClient` changes the client later.
+   */
+  loadClient?(): Promise<OAuthClient | undefined>
   /** The key of the stored session in the plugin's secret store; defaults to `session`. */
   secretKey?: string
   /** Called after every change of the account. */
@@ -93,6 +99,14 @@ export interface OAuthSession<Identity extends OAuthIdentity> {
    * cannot be removed it rejects and stays signed in.
    */
   signOut(): Promise<OAuthAccount<Identity>>
+  /**
+   * Changes the client, or removes it (`undefined`, which leaves the account `unconfigured`).
+   * A refresh token belongs to the client that issued it, so a signed-in session is signed out
+   * first, as `signOut` does: when the stored session cannot be removed it rejects and keeps
+   * both the client and the session. A sign-in under way is cancelled (it rejects), and a
+   * refresh under way gives no token. Wins over a `loadClient` still reading at start.
+   */
+  setClient(client: OAuthClient | undefined): Promise<OAuthAccount<Identity>>
 }
 
 /**
@@ -153,7 +167,8 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
   { onStart, onResume, signIn: hostSignIn, secrets }: OAuthSessionContext,
   {
     provider,
-    client,
+    client: givenClient,
+    loadClient,
     secretKey = DEFAULT_SECRET_KEY,
     onChange,
     fetch = globalThis.fetch,
@@ -162,11 +177,14 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
     refreshTimeoutMs = DEFAULT_REFRESH_TIMEOUT_MS
   }: OAuthSessionOptions<Identity>
 ): OAuthSession<Identity> {
+  let client = givenClient
   let state: State<Identity> = client ? { status: 'signed-out' } : { status: 'unconfigured' }
   let access: { token: string; expiresAt: number } | undefined
   let signingIn: SignInFlow<Identity> | undefined
   /** How many sign-ins were started: the start's read of the stored session yields to them. */
   let signInsStarted = 0
+  /** How many client changes were started: the start's reads yield to them too. */
+  let clientChanges = 0
   /** The sign-ins' writes of the stored session, one after another. */
   let writes: Promise<unknown> = Promise.resolve()
   /** The refresh under way, and the session it refreshes. */
@@ -386,6 +404,15 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
     return outcome(flow)
   }
 
+  /** Best effort: the session does not wait for the provider's revoke, and ignores a failure. */
+  const revoke = (refreshToken: string): void => {
+    try {
+      Promise.resolve(provider.revoke?.(refreshToken, { signal: AbortSignal.timeout(refreshTimeoutMs) })).catch(() => {})
+    } catch {
+      // Best effort, like a revoke that rejects.
+    }
+  }
+
   const signOut = async (): Promise<OAuthAccount<Identity>> => {
     if (state.status !== 'signed-in') return account()
     const { refreshToken } = state.session
@@ -393,15 +420,44 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
     await secrets.delete(secretKey)
     access = undefined
     setState({ status: 'signed-out' })
-    try {
-      Promise.resolve(provider.revoke?.(refreshToken, { signal: AbortSignal.timeout(refreshTimeoutMs) })).catch(() => {})
-    } catch {
-      // Best effort, like a revoke that rejects.
+    revoke(refreshToken)
+    return account()
+  }
+
+  const setClient = async (next: OAuthClient | undefined): Promise<OAuthAccount<Identity>> => {
+    clientChanges++
+    if (state.status === 'signed-in') {
+      const { refreshToken } = state.session
+      // As in `signOut`: a failure keeps the session, and so the client it belongs to.
+      await secrets.delete(secretKey)
+      revoke(refreshToken)
     }
+    if (signingIn) {
+      const flow = signingIn
+      signingIn = undefined
+      flow.controller.abort()
+    }
+    access = undefined
+    client = next
+    setState(next ? { status: 'signed-out' } : { status: 'unconfigured' })
     return account()
   }
 
   onStart(async () => {
+    const clientChangesBefore = clientChanges
+    if (!client && loadClient) {
+      let loaded: OAuthClient | undefined
+      try {
+        loaded = await loadClient()
+      } catch {
+        // An unreadable client reads as none.
+        loaded = undefined
+      }
+      // A client set meanwhile decides it.
+      if (clientChanges !== clientChangesBefore || !loaded) return
+      client = loaded
+      setState({ status: 'signed-out' })
+    }
     if (state.status === 'unconfigured') return
     const signInsBefore = signInsStarted
     let session: StoredSession<Identity> | undefined
@@ -411,8 +467,8 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
       // An unreadable store (no OS encryption, a damaged file) reads as signed out.
       session = undefined
     }
-    // A sign-in started meanwhile decides the account, even once it failed.
-    if (signInsStarted !== signInsBefore || state.status !== 'signed-out') return
+    // A sign-in or a client change started meanwhile decides the account, even once it failed.
+    if (signInsStarted !== signInsBefore || clientChanges !== clientChangesBefore || state.status !== 'signed-out') return
     setState(session ? { status: 'signed-in', session } : { status: 'signed-out' })
     // Checks the stored session with the provider without holding up the start of the app.
     accessToken().catch(() => {})
@@ -422,5 +478,5 @@ export function createOAuthSession<Identity extends OAuthIdentity>(
     accessToken().catch(() => {})
   })
 
-  return { account, accessToken, signIn, signOut }
+  return { account, accessToken, signIn, signOut, setClient }
 }

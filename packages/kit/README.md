@@ -173,17 +173,19 @@ and an `onResume` hook that refreshes an expired access token. It returns an `OA
 
 | Member | Behavior |
 | --- | --- |
-| `account()` | The `OAuthAccount`: `unconfigured` (no `client` given), `signed-out` (with the `error` of a failed sign-in), `signing-in`, or `signed-in` with the identity (and an `error` while the provider refuses the client) |
+| `account()` | The `OAuthAccount`: `unconfigured` (no client given, loaded or set), `signed-out` (with the `error` of a failed sign-in), `signing-in`, or `signed-in` with the identity (and an `error` while the provider refuses the client) |
 | `signIn()` | Signs in and stores `{ ...identity, refreshToken }` as JSON under `secretKey` (default `session`) in `secrets`. Starting again while a sign-in is pending cancels it (through `signIn`'s `signal`) and starts a fresh one; every caller gets the latest outcome, and only the latest decides what is stored. Tokens without a refresh token, or that `identity` throws for, are refused |
 | `accessToken({ refresh? })` | A current access token, refreshed at the token endpoint when it expires within `expiryMarginMs` (default 60 s), or always with `refresh`. Concurrent callers share one refresh. Each refresh request times out after `refreshTimeoutMs` (default 30 s). A rejected grant (400 `invalid_grant`) counts as revoked access: it signs out and clears the stored session. Another 400 or 401 keeps the session and sets the account's `error` (`clientRefused`). No answer (offline, the timeout) or a server error (5xx) rejects with `OAuthTransientError` and keeps the session. `undefined` while not signed in, for any other error answer, or an answer without an access token |
 | `signOut()` | Removes the stored session, then calls the provider's `revoke` with the refresh token and a `signal` that aborts after `refreshTimeoutMs`, without waiting (a failure is ignored). Rejects, still signed in, when the session cannot be removed |
+| `setClient(client)` | Changes the client, or removes it (`undefined`, back to `unconfigured`). A refresh token belongs to the client that issued it, so a signed-in session is signed out first, as `signOut` does (and rejects, keeping both, when the session cannot be removed). A pending sign-in is cancelled and a refresh under way gives no token |
 
 The provider is data (`OAuthProvider`): `name` (for messages), `authorizationEndpoint`,
 `tokenEndpoint`, `scopes`, `authorizationParams?`, `identity(tokens)` (reads the account
 identity, such as an email, from the sign-in's tokens; an `OAuthIdentity`, which cannot use the keys `refreshToken`, `status` or `error`), `storedIdentity(stored)` (reads it back
 from the stored session; `undefined` starts signed out), and optionally `revoke(refreshToken, { signal })` and
-`clientRefused(code)`. `options` also take `client` (`OAuthClient`), `onChange(account)` (after
-every change), and `fetch` and `now` for tests. `OAuthAccount<Identity>` is also exported by
+`clientRefused(code)`. `options` also take `client` (`OAuthClient`), `loadClient()` (read at
+start when no `client` is given, such as a client the user entered and the plugin stored;
+`undefined` or a rejection stays `unconfigured`), `onChange(account)` (after every change), and `fetch` and `now` for tests. `OAuthAccount<Identity>` is also exported by
 `@nuxtbuilder/kit/shared`, for the Settings section. The Google Calendar plugin
 (`plugins/google-calendar/src/session.ts`) supplies only Google's part:
 
