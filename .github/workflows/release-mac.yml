@@ -1,0 +1,114 @@
+name: release-mac
+
+# Builds the Indaface macOS app for Apple silicon (arm64).
+# - A manual run (Actions > release-mac > Run workflow) uploads the dmg and zip as a run artifact.
+# - A pushed `v*` tag also attaches them to a draft GitHub Release, to review and publish by hand.
+# - A pull request that changes this workflow runs the build only, to check it before merging.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release-mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # An arm64 runner: electron-builder packages for the machine's architecture.
+    runs-on: macos-15
+
+    env:
+      # The Google OAuth "Desktop app" client, baked in at build time (see apps/indaface/.env.example).
+      # Without them the build still succeeds and Google sign-in shows as not configured.
+      MAIN_VITE_GOOGLE_CLIENT_ID: ${{ secrets.MAIN_VITE_GOOGLE_CLIENT_ID }}
+      MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.MAIN_VITE_GOOGLE_CLIENT_SECRET }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Reads the version from `packageManager` in the root package.json.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The artifacts are named after package.json's version, so a tag must match it.
+      - name: Check the tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p "require('./apps/indaface/package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match apps/indaface version $version"
+            exit 1
+          fi
+
+      # --fail-if-no-match stops a renamed or missing app from passing as a no-op.
+      - name: Build the Nuxt app and the Electron main/preload
+        run: pnpm --filter indaface --fail-if-no-match build:nuxt && pnpm --filter indaface --fail-if-no-match build:electron
+
+      # There is no Developer ID certificate yet, so the app is ad-hoc signed (identity "-"):
+      # Apple silicon refuses to run an unsigned app. Ad-hoc signing cannot use the hardened
+      # runtime without extra entitlements, and the hardened runtime only matters for
+      # notarization, so it is off. macOS still blocks the downloaded app at first open
+      # (right-click > Open, or `xattr -dr com.apple.quarantine Indaface.app`).
+      - name: Package the macOS app
+        working-directory: apps/indaface
+        env:
+          # electron-builder skips signing on pull request builds unless asked; ad-hoc
+          # signing uses no secrets, so a pull request build is signed like a release.
+          CSC_FOR_PULL_REQUEST: 'true'
+        run: >-
+          pnpm exec electron-builder --mac dmg zip --arm64 --publish never
+          -c.mac.identity=- -c.mac.hardenedRuntime=false
+
+      # Fails the build when the app is unsigned or its signature does not cover the bundle.
+      - name: Verify the app signature
+        run: codesign --verify --deep --strict apps/indaface/dist/mac-arm64/Indaface.app
+
+      - name: Upload the artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: indaface-mac-arm64
+          path: |
+            apps/indaface/dist/*.dmg
+            apps/indaface/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: indaface-mac-arm64
+          path: dist
+
+      # A draft, so nothing is public until it is published by hand. A rerun replaces the files.
+      - name: Attach them to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "Indaface $GITHUB_REF_NAME"
+          fi
