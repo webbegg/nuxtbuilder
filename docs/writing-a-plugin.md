@@ -386,7 +386,7 @@ the new data, and loads the new route if it changed, instead of opening another 
 The alert loads a page of the app on the app's own origin, so it is an ordinary page: the
 trusted-sender check, the CSP and the channel allowlist apply as in the main window, and it
 follows the user's appearance settings. Add the alert page with `ctx.addAlertPage` in `setup`: it
-lives under the plugin's prefix and renders without the app's sidebar (`meta: { shell: false }`):
+lives under the plugin's prefix and renders without the app shell (`meta: { shell: false }`):
 
 ```ts
 ctx.addAlertPage('alert', './runtime/pages/alert.vue') // /my-plugin/alert

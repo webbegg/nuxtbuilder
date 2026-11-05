@@ -430,7 +430,7 @@ const COMMANDS = {
   },
   goto: {
     usage: 'goto <path>',
-    help: 'client-side navigation through the Nuxt router (e.g. /settings, /hello)',
+    help: 'client-side navigation through the Nuxt router (e.g. /, /hello)',
     run: async ([route]) => {
       if (!route) throw new Error('usage: goto <path>')
       await evaluate(`${nuxtApp}.config.globalProperties.$router.push(${JSON.stringify(route)})`)

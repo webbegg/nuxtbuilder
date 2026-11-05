@@ -52,18 +52,36 @@
 @utility app-navbar {
   padding-inline-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
 
-  /* macOS traffic lights sit at the top-left: when the sidebar collapses into the mobile
-     drawer (below lg) the navbar leading area needs the inset. */
-  @media (max-width: 1023.98px) {
-    :root[data-desktop-platform="darwin"] & {
-      padding-inline-start: 5rem;
-    }
+  /* macOS: the traffic lights sit at the top-left, over the navbar's leading area. */
+  :root[data-desktop-platform="darwin"] & {
+    padding-inline-start: 5rem;
   }
 }
 
-/* macOS: inset the sidebar header past the traffic lights. */
-@utility app-sidebar-header {
-  :root[data-desktop-platform="darwin"] & {
-    padding-inline-start: 5rem;
+/* Minimal scrollbars for every native scroller: thin, and the thumb shows only while the element
+   scrolls (`data-scrolling`, set by plugins/scroll-activity.client.ts), like <AppScrollArea>.
+   Only the -webkit- pseudo-elements: setting `scrollbar-width` or `scrollbar-color` would make
+   Chromium ignore them. */
+@layer base {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+    background-color: transparent;
+  }
+
+  [data-scrolling]::-webkit-scrollbar-thumb {
+    background-color: var(--ui-bg-accented);
   }
 }

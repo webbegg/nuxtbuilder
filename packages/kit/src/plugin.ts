@@ -37,7 +37,7 @@ export interface DesktopPluginContext extends PluginNamespace {
   /** `addComponentsDir` with the PascalCase id as component prefix. */
   addComponentsDir(dir: string): void
   /**
-   * Adds a section to the Settings → General page: a Vue component, absolute or relative
+   * Adds a section to the General section of the Settings modal: a Vue component, absolute or relative
    * to `meta.url`, rendered below the built-in settings. Can be called more than once.
    */
   addGeneralSettingsSection(component: string): void

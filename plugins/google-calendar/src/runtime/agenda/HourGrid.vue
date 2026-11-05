@@ -78,20 +78,22 @@ const bandLabel = (band: Band) =>
       : 'All day'
 
 // Scroll to an hour before now (or before the first event) when the day shown changes.
-const scroller = ref<HTMLElement>()
+// The scrolling element is the viewport of <AppScrollArea>.
+const scroller = ref<{ viewport?: HTMLElement }>()
 const scroll = async () => {
   await nextTick()
   const target = nowTop.value ?? top(view.value.grid[0]?.start ?? day.value + 9 * HOUR)
-  scroller.value?.scrollTo({ top: Math.max(0, target - hourPx.value) })
+  scroller.value?.viewport?.scrollTo({ top: Math.max(0, target - hourPx.value) })
 }
 watch(tab, scroll)
 let observer: ResizeObserver | undefined
 onMounted(() => {
-  if (scroller.value) {
+  const viewport = scroller.value?.viewport
+  if (viewport) {
     observer = new ResizeObserver(([entry]) => {
       scrollerHeight.value = entry?.contentRect.height ?? 0
     })
-    observer.observe(scroller.value)
+    observer.observe(viewport)
   }
   void scroll()
 })
@@ -154,9 +156,11 @@ onBeforeUnmount(() => observer?.disconnect())
       </div>
     </template>
 
-    <div
+    <!-- AppScrollArea comes from the core layer: its scrollbar shows only while scrolling. -->
+    <AppScrollArea
       ref="scroller"
-      class="max-h-[60vh] overflow-y-auto py-3 lg:h-full lg:max-h-none"
+      class="max-h-[60vh] lg:h-full lg:max-h-none"
+      viewport-class="py-3"
     >
       <div
         class="relative mr-3 ml-14"
@@ -225,6 +229,6 @@ onBeforeUnmount(() => observer?.disconnect())
           <span class="absolute -top-1 -left-1.5 size-2.5 rounded-full bg-error" />
         </div>
       </div>
-    </div>
+    </AppScrollArea>
   </UCard>
 </template>

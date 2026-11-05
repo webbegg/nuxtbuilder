@@ -129,7 +129,7 @@ export default defineNuxtModule<DesktopAppConfig>({
       getContents: () => renderPackagedFiles(options)
     })
 
-    // Imported by the Settings → General page (`#build/desktop/general-settings-sections`).
+    // Imported by the Settings modal's General section (`#build/desktop/general-settings-sections`).
     addTemplate({
       filename: 'desktop/general-settings-sections.mjs',
       write: true,
