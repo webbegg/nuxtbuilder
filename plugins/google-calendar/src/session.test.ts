@@ -6,7 +6,7 @@ import type {
   DesktopTrayItem
 } from '@nuxtbuilder/kit/main'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
-import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
+import { ACCOUNT_CHANNELS, CLIENT_CHANNELS, type GoogleAccount } from './account'
 import { createGoogleCalendarMain, type GoogleCalendarMainOptions } from './main'
 import { registerGoogleSession } from './session'
 
@@ -531,8 +531,154 @@ describe('google-calendar session: without an OAuth client', () => {
     expect(trayItems()).toEqual([{ label: 'Google sign-in is not configured', enabled: false }])
     expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
     await expect(call(ACCOUNT_CHANNELS.signIn)).rejects.toThrow(
-      'Google sign-in is not configured: set the plugin\'s clientId option.'
+      'Google sign-in is not configured: add an OAuth client in Settings, or set the plugin\'s clientId option.'
     )
     expect(ctx.signIn).not.toHaveBeenCalled()
+  })
+})
+
+describe('google-calendar session: an OAuth client from Settings', () => {
+  const CLIENT_KEY = 'oauth-client'
+  const ENTERED = { clientId: 'entered-id.apps.googleusercontent.com', clientSecret: 'entered-secret' }
+  const storedClient = (client: object = ENTERED): Map<string, string> => new Map([[CLIENT_KEY, JSON.stringify(client)]])
+
+  it('reports no client, then takes one: stored encrypted, shown without its secret, and used to sign in', async () => {
+    const { call, ctx, stored, trayItems } = await started({ google: undefined })
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'none' })
+
+    expect(await call(CLIENT_CHANNELS.setClient, ENTERED)).toEqual({ status: 'signed-out' })
+
+    expect(JSON.parse(stored.get(CLIENT_KEY)!)).toEqual(ENTERED)
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'settings', clientId: ENTERED.clientId })
+    expect(trayItems()).toEqual([SIGN_IN])
+    await call(ACCOUNT_CHANNELS.signIn)
+    expect(ctx.signIn.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({ clientId: ENTERED.clientId, clientSecret: ENTERED.clientSecret })
+    )
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+  })
+
+  it('trims the entered values and leaves out an empty secret', async () => {
+    const { call, stored, ctx } = await started({ google: undefined })
+
+    await call(CLIENT_CHANNELS.setClient, { clientId: `  ${ENTERED.clientId} `, clientSecret: '  ' })
+
+    expect(JSON.parse(stored.get(CLIENT_KEY)!)).toEqual({ clientId: ENTERED.clientId })
+    await call(ACCOUNT_CHANNELS.signIn)
+    expect(ctx.signIn.mock.calls[0]![0]).not.toHaveProperty('clientSecret')
+  })
+
+  it.each([
+    ['nothing', undefined],
+    ['a string', 'client-id'],
+    ['no client id', {}],
+    ['an empty client id', { clientId: '   ' }],
+    ['a client id that is not a string', { clientId: 42 }],
+    ['a secret that is not a string', { clientId: 'client-id', clientSecret: 42 }]
+  ])('refuses %s, storing nothing', async (_label, input) => {
+    const { call, stored } = await started({ google: undefined })
+
+    await expect(call(CLIENT_CHANNELS.setClient, input)).rejects.toThrow('The Google OAuth client needs a client id')
+
+    expect(stored.has(CLIENT_KEY)).toBe(false)
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
+  })
+
+  it('uses the stored client after a restart, staying signed in', async () => {
+    const stored = new Map([...storedClient(), ...storedSession()])
+    const { call, requests } = await started({ google: undefined, stored })
+
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'settings', clientId: ENTERED.clientId })
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0]!.form.get('client_id')).toBe(ENTERED.clientId)
+    expect(requests[0]!.form.get('client_secret')).toBe(ENTERED.clientSecret)
+  })
+
+  it.each([
+    ['unreadable JSON', '{'],
+    ['no client id', '{"clientSecret":"s"}']
+  ])('reads a stored client with %s as none', async (_label, value) => {
+    const { call } = await started({ google: undefined, stored: new Map([[CLIENT_KEY, value]]) })
+
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'none' })
+  })
+
+  it('removes the client: back to unconfigured, signed out, and nothing stored', async () => {
+    const stored = new Map([...storedClient(), ...storedSession()])
+    const { call, trayItems } = await started({ google: undefined, stored })
+
+    expect(await call(CLIENT_CHANNELS.setClient, null)).toEqual({ status: 'unconfigured' })
+
+    expect(stored.has(CLIENT_KEY)).toBe(false)
+    expect(stored.has(SESSION_KEY)).toBe(false)
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'none' })
+    expect(trayItems()).toEqual([{ label: 'Google sign-in is not configured', enabled: false }])
+  })
+
+  it('signs out when another client is entered while signed in', async () => {
+    const stored = new Map([...storedClient(), ...storedSession()])
+    const { call } = await started({ google: undefined, stored })
+
+    expect(await call(CLIENT_CHANNELS.setClient, { clientId: 'other-id' })).toEqual({ status: 'signed-out' })
+
+    expect(stored.has(SESSION_KEY)).toBe(false)
+    expect(JSON.parse(stored.get(CLIENT_KEY)!)).toEqual({ clientId: 'other-id' })
+  })
+
+  it('keeps the previous client when the session of the old one cannot be removed', async () => {
+    const stored = new Map([...storedClient(), ...storedSession()])
+    const { call, ctx } = await started({ google: undefined, stored })
+    vi.mocked(ctx.secrets.delete).mockImplementation(async (key) => {
+      if (key === SESSION_KEY) throw new Error('disk full')
+      stored.delete(key)
+    })
+
+    await expect(call(CLIENT_CHANNELS.setClient, { clientId: 'other-id' })).rejects.toThrow('disk full')
+
+    expect(JSON.parse(stored.get(CLIENT_KEY)!)).toEqual(ENTERED)
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'settings', clientId: ENTERED.clientId })
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'signed-in', email: 'ada@example.com' })
+  })
+
+  it('leaves the client unchanged when it cannot be stored', async () => {
+    const { call, ctx } = await started({ google: undefined })
+    vi.mocked(ctx.secrets.set).mockRejectedValueOnce(new Error('Encryption is not available'))
+
+    await expect(call(CLIENT_CHANNELS.setClient, ENTERED)).rejects.toThrow('Encryption is not available')
+
+    expect(await call(ACCOUNT_CHANNELS.account)).toEqual({ status: 'unconfigured' })
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'none' })
+  })
+
+  it("names Settings when Google refuses the entered client", async () => {
+    const stored = new Map([...storedClient(), ...storedSession()])
+    const { call } = await started({
+      google: undefined,
+      stored,
+      respond: () => ({ status: 401, body: { error: 'invalid_client' } })
+    })
+
+    await vi.waitFor(async () =>
+      expect(await call(ACCOUNT_CHANNELS.account)).toEqual({
+        status: 'signed-in',
+        email: 'ada@example.com',
+        error: 'Google refused the OAuth client set in Settings (invalid_client). Check its client id and secret.'
+      })
+    )
+  })
+
+  it('lets a client from the build win: Settings cannot set one, and a stored one is ignored', async () => {
+    const stored = storedClient()
+    const { call, ctx } = await started({ stored })
+
+    expect(await call(CLIENT_CHANNELS.client)).toEqual({ source: 'build' })
+    await expect(call(CLIENT_CHANNELS.setClient, { clientId: 'other-id' })).rejects.toThrow(
+      'This build has its own Google OAuth client, so it cannot be changed in Settings.'
+    )
+    expect(JSON.parse(stored.get(CLIENT_KEY)!)).toEqual(ENTERED)
+    await call(ACCOUNT_CHANNELS.signIn)
+    expect(ctx.signIn.mock.calls[0]![0]).toEqual(expect.objectContaining({ clientId: CLIENT.clientId }))
   })
 })

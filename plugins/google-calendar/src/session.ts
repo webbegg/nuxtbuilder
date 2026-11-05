@@ -5,8 +5,9 @@ import {
   type OAuthClient,
   type OAuthProvider
 } from '@nuxtbuilder/kit/main'
-import { ACCOUNT_CHANNELS, type GoogleAccount } from './account'
+import { ACCOUNT_CHANNELS, CLIENT_CHANNELS, type GoogleAccount, type GoogleClientSetting } from './account'
 import type { RuntimeDeps } from './deps'
+import { clientFromInput, storedClientFrom } from './options'
 import { GoogleUnreachable } from './unreachable'
 
 /** The part of the main context the session uses. */
@@ -16,7 +17,10 @@ export type GoogleSessionContext = Pick<
 >
 
 export interface GoogleSessionOptions extends Pick<RuntimeDeps, 'fetch' | 'now' | 'log'> {
-  /** The OAuth client; without one, sign-in is not possible and the account is `unconfigured`. */
+  /**
+   * The OAuth client from the build. Without one, a client entered in Settings is used, and
+   * without that the account is `unconfigured`.
+   */
   client?: OAuthClient
   /** Called after every change of the account (signed in, signed out, signing in). */
   onChange?: (account: GoogleAccount) => void
@@ -38,6 +42,11 @@ const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke'
  * `{ refreshToken, email }`. Signed-in users' sessions are stored there: do not change it.
  */
 const SESSION_KEY = 'session'
+/**
+ * The key of the OAuth client entered in Settings, in the plugin's secret store, holding the
+ * JSON `{ clientId, clientSecret? }`. Used only when the build has no client: do not change it.
+ */
+const CLIENT_KEY = 'oauth-client'
 
 export const SIGN_IN_LABEL = 'Sign in to Google…'
 const RESTART_SIGN_IN_LABEL = 'Restart Google sign-in…'
@@ -71,9 +80,7 @@ const GOOGLE: OAuthProvider<{ email: string }> = {
     if (!email) throw new Error('Google returned no account email. Try again.')
     return { email }
   },
-  storedIdentity: ({ email }) => (typeof email === 'string' ? { email } : undefined),
-  clientRefused: (code) =>
-    `Google refused this build's OAuth client (${code}). Check the plugin's clientId and clientSecret options.`
+  storedIdentity: ({ email }) => (typeof email === 'string' ? { email } : undefined)
 }
 
 /**
@@ -82,7 +89,8 @@ const GOOGLE: OAuthProvider<{ email: string }> = {
  * signed in across restarts, and clears the session when Google refuses to refresh it (revoked
  * or expired). Signing out also revokes the access at Google. While signed out, the plugin's
  * tray item reads "Sign in to Google…" and starts sign-in. Settings → General reads and changes
- * it through `ACCOUNT_CHANNELS`.
+ * it through `ACCOUNT_CHANNELS`. When the build has no OAuth client, Settings can enter one
+ * through `CLIENT_CHANNELS`; it is kept in the secret store under `CLIENT_KEY` and read at start.
  */
 export function registerGoogleSession(
   { handle, onStart, onResume, tray, signIn, secrets }: GoogleSessionContext,
@@ -114,11 +122,27 @@ export function registerGoogleSession(
     }
   }
 
+  /** The client entered in Settings that the session uses, if any. */
+  let settingsClient: OAuthClient | undefined
+  /** How many changes of it were started: the read at start yields to them. */
+  let settingsChanges = 0
+
+  const loadClient = async (): Promise<OAuthClient | undefined> => {
+    const before = settingsChanges
+    const loaded = storedClientFrom(await secrets.get(CLIENT_KEY))
+    if (settingsChanges === before) settingsClient = loaded
+    return loaded
+  }
+
   const session = createOAuthSession(
     { onStart, onResume, signIn, secrets },
     {
       provider: {
         ...GOOGLE,
+        clientRefused: (code) =>
+          settingsClient
+            ? `Google refused the OAuth client set in Settings (${code}). Check its client id and secret.`
+            : `Google refused this build's OAuth client (${code}). Check the plugin's clientId and clientSecret options.`,
         // Best effort: also revoke the app's access at Google.
         revoke: (token, { signal }) =>
           fetch(REVOKE_ENDPOINT, {
@@ -128,7 +152,7 @@ export function registerGoogleSession(
             signal
           })
       },
-      ...(client === undefined ? {} : { client }),
+      ...(client === undefined ? { loadClient } : { client }),
       secretKey: SESSION_KEY,
       fetch,
       now,
@@ -146,15 +170,61 @@ export function registerGoogleSession(
 
   /**
    * Signs in; starting again while a sign-in is under way cancels it and opens a fresh one.
-   * Without a client it rejects with the plugin's own message, which names the option to set,
+   * Without a client it rejects with the plugin's own message, which says where to set one,
    * rather than the kit's generic one.
    */
   const startSignIn = (): Promise<GoogleAccount> =>
-    client
-      ? session.signIn()
-      : Promise.reject(
-          new Error('Google sign-in is not configured: set the plugin\'s clientId option.')
+    session.account().status === 'unconfigured'
+      ? Promise.reject(
+          new Error(
+            'Google sign-in is not configured: add an OAuth client in Settings, or set the plugin\'s clientId option.'
+          )
         )
+      : session.signIn()
+
+  const clientSetting = (): GoogleClientSetting =>
+    client
+      ? { source: 'build' }
+      : settingsClient
+        ? { source: 'settings', clientId: settingsClient.clientId }
+        : { source: 'none' }
+
+  /** The changes of the client entered in Settings, one after another. */
+  let saving: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Stores the client entered in Settings (or removes it, `null`), then gives it to the session,
+   * which signs out a session of the previous client. When the session refuses (its stored
+   * session cannot be removed), the previous stored client is put back.
+   */
+  const setSettingsClient = (input: unknown): Promise<GoogleAccount> => {
+    if (client) {
+      return Promise.reject(new Error('This build has its own Google OAuth client, so it cannot be changed in Settings.'))
+    }
+    let next: OAuthClient | undefined
+    try {
+      next = input === null ? undefined : clientFromInput(input)
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    const change = saving.then(async () => {
+      const previous = await secrets.get(CLIENT_KEY).catch(() => undefined)
+      if (next) await secrets.set(CLIENT_KEY, JSON.stringify(next))
+      else await secrets.delete(CLIENT_KEY)
+      settingsChanges++
+      try {
+        const account = await session.setClient(next)
+        settingsClient = next
+        return account
+      } catch (error) {
+        // Best effort: the stored client goes back to the one the session still uses.
+        await (previous === undefined ? secrets.delete(CLIENT_KEY) : secrets.set(CLIENT_KEY, previous)).catch(() => {})
+        throw error
+      }
+    })
+    saving = change.catch(() => {})
+    return change
+  }
 
   const accessToken = async (options?: { refresh?: boolean }): Promise<string | undefined> => {
     try {
@@ -168,6 +238,8 @@ export function registerGoogleSession(
   handle(ACCOUNT_CHANNELS.account, () => session.account())
   handle(ACCOUNT_CHANNELS.signIn, () => startSignIn())
   handle(ACCOUNT_CHANNELS.signOut, () => session.signOut())
+  handle(CLIENT_CHANNELS.client, () => clientSetting())
+  handle(CLIENT_CHANNELS.setClient, (_event, input) => setSettingsClient(input))
 
   return { accessToken }
 }
