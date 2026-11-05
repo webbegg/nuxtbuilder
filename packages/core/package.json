@@ -36,6 +36,7 @@
     "@nuxt/ui": "^4.11.3",
     "@nuxtbuilder/kit": "workspace:*",
     "eslint-plugin-better-tailwindcss": "^4.7.0",
+    "reka-ui": "^2.10.5",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {

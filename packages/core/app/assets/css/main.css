@@ -67,3 +67,31 @@
     padding-inline-start: 5rem;
   }
 }
+
+/* Minimal scrollbars for every native scroller: thin, and the thumb shows only while the element
+   scrolls (`data-scrolling`, set by plugins/scroll-activity.client.ts), like <AppScrollArea>.
+   Only the -webkit- pseudo-elements: setting `scrollbar-width` or `scrollbar-color` would make
+   Chromium ignore them. */
+@layer base {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+    background-color: transparent;
+  }
+
+  [data-scrolling]::-webkit-scrollbar-thumb {
+    background-color: var(--ui-bg-accented);
+  }
+}
