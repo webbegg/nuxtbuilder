@@ -2,8 +2,15 @@
 // Registered with `ctx.addGeneralSettingsSection` in module.ts: the signed-in Google account
 // with Sign out, its calendars to select and how Google's special events show, or a Sign in button. It talks only to the plugin's
 // account and calendar channels; the main module owns the session (src/session.ts) and the
-// selection (src/sync.ts).
-import { ACCOUNT_CHANNELS, requestAccount, type GoogleAccount } from '../../account'
+// selection (src/sync.ts). When the build has no OAuth client, it takes one (client id and
+// secret) through the client channels; the main module stores it and never sends the secret back.
+import {
+  ACCOUNT_CHANNELS,
+  CLIENT_CHANNELS,
+  requestAccount,
+  type GoogleAccount,
+  type GoogleClientSetting
+} from '../../account'
 import {
   CALENDAR_CHANNELS,
   DEFAULT_SPECIAL_EVENTS,
@@ -55,8 +62,29 @@ async function loadCalendars(): Promise<void> {
   specialEvents.value = (await invokeCalendars<SpecialEvents>(CALENDAR_CHANNELS.specialEvents)) ?? DEFAULT_SPECIAL_EVENTS
 }
 
+/** Where the OAuth client comes from; the form shows unless the build has one. */
+const client = ref<GoogleClientSetting>()
+const clientForm = reactive({ clientId: '', clientSecret: '' })
+/** A client being saved or removed, and why the last change failed. */
+const { run: runClient, busy: savingClient, error: clientError } = useAsyncAction()
+
+const loadClient = async (): Promise<void> => {
+  client.value = (await useDesktop()?.invoke(CLIENT_CHANNELS.client)) as GoogleClientSetting | undefined
+}
+
+/** Saves the entered client (or removes it, `null`): the account follows right away. */
+const changeClient = (input: { clientId: string; clientSecret: string } | null) =>
+  runClient(async () => {
+    account.value = (await useDesktop()?.invoke(CLIENT_CHANNELS.setClient, input)) as GoogleAccount | undefined
+    clientForm.clientId = ''
+    clientForm.clientSecret = ''
+    calendars.value = []
+    await loadClient()
+  })
+
 async function load(): Promise<void> {
   try {
+    await loadClient()
     account.value = await invoke(ACCOUNT_CHANNELS.account)
     await loadCalendars()
   } catch (cause) {
@@ -137,7 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
         v-else-if="account?.status === 'unconfigured'"
         class="text-sm text-muted"
       >
-        Google sign-in is not configured in this build.
+        Google sign-in is not configured. Add an OAuth client below to sign in.
       </p>
       <p
         v-else
@@ -201,6 +229,66 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
       class="mt-2 text-sm text-error"
     >
       {{ error ?? selectionError ?? accountError }}
+    </p>
+
+    <div
+      v-if="client?.source === 'settings'"
+      class="mt-4 flex items-center justify-between gap-4 border-t border-default pt-4"
+    >
+      <p class="text-sm text-muted">
+        OAuth client <span class="font-mono text-default">{{ client.clientId }}</span>
+      </p>
+      <UButton
+        label="Remove client"
+        color="neutral"
+        variant="outline"
+        :loading="savingClient"
+        @click="changeClient(null)"
+      />
+    </div>
+
+    <form
+      v-else-if="client?.source === 'none'"
+      class="mt-4 space-y-3 border-t border-default pt-4"
+      @submit.prevent="changeClient({ ...clientForm })"
+    >
+      <p class="text-sm text-muted">
+        This build has no Google OAuth client. Create a "Desktop app" OAuth client in Google Cloud
+        Console, with the Google Calendar API enabled, and enter it here. The secret is stored
+        encrypted on this computer.
+      </p>
+      <UFormField
+        label="Client id"
+        required
+      >
+        <UInput
+          v-model="clientForm.clientId"
+          placeholder="…apps.googleusercontent.com"
+          autocomplete="off"
+          class="w-full"
+        />
+      </UFormField>
+      <UFormField label="Client secret">
+        <UInput
+          v-model="clientForm.clientSecret"
+          type="password"
+          autocomplete="off"
+          class="w-full"
+        />
+      </UFormField>
+      <UButton
+        type="submit"
+        label="Save client"
+        :loading="savingClient"
+        :disabled="clientForm.clientId.trim() === ''"
+      />
+    </form>
+
+    <p
+      v-if="clientError"
+      class="mt-2 text-sm text-error"
+    >
+      {{ clientError }}
     </p>
   </UCard>
 </template>
