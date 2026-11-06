@@ -135,10 +135,10 @@ onBeforeUnmount(() => {
       </UCard>
 
       <!-- Without today's events, the page's glance card (if any) still shows, as wide as the
-           dashboard's left column. -->
+           dashboard's left column and, on wide windows, as tall as the rest of the page. -->
       <div
         v-if="$slots.glance"
-        class="grid gap-6 lg:grid-cols-[1fr_1.2fr]"
+        class="grid gap-6 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
         data-test="agenda-glance-signed-out"
       >
         <slot name="glance" />
@@ -147,9 +147,11 @@ onBeforeUnmount(() => {
 
     <div
       v-else-if="signedIn && today"
-      class="grid gap-6 lg:flex-1 lg:grid-cols-[1fr_1.2fr]"
+      class="grid gap-6 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
     >
-      <div class="space-y-6">
+      <!-- The columns never grow to fit their content, so the glance card cannot widen the left
+           one; a glance card with `flex-1` fills the column below Now / Next. -->
+      <div class="flex min-w-0 flex-col gap-6">
         <NowCard
           :today="today"
           :tomorrow="tomorrow"

@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { createGithubMain, type GithubMainDependencies } from './main'
+import { GH_ARGS } from './gh'
+
+const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/' } }
+const GH = '/opt/local/bin/gh'
+const URL_1 = 'https://github.com/acme/web/pull/1'
+
+const ANSWER = {
+  data: {
+    toReview: {
+      nodes: [
+        {
+          number: 1,
+          title: 'Review me',
+          url: URL_1,
+          updatedAt: '2026-11-06T08:00:00Z',
+          repository: { nameWithOwner: 'acme/web' },
+          author: { login: 'dana' },
+          reviewDecision: 'REVIEW_REQUIRED',
+          commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] }
+        }
+      ]
+    },
+    mine: { nodes: [] }
+  }
+}
+
+async function setup(gh: Partial<GithubMainDependencies['gh']> = {}) {
+  const ctx = fakeDesktopMainContext()
+  const run = vi.fn(async () => JSON.stringify(ANSWER))
+  await createGithubMain({ gh: { find: async () => GH, run, ...gh } })(ctx)
+  const call = (channel: string, ...args: unknown[]) => {
+    const handler = ctx.handlers.get(channel)
+    if (!handler) throw new Error(`no handler on ${channel}`)
+    return handler(EVENT, ...args)
+  }
+  return { ctx, call, run }
+}
+
+describe('github pull-requests channel', () => {
+  it('runs the query with the installed gh and lists both searches', async () => {
+    const { call, run } = await setup()
+
+    expect(await call('plugin:github:pull-requests')).toEqual({
+      source: 'gh',
+      toReview: [
+        {
+          url: URL_1,
+          repo: 'acme/web',
+          number: 1,
+          title: 'Review me',
+          author: 'dana',
+          updatedAt: '2026-11-06T08:00:00Z',
+          review: 'review_required',
+          checks: 'pass'
+        }
+      ],
+      mine: []
+    })
+    expect(run).toHaveBeenCalledWith(GH, [...GH_ARGS])
+  })
+
+  it('answers source none without running anything when gh is not installed', async () => {
+    const run = vi.fn()
+    const { call } = await setup({ find: async () => undefined, run })
+
+    expect(await call('plugin:github:pull-requests')).toEqual({ source: 'none' })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('names the first line of a gh failure and how to sign in', async () => {
+    const { call } = await setup({
+      run: async () => {
+        throw new Error('To get started with GitHub CLI, please run:  gh auth login\nmore')
+      }
+    })
+
+    await expect(call('plugin:github:pull-requests')).rejects.toThrow(
+      'The GitHub CLI could not list your pull requests (To get started with GitHub CLI, please run:  gh auth login). Sign in with `gh auth login`.'
+    )
+  })
+
+  it('refuses an answer that is not JSON', async () => {
+    const { call } = await setup({ run: async () => 'not json' })
+
+    await expect(call('plugin:github:pull-requests')).rejects.toThrow('The GitHub CLI did not answer JSON.')
+  })
+})
+
+describe('github open channel', () => {
+  it('opens a github.com pull request URL in the browser', async () => {
+    const { ctx, call } = await setup()
+
+    await call('plugin:github:open', URL_1)
+    expect(ctx.openedUrls).toEqual([URL_1])
+  })
+
+  it('refuses anything else, opening nothing', async () => {
+    const { ctx, call } = await setup()
+
+    for (const url of ['https://evil.example/acme/web/pull/1', 'file:///etc/passwd', 42]) {
+      await expect(call('plugin:github:open', url)).rejects.toThrow(
+        'Plugin "github" cannot open the pull request: that is not a GitHub pull request URL.'
+      )
+    }
+    expect(ctx.openedUrls).toEqual([])
+  })
+})
