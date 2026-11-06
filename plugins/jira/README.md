@@ -3,7 +3,12 @@
 The open Jira Cloud tickets assigned to you, for an app page such as Indaface's Home.
 
 - `<JiraTickets>`: a card listing the tickets (`assignee = currentUser() AND statusCategory != Done`,
-  most important first, at most 50). Clicking one opens it in the browser.
+  at most 50, the most recently updated). Clicking one opens it in the browser.
+- **Order**: by each project's board (`/rest/agile/1.0/board?projectKeyOrId=…`, its own board or
+  else the first listed, then its `configuration`): the last column first, the most recently
+  updated first within a column, and the tickets in the board's done column (its last column with
+  statuses, as Jira treats it) left out. Boards are read once per connection. Without a board, when
+  it cannot be read, or from the Atlassian CLI: in progress before to do, then the latest update.
 - **Settings → General → Jira**: your site (`https://your-team.atlassian.net`), account email and a
   classic API token from [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
   Connect checks them with Jira (`/rest/api/3/myself`) before storing anything. The token is kept in

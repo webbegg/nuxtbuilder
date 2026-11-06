@@ -3,9 +3,21 @@
 // sit side by side and a red line marks now. All-day events, and special events that start before
 // the day or end after it, are bands above the grid; special events within the day are muted.
 // A Today / Tomorrow toggle switches to tomorrow on its own once today's regular events are over.
-// Join is for today's events only.
+// Join is for today's events only. The `overlay` slot draws over the grid, such as the planner's
+// free spots: it gets the day shown and its free blocks (from now on, today) placed on the grid.
 import { startOfNextLocalDay, type AgendaTimedEvent, type TodayAgenda } from '../../agenda'
-import { HOUR, clockHour, isDayDone, lanes, splitDay, type Band } from '../../day-view'
+import {
+  HOUR,
+  clockHour,
+  daySummary,
+  eventBox,
+  freeSpots,
+  isDayDone,
+  lanes,
+  splitDay,
+  type Band,
+  type FreeSpot
+} from '../../day-view'
 import { dayLabel, time } from './format'
 
 const props = defineProps<{
@@ -17,6 +29,7 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ join: [id: string] }>()
+defineSlots<{ overlay?: (props: { day: number, spots: FreeSpot[] }) => unknown }>()
 
 /** The least height of an hour; it grows to fill the space the grid has. */
 const MIN_HOUR_PX = 56
@@ -36,7 +49,8 @@ watch(() => props.todayStart, () => {
 })
 const isToday = computed(() => tab.value === 'today')
 const day = computed(() => (isToday.value ? props.todayStart : startOfNextLocalDay(props.todayStart)))
-const view = computed(() => splitDay((isToday.value ? props.today : props.tomorrow) ?? { allDay: [], timed: [] }, day.value))
+const agenda = computed(() => (isToday.value ? props.today : props.tomorrow) ?? { allDay: [], timed: [] })
+const view = computed(() => splitDay(agenda.value, day.value))
 
 // Where a time sits within the day, in clock hours (clipped to the day).
 const hourOf = (at: number) => clockHour(at, day.value)
@@ -57,10 +71,13 @@ const hourPx = computed(() =>
   Math.max(MIN_HOUR_PX, Math.floor((scrollerHeight.value - PAD_PX) / hours.value.length))
 )
 const top = (at: number) => (hourOf(at) - range.value.from) * hourPx.value
-const height = (event: AgendaTimedEvent) => Math.max(22, (hourOf(event.end) - hourOf(event.start)) * hourPx.value - 2)
+const box = (event: AgendaTimedEvent) => eventBox(event, top)
 
 const blocks = computed(() => lanes(view.value.grid))
 const nowTop = computed(() => (isToday.value ? top(props.now) : undefined))
+const spots = computed(() =>
+  freeSpots(daySummary(agenda.value.timed, day.value, isToday.value ? props.now : day.value).free, view.value.grid, top)
+)
 
 const blockClass = (event: AgendaTimedEvent) => {
   if (event.special) return 'border-dashed border-muted bg-elevated/40 text-muted'
@@ -181,8 +198,8 @@ onBeforeUnmount(() => observer?.disconnect())
           class="absolute overflow-hidden rounded-md border-l-4 px-2 py-1 text-xs"
           :class="blockClass(event)"
           :style="{
-            top: `${top(event.start) + 1}px`,
-            height: `${height(event)}px`,
+            top: `${box(event).top}px`,
+            height: `${box(event).height}px`,
             left: `calc(${(lane / count) * 100}% + 2px)`,
             width: `calc(${100 / count}% - 4px)`
           }"
@@ -220,6 +237,12 @@ onBeforeUnmount(() => observer?.disconnect())
             />
           </div>
         </div>
+
+        <slot
+          name="overlay"
+          :day="day"
+          :spots="spots"
+        />
 
         <div
           v-if="nowTop !== undefined && nowTop >= 0 && nowTop <= hours.length * hourPx"

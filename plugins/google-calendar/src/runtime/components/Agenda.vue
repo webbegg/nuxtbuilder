@@ -5,7 +5,9 @@
 // module pushes only to the plugin's own pages, so this reads by invoke: on mount, on window focus
 // and every 30 seconds, which also moves the finished, now and next marks along. The `glance`
 // slot replaces the day at a glance card, such as with Indaface's Jira tickets; it still shows,
-// in the left column's width, while the account is signed out or the agenda failed to load.
+// in the left column's width, while the account is signed out or the agenda failed to load. The
+// `grid-overlay` slot draws over the hour grid, with the day shown and its free spots (`FreeSpot`
+// from `day-view`: free blocks from now on today, in pixels), such as the planner's drop targets.
 import { ACCOUNT_CHANNELS, requestAccount, type AccountChannel, type GoogleAccount } from '../../account'
 import { AGENDA_CHANNELS, startOfLocalDay, startOfNextLocalDay, type AgendaChannel, type TodayAgenda } from '../../agenda'
 import { isDayDone } from '../../day-view'
@@ -183,7 +185,17 @@ onBeforeUnmount(() => {
           :now="now"
           :busy="busy"
           @join="join"
-        />
+        >
+          <template
+            v-if="$slots['grid-overlay']"
+            #overlay="overlay"
+          >
+            <slot
+              name="grid-overlay"
+              v-bind="overlay"
+            />
+          </template>
+        </HourGrid>
       </div>
     </div>
 

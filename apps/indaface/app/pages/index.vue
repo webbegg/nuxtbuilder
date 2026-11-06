@@ -26,10 +26,16 @@ onBeforeUnmount(() => clearInterval(timer))
     <template #body>
       <!-- The day dashboard (Now / Next, hour grid) from the google-calendar plugin, with the Jira
            tickets and GitHub pull requests (<WorkPanel>) in place of its day at a glance, shown even
-           when signed out of Google. -->
+           when signed out of Google. The planner plugin makes their rows draggable onto the hour
+           grid's free spots, where it draws the plan. -->
       <GoogleCalendarAgenda>
         <template #glance>
-          <WorkPanel />
+          <PlannerDragSource class="flex flex-col lg:min-h-64 lg:flex-1">
+            <WorkPanel />
+          </PlannerDragSource>
+        </template>
+        <template #grid-overlay="{ spots }">
+          <PlannerOverlay :spots="spots" />
         </template>
       </GoogleCalendarAgenda>
     </template>

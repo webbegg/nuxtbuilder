@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boardColumnsFrom,
+  boardIdFrom,
   browseUrl,
   connectProblem,
   emailProblem,
   isTicketKey,
   normalizeSite,
+  orderTickets,
+  projectOf,
   siteFromIssues,
   siteProblem,
   ticketsFrom,
-  tokenProblem
+  tokenProblem,
+  type JiraTicket
 } from './jira'
 
 const issue = (key: string, fields: Record<string, unknown> = {}) => ({
@@ -116,6 +121,16 @@ describe('ticketsFrom', () => {
     ])
   })
 
+  it('reads the status id and when the ticket was last updated', () => {
+    const [ticket] = ticketsFrom([
+      issue('IND-5', {
+        status: { id: '3', name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+        updated: '2026-11-05T10:22:33.123+0100'
+      })
+    ])
+    expect(ticket).toMatchObject({ key: 'IND-5', statusId: '3', updated: '2026-11-05T10:22:33.123+0100' })
+  })
+
   it('answers no tickets for anything that is not a list of issues', () => {
     expect(ticketsFrom(undefined)).toEqual([])
     expect(ticketsFrom({ errorMessages: ['bad'] })).toEqual([])
@@ -144,5 +159,88 @@ describe('ticket keys and links', () => {
     )
     expect(siteFromIssues({ issues: [issue('IND-1')] })).toBe('https://acme.atlassian.net')
     expect(siteFromIssues([{ key: 'IND-1' }])).toBeUndefined()
+  })
+})
+
+describe('boards', () => {
+  it('reads a board\'s columns in order, as the ids of their statuses, without empty columns', () => {
+    const configuration = {
+      id: 7,
+      columnConfig: {
+        columns: [
+          { name: 'Backlog', statuses: [] },
+          { name: 'To Do', statuses: [{ id: '10000', self: 'x' }] },
+          { name: 'In Progress', statuses: [{ id: '3' }, { id: '10004' }] },
+          { name: 'Done', statuses: [{ id: '10001' }, { id: 5 }] }
+        ]
+      }
+    }
+    expect(boardColumnsFrom(configuration)).toEqual([['10000'], ['3', '10004'], ['10001']])
+    expect(boardColumnsFrom({})).toEqual([])
+    expect(boardColumnsFrom(null)).toEqual([])
+  })
+
+  it('takes the project\'s own board, else the first board listed', () => {
+    const boards = {
+      values: [
+        { id: 4, location: { projectKey: 'OPS' } },
+        { id: 9, location: { projectKey: 'IND' } }
+      ]
+    }
+    expect(boardIdFrom(boards, 'IND')).toBe(9)
+    expect(boardIdFrom(boards, 'WEB')).toBe(4)
+    expect(boardIdFrom({ values: [] }, 'IND')).toBeUndefined()
+    expect(boardIdFrom({ values: [{ id: 'x' }] }, 'IND')).toBeUndefined()
+  })
+
+  it('reads a ticket\'s project from its key', () => {
+    expect(projectOf('IND-142')).toBe('IND')
+    expect(projectOf('A2B-7')).toBe('A2B')
+  })
+})
+
+describe('orderTickets', () => {
+  const ticket = (key: string, statusId: string, updated: string, statusCategory: JiraTicket['statusCategory'] = 'new'): JiraTicket => ({
+    key,
+    summary: key,
+    status: statusId,
+    statusCategory,
+    statusId,
+    updated
+  })
+  // To Do, In Progress, In Review, Done.
+  const board = [['1'], ['3'], ['4'], ['5']]
+  const keys = (tickets: JiraTicket[]) => tickets.map((t) => t.key)
+
+  it('lists the last column of the board first, and the most recently updated first within a column', () => {
+    const tickets = [
+      ticket('IND-1', '1', '2026-11-05T09:00:00.000+0000'),
+      ticket('IND-2', '3', '2026-11-04T09:00:00.000+0000'),
+      ticket('IND-3', '4', '2026-11-01T09:00:00.000+0000'),
+      ticket('IND-4', '3', '2026-11-05T09:00:00.000+0100'),
+      ticket('IND-5', '1', '2026-11-06T09:00:00.000+0000')
+    ]
+    expect(keys(orderTickets(tickets, new Map([['IND', board]])))).toEqual(['IND-3', 'IND-4', 'IND-2', 'IND-5', 'IND-1'])
+  })
+
+  it('hides the tickets in the board\'s done column', () => {
+    const tickets = [ticket('IND-1', '5', '2026-11-05T09:00:00.000+0000'), ticket('IND-2', '1', '2026-11-05T09:00:00.000+0000')]
+    expect(keys(orderTickets(tickets, new Map([['IND', board]])))).toEqual(['IND-2'])
+  })
+
+  it('without a board, or off it, lists the tickets in progress before the ones to do', () => {
+    const tickets = [
+      ticket('OPS-1', '1', '2026-11-06T09:00:00.000+0000', 'new'),
+      ticket('OPS-2', '3', '2026-11-01T09:00:00.000+0000', 'indeterminate'),
+      ticket('IND-9', '77', '2026-11-02T09:00:00.000+0000', 'indeterminate')
+    ]
+    expect(keys(orderTickets(tickets, new Map([['IND', board]])))).toEqual(['IND-9', 'OPS-2', 'OPS-1'])
+  })
+
+  it('puts the tickets without an update date last, and does not change the list it is given', () => {
+    const tickets = [{ key: 'IND-1', summary: '', status: '', statusCategory: 'new' as const }, ticket('IND-2', '1', '2026-11-01T09:00:00.000+0000')]
+    const copy = structuredClone(tickets)
+    expect(keys(orderTickets(tickets, new Map()))).toEqual(['IND-2', 'IND-1'])
+    expect(tickets).toEqual(copy)
   })
 })

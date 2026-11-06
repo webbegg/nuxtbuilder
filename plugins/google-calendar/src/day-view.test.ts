@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgendaTimedEvent, AgendaStatus } from './agenda'
-import { clockHour, daySummary, duration, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
+import { MIN_EVENT_PX, clockHour, daySummary, duration, eventBox, freeSpots, greeting, isDayDone, lanes, nowCard, splitDay } from './day-view'
 
 // TZ is Europe/Madrid (vitest.config.ts): 2026-11-04 is UTC+1.
 const MINUTE = 60_000
@@ -231,5 +231,42 @@ describe('google-calendar day view: where a time sits on the day', () => {
     expect(clockHour(at(-2), DAY)).toBe(0)
     expect(clockHour(NEXT_DAY, DAY)).toBe(24)
     expect(clockHour(at(26), DAY)).toBe(24)
+  })
+})
+
+describe('google-calendar day view: free spots on the hour grid', () => {
+  // 60 px an hour from 8:00, as the grid lays out a day.
+  const top = (at_: number) => (clockHour(at_, DAY) - 8) * 60
+
+  it('draws an event 1 px below its start and 2 px shorter, never under the least height', () => {
+    expect(eventBox(timed('a', at(9), at(10)), top)).toEqual({ top: 61, height: 58 })
+    expect(eventBox(timed('b', at(9), at(9, 15)), top)).toEqual({ top: 61, height: MIN_EVENT_PX })
+  })
+
+  it('places each free block between the events around it', () => {
+    const free = daySummary([timed('a', at(10), at(11))], DAY, DAY).free
+    expect(freeSpots(free, [timed('a', at(10), at(11))], top)).toEqual([
+      { start: at(9), end: at(10), top: 61, height: 58 },
+      { start: at(11), end: at(18), top: 181, height: 418 }
+    ])
+  })
+
+  it('starts a spot below a short event drawn taller than its time, with a gap', () => {
+    const events = [timed('a', at(9), at(10)), timed('b', at(10), at(10, 15)), timed('c', at(10, 45), at(12))]
+    const [spot] = freeSpots(daySummary(events, DAY, DAY).free, events, top)
+    // The 15-minute event is drawn from 121 px to 143 px, so the spot starts at 145 px, not 136 px.
+    expect(spot).toEqual({ start: at(10, 15), end: at(10, 45), top: 121 + MIN_EVENT_PX + 2, height: 165 - 1 - 145 })
+  })
+
+  it('ignores events that end after the spot starts', () => {
+    const events = [timed('a', at(12), at(12, 10))]
+    const [spot] = freeSpots([[at(9), at(12)]], events, top)
+    expect(spot).toEqual({ start: at(9), end: at(12), top: 61, height: 178 })
+  })
+
+  it('never gives a spot a negative height', () => {
+    const events = [timed('a', at(9), at(9, 5))]
+    const [spot] = freeSpots([[at(9, 5), at(9, 20)]], events, top)
+    expect(spot!.height).toBe(0)
   })
 })

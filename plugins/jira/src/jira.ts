@@ -36,6 +36,10 @@ export interface JiraTicket {
   /** The status name, such as `In Progress`. */
   status: string
   statusCategory: StatusCategory
+  /** The status id, which a board's columns map. */
+  statusId?: string
+  /** When the ticket was last updated, as Jira writes it (`2026-11-05T10:22:33.123+0100`). */
+  updated?: string
   priority?: string
   /** The issue type name, such as `Bug`. */
   type?: string
@@ -47,12 +51,11 @@ export interface JiraTicket {
  */
 export type JiraTicketList = { source: 'api' | 'cli'; tickets: JiraTicket[] } | { source: 'none' }
 
-/** The tickets listed: assigned to the user and not done, most important first. */
-export const OPEN_TICKETS_JQL =
-  'assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, updated DESC'
+/** The tickets listed: assigned to the user and not done, the most recently updated first. */
+export const OPEN_TICKETS_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
 
 /** The issue fields a search asks for (Jira answers only ids without them). */
-export const TICKET_FIELDS = ['summary', 'status', 'priority', 'issuetype'] as const
+export const TICKET_FIELDS = ['summary', 'status', 'priority', 'issuetype', 'updated'] as const
 
 /** The most tickets listed. */
 export const MAX_TICKETS = 50
@@ -132,6 +135,8 @@ function ticketFrom(value: unknown): JiraTicket | undefined {
   const fields = record(issue.fields) ?? {}
   const status = record(fields.status)
   const category = text(record(status?.statusCategory)?.key) as StatusCategory | undefined
+  const statusId = text(status?.id)
+  const updated = text(fields.updated)
   const priority = text(record(fields.priority)?.name)
   const type = text(record(fields.issuetype)?.name)
   return {
@@ -139,6 +144,8 @@ function ticketFrom(value: unknown): JiraTicket | undefined {
     summary: text(fields.summary) ?? '',
     status: text(status?.name) ?? '',
     statusCategory: category && CATEGORIES.includes(category) ? category : 'unknown',
+    ...(statusId !== undefined && { statusId }),
+    ...(updated !== undefined && { updated }),
     ...(priority !== undefined && { priority }),
     ...(type !== undefined && { type })
   }
@@ -155,4 +162,55 @@ export function siteFromIssues(answer: unknown): string | undefined {
     if (self?.startsWith('https://')) return normalizeSite(self)
   }
   return undefined
+}
+
+/** The project of a ticket key: `IND` for `IND-142`. */
+export const projectOf = (key: string): string => key.slice(0, key.lastIndexOf('-'))
+
+/**
+ * The board a project's tickets are ordered by, from a board list answer
+ * (`/rest/agile/1.0/board?projectKeyOrId=…`): the one located in the project, else the first.
+ */
+export function boardIdFrom(answer: unknown, project: string): number | undefined {
+  const values = record(answer)?.values
+  const boards = (Array.isArray(values) ? values : []).flatMap((value) => {
+    const board = record(value)
+    return board && typeof board.id === 'number' ? [{ id: board.id, project: text(record(board.location)?.projectKey) }] : []
+  })
+  return (boards.find((board) => board.project === project) ?? boards[0])?.id
+}
+
+/**
+ * A board's columns in order, each as the ids of the statuses mapped to it, from its configuration
+ * (`/rest/agile/1.0/board/{id}/configuration`). Columns without statuses are left out, so the last
+ * one is the board's done column, as Jira treats it.
+ */
+export function boardColumnsFrom(answer: unknown): string[][] {
+  const columns = record(record(answer)?.columnConfig)?.columns
+  return (Array.isArray(columns) ? columns : []).flatMap((column) => {
+    const statuses = record(column)?.statuses
+    const ids = (Array.isArray(statuses) ? statuses : []).flatMap((status) => text(record(status)?.id) ?? [])
+    return ids.length > 0 ? [ids] : []
+  })
+}
+
+/** How far along a ticket is off a board: in progress halfway, to do (or unknown) at the start. */
+const CATEGORY_PROGRESS: Record<StatusCategory, number> = { new: 0, indeterminate: 0.5, done: 1, unknown: 0 }
+
+/**
+ * The tickets in working order. On its project's board (`boards`: project → columns), a ticket is as
+ * far along as its column: the last column first, and the board's done column left out. Off a board,
+ * the ones in progress come before the ones to do. Within each step, the most recently updated first.
+ */
+export function orderTickets(tickets: readonly JiraTicket[], boards: ReadonlyMap<string, string[][]>): JiraTicket[] {
+  const ranked = tickets.flatMap((ticket) => {
+    const columns = boards.get(projectOf(ticket.key)) ?? []
+    const column = ticket.statusId === undefined ? -1 : columns.findIndex((ids) => ids.includes(ticket.statusId!))
+    if (column >= 0 && columns.length > 1 && column === columns.length - 1) return []
+    const progress = column >= 0 && columns.length > 1 ? column / (columns.length - 1) : CATEGORY_PROGRESS[ticket.statusCategory]
+    const updated = ticket.updated === undefined ? Number.NaN : Date.parse(ticket.updated)
+    // Without a date it goes last.
+    return [{ ticket, progress, updated: Number.isNaN(updated) ? 0 : updated }]
+  })
+  return ranked.sort((a, b) => b.progress - a.progress || b.updated - a.updated).map(({ ticket }) => ticket)
 }

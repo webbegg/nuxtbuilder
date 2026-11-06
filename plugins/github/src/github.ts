@@ -29,6 +29,10 @@ export interface PullRequest {
   updatedAt: string
   review: ReviewState
   checks: ChecksState
+  /** The reviewers whose latest review approves. */
+  approvals: number
+  /** The conversation's comments plus the review threads on the code. */
+  comments: number
 }
 
 export interface PullRequests {
@@ -55,6 +59,9 @@ const PULL_REQUEST_FIELDS = `... on PullRequest {
       repository { nameWithOwner }
       author { login }
       reviewDecision
+      latestOpinionatedReviews(first: 100) { nodes { state } }
+      comments { totalCount }
+      reviewThreads { totalCount }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     }`
 
@@ -91,6 +98,10 @@ const CHECKS_STATES: Record<string, ChecksState> = {
 type Json = Record<string, unknown>
 const object = (value: unknown): Json => (typeof value === 'object' && value !== null ? (value as Json) : {})
 const string = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+const count = (value: unknown): number => {
+  const total = object(value).totalCount
+  return typeof total === 'number' ? total : 0
+}
 
 function pullRequestFrom(value: unknown): PullRequest | undefined {
   const node = object(value)
@@ -101,6 +112,7 @@ function pullRequestFrom(value: unknown): PullRequest | undefined {
   if (typeof title !== 'string' || typeof updatedAt !== 'string') return undefined
   const commits = object(node.commits).nodes
   const lastCommit = Array.isArray(commits) ? object(object(commits.at(-1)).commit) : {}
+  const reviews = object(node.latestOpinionatedReviews).nodes
   return {
     url,
     repo,
@@ -109,7 +121,9 @@ function pullRequestFrom(value: unknown): PullRequest | undefined {
     author: string(object(node.author).login) ?? 'ghost',
     updatedAt,
     review: REVIEW_STATES[string(node.reviewDecision) ?? ''] ?? 'none',
-    checks: CHECKS_STATES[string(object(lastCommit.statusCheckRollup).state) ?? ''] ?? 'none'
+    checks: CHECKS_STATES[string(object(lastCommit.statusCheckRollup).state) ?? ''] ?? 'none',
+    approvals: Array.isArray(reviews) ? reviews.filter((review) => object(review).state === 'APPROVED').length : 0,
+    comments: count(node.comments) + count(node.reviewThreads)
   }
 }
 
@@ -146,13 +160,21 @@ const WAITING_REASONS: Record<Exclude<ReviewState, 'changes_requested'>, string>
   none: 'open'
 }
 
-/** The pull requests grouped by who has to act next. */
+/** A lane's rows, the latest update first (an unreadable date last). */
+function latestFirst(rows: LaneRow[]): LaneRow[] {
+  const time = (row: LaneRow) => Date.parse(row.pr.updatedAt) || 0
+  return rows.sort((a, b) => time(b) - time(a))
+}
+
+/** The pull requests grouped by who has to act next, each lane the latest update first. */
 export function lanes({ toReview, mine }: PullRequests): Lanes {
   return {
-    yourMove: [
+    yourMove: latestFirst([
       ...toReview.map((pr) => ({ pr, mine: false, reason: `review for ${pr.author}` })),
       ...mine.filter((pr) => pr.review === 'changes_requested').map((pr) => ({ pr, mine: true, reason: 'changes requested' }))
-    ],
-    waiting: mine.flatMap((pr) => (pr.review === 'changes_requested' ? [] : [{ pr, mine: true, reason: WAITING_REASONS[pr.review] }]))
+    ]),
+    waiting: latestFirst(
+      mine.flatMap((pr) => (pr.review === 'changes_requested' ? [] : [{ pr, mine: true, reason: WAITING_REASONS[pr.review] }]))
+    )
   }
 }

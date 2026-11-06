@@ -1,16 +1,21 @@
 import { defineDesktopMain, errorMessage, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
 import { ACLI_SEARCH_ARGS, findInstalledAcli, runProgram, type RunProgram } from './acli'
-import { checkCredentials, searchOpenTickets, type JiraCredentials } from './api'
+import { boardConfiguration, checkCredentials, listBoards, searchOpenTickets, type JiraCredentials } from './api'
 import {
   JIRA_CHANNELS,
+  boardColumnsFrom,
+  boardIdFrom,
   browseUrl,
   connectProblem,
   isTicketKey,
   normalizeSite,
+  orderTickets,
+  projectOf,
   siteFromIssues,
   ticketsFrom,
   type JiraConnectRequest,
   type JiraConnection,
+  type JiraTicket,
   type JiraTicketList
 } from './jira'
 
@@ -41,6 +46,28 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
   defineDesktopMain(({ handle, secrets, storage, openExternal }) => {
     /** The site the Atlassian CLI last listed tickets from, to open them there. */
     let cliSite: string | undefined
+    /** Project → its board's columns, read once per connection; none when it has no board. */
+    const boards = new Map<string, string[][]>()
+
+    /** A project's board columns; none when it has no board or it cannot be read (then read again next time). */
+    async function boardColumns(current: JiraCredentials, project: string): Promise<string[][]> {
+      const known = boards.get(project)
+      if (known) return known
+      try {
+        const board = boardIdFrom(await listBoards(fetch, current, project), project)
+        const columns = board === undefined ? [] : boardColumnsFrom(await boardConfiguration(fetch, current, board))
+        boards.set(project, columns)
+        return columns
+      } catch {
+        return []
+      }
+    }
+
+    async function ordered(current: JiraCredentials, tickets: JiraTicket[]): Promise<JiraTicket[]> {
+      const projects = [...new Set(tickets.map((ticket) => projectOf(ticket.key)))]
+      const columns = await Promise.all(projects.map((project) => boardColumns(current, project)))
+      return orderTickets(tickets, new Map(projects.map((project, index) => [project, columns[index]!])))
+    }
 
     async function credentials(): Promise<JiraCredentials | undefined> {
       const [stored, token] = await Promise.all([storage.get(CONNECTION_KEY), secrets.get(TOKEN_SECRET)])
@@ -66,12 +93,14 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
       await checkCredentials(fetch, checked)
       await secrets.set(TOKEN_SECRET, checked.token)
       await storage.set(CONNECTION_KEY, { site: checked.site, email: checked.email })
+      boards.clear()
       return connection()
     })
 
     handle(JIRA_CHANNELS.disconnect, async () => {
       await secrets.delete(TOKEN_SECRET)
       await storage.delete(CONNECTION_KEY)
+      boards.clear()
       return connection()
     })
 
@@ -95,13 +124,14 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
         throw new Error('The Atlassian CLI did not answer JSON.', { cause })
       }
       cliSite = siteFromIssues(answer) ?? cliSite
-      return { source: 'cli', tickets: ticketsFrom(answer) }
+      // The CLI reads no boards: in progress before to do, in the search's order (latest update first).
+      return { source: 'cli', tickets: orderTickets(ticketsFrom(answer), new Map()) }
     }
 
     handle(JIRA_CHANNELS.tickets, async (): Promise<JiraTicketList> => {
       const current = await credentials()
       if (!current) return cliTickets()
-      return { source: 'api', tickets: ticketsFrom(await searchOpenTickets(fetch, current)) }
+      return { source: 'api', tickets: await ordered(current, ticketsFrom(await searchOpenTickets(fetch, current))) }
     })
 
     handle(JIRA_CHANNELS.open, async (_event, key) => {
