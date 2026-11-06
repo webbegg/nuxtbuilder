@@ -23,8 +23,32 @@ const issue = (key: string, site = SITE) => ({
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-/** A Jira site that accepts `TOKEN` for `EMAIL` and lists `keys`; every request is recorded. */
-function fakeJira(keys = ['IND-1', 'IND-2']) {
+/** A board of the IND project: To Do (status 1), In Progress (3), In Review (4), Done (5). */
+const IND_BOARD = {
+  boards: { values: [{ id: 9, type: 'kanban', location: { projectKey: 'IND' } }], isLast: true },
+  configuration: {
+    id: 9,
+    columnConfig: {
+      columns: [
+        { name: 'To Do', statuses: [{ id: '1' }] },
+        { name: 'In Progress', statuses: [{ id: '3' }] },
+        { name: 'In Review', statuses: [{ id: '4' }] },
+        { name: 'Done', statuses: [{ id: '5' }] }
+      ]
+    }
+  }
+}
+
+const onBoard = (key: string, statusId: string, updated: string) => ({
+  ...issue(key),
+  fields: { ...issue(key).fields, status: { id: statusId, name: `Status ${statusId}`, statusCategory: { key: 'indeterminate' } }, updated }
+})
+
+/**
+ * A Jira site that accepts `TOKEN` for `EMAIL` and lists `keys` (or `issues`), with the IND board
+ * when `board` is set; every request is recorded.
+ */
+function fakeJira(keys = ['IND-1', 'IND-2'], { issues, board = false }: { issues?: unknown[]; board?: boolean } = {}) {
   const requests: Array<{ url: string; init: RequestInit }> = []
   const fetch = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = String(input)
@@ -32,7 +56,9 @@ function fakeJira(keys = ['IND-1', 'IND-2']) {
     const headers = new Headers(init.headers)
     if (headers.get('authorization') !== AUTHORIZATION) return json({ errorMessages: ['nope'] }, 401)
     if (url === `${SITE}/rest/api/3/myself`) return json({ accountId: 'a1', emailAddress: EMAIL })
-    if (url === `${SITE}/rest/api/3/search/jql`) return json({ issues: keys.map((key) => issue(key)), isLast: true })
+    if (url === `${SITE}/rest/api/3/search/jql`) return json({ issues: issues ?? keys.map((key) => issue(key)), isLast: true })
+    if (board && url === `${SITE}/rest/agile/1.0/board?projectKeyOrId=IND`) return json(IND_BOARD.boards)
+    if (board && url === `${SITE}/rest/agile/1.0/board/9/configuration`) return json(IND_BOARD.configuration)
     return new Response('<html>not found</html>', { status: 404, headers: { 'content-type': 'text/html' } })
   })
   return { fetch: fetch as unknown as typeof globalThis.fetch, requests, mock: fetch }
@@ -142,15 +168,61 @@ describe('jira tickets channel, with an API token', () => {
         { key: 'OPS-3', summary: 'Summary of OPS-3', status: 'To Do', statusCategory: 'new', priority: 'Medium', type: 'Task' }
       ]
     })
-    const search = jira.requests.at(-1)!
-    expect(search.url).toBe(`${SITE}/rest/api/3/search/jql`)
+    const search = jira.requests.find((request) => request.url === `${SITE}/rest/api/3/search/jql`)!
     expect(search.init.method).toBe('POST')
     expect(search.init.redirect).toBe('manual')
     expect(JSON.parse(String(search.init.body))).toEqual({
       jql: OPEN_TICKETS_JQL,
-      fields: ['summary', 'status', 'priority', 'issuetype'],
+      fields: ['summary', 'status', 'priority', 'issuetype', 'updated'],
       maxResults: MAX_TICKETS
     })
+  })
+
+  it('orders the tickets by their project\'s board: the last column first, then the latest update, without its done column', async () => {
+    const jira = fakeJira([], {
+      board: true,
+      issues: [
+        onBoard('IND-1', '1', '2026-11-05T09:00:00.000+0000'),
+        onBoard('IND-2', '3', '2026-11-04T09:00:00.000+0000'),
+        onBoard('IND-3', '5', '2026-11-06T09:00:00.000+0000'),
+        onBoard('IND-4', '4', '2026-11-01T09:00:00.000+0000'),
+        onBoard('IND-5', '3', '2026-11-05T09:00:00.000+0000')
+      ]
+    })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:tickets')) as { tickets: Array<{ key: string }> }
+    expect(answer.tickets.map((ticket) => ticket.key)).toEqual(['IND-4', 'IND-5', 'IND-2', 'IND-1'])
+    const board = jira.requests.find((request) => request.url.includes('/rest/agile/1.0/board?'))!
+    expect(board.init.redirect).toBe('manual')
+    expect(new Headers(board.init.headers).get('authorization')).toBe(AUTHORIZATION)
+  })
+
+  it('reads each project\'s board once per connection', async () => {
+    const jira = fakeJira([], { board: true, issues: [onBoard('IND-1', '1', '2026-11-05T09:00:00.000+0000')] })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    await call('plugin:jira:tickets')
+    await call('plugin:jira:tickets')
+    expect(jira.requests.filter((request) => request.url.includes('/rest/agile/')).map((request) => request.url)).toEqual([
+      `${SITE}/rest/agile/1.0/board?projectKeyOrId=IND`,
+      `${SITE}/rest/agile/1.0/board/9/configuration`
+    ])
+  })
+
+  it('lists the tickets in progress before the ones to do when the board cannot be read, and tries again next time', async () => {
+    const todo = issue('IND-1')
+    const doing = { ...issue('IND-2'), fields: { ...issue('IND-2').fields, status: { id: '3', name: 'Doing', statusCategory: { key: 'indeterminate' } } } }
+    const jira = fakeJira([], { issues: [todo, doing] })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:tickets')) as { tickets: Array<{ key: string }> }
+    expect(answer.tickets.map((ticket) => ticket.key)).toEqual(['IND-2', 'IND-1'])
+    await call('plugin:jira:tickets')
+    expect(jira.requests.filter((request) => request.url.includes('/rest/agile/1.0/board?'))).toHaveLength(2)
   })
 
   it('does not run the Atlassian CLI', async () => {

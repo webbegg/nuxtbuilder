@@ -67,3 +67,11 @@ export const searchOpenTickets = (fetch: typeof globalThis.fetch, credentials: J
     method: 'POST',
     body: JSON.stringify({ jql: OPEN_TICKETS_JQL, fields: TICKET_FIELDS, maxResults: MAX_TICKETS })
   })
+
+/** The raw answer listing the boards of a project. */
+export const listBoards = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, project: string) =>
+  request(fetch, credentials, `/rest/agile/1.0/board?projectKeyOrId=${encodeURIComponent(project)}`)
+
+/** The raw configuration of a board, with its columns. */
+export const boardConfiguration = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, board: number) =>
+  request(fetch, credentials, `/rest/agile/1.0/board/${board}/configuration`)
