@@ -280,6 +280,8 @@ export function createGoogleCalendarMain({
           throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)} until it starts: it already started.`)
         }
         until = meeting.start
+      } else if (snoozeFor === undefined) {
+        throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)}: no duration given; it snoozes for ${SNOOZE_MINUTES.join(', ')} minutes or until the start.`)
       } else if ((SNOOZE_MINUTES as readonly unknown[]).includes(snoozeFor)) {
         until = at + (snoozeFor as number) * 60_000
       } else {

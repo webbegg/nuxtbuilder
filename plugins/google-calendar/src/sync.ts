@@ -12,7 +12,7 @@ import {
   type CalendarListEntry,
   type SpecialEvents
 } from './calendars'
-import { allDayEventFromEvent, meetingFromEvent, type CalendarEvent } from './events'
+import { allDayEventFromEvent, httpsUrl, meetingFromEvent, type CalendarEvent } from './events'
 import type { Meeting, MeetingLink, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
 
@@ -626,13 +626,19 @@ const isMeeting = (value: unknown): value is Meeting => {
     optional(meeting.videoUrl, isString) &&
     optional(meeting.links, isLinks) &&
     optional(meeting.description, isString) &&
-    optional(meeting.calendarUrl, isString) &&
-    optional(meeting.color, isString) &&
+    optional(meeting.calendarUrl, isHttpsUrl) &&
+    optional(meeting.color, isColor) &&
     (meeting.special === undefined || meeting.special === true)
   )
 }
 
 const isString = (value: unknown): value is string => typeof value === 'string'
+
+/** Whether `value` is an `https:` URL, as ingest keeps them: the alert opens stored links. */
+const isHttpsUrl = (value: unknown): value is string => httpsUrl(value) !== undefined
+
+/** Whether `value` is a `#rrggbb` color, as ingest keeps them: the alert styles with it. */
+const isColor = (value: unknown): value is string => isString(value) && COLOR.test(value)
 
 /** Whether `value` is left out or passes `check`. */
 const optional = (value: unknown, check: (value: unknown) => boolean): boolean =>
@@ -642,7 +648,7 @@ const isLinks = (value: unknown): value is MeetingLink[] =>
   Array.isArray(value) &&
   value.every((link) => {
     const { label, url } = (link ?? {}) as Record<string, unknown>
-    return isString(label) && isString(url)
+    return isString(label) && isHttpsUrl(url)
   })
 
 const isAllDayEvent = (value: unknown): value is AllDayEvent => {

@@ -713,6 +713,40 @@ describe('google-calendar sync: what the alert shows of an event', () => {
     expect(second.queries()[0]).toHaveProperty('timeMin')
   })
 
+  it.each([
+    ['a link that is not https', { links: [{ label: 'Zoom', url: 'javascript:alert(1)' }] }],
+    ['a calendar page that is not https', { calendarUrl: 'file:///etc/passwd' }],
+    ['a color that is not #rrggbb', { color: 'red; background: url(x)' }]
+  ])('runs a full sync when a stored meeting has %s', async (_case, details) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    Object.assign(stored.synced[0].meetings[0], details)
+    secretValues.set('sync', JSON.stringify(stored))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()[0]).toHaveProperty('timeMin')
+  })
+
+  it('keeps a stored meeting with https links, an https calendar page and a #rrggbb color', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    Object.assign(stored.synced[0].meetings[0], {
+      links: [{ label: 'Zoom', url: 'https://zoom.us/j/1' }],
+      calendarUrl: 'https://calendar.google.com/event?eid=1',
+      color: '#039be5'
+    })
+    secretValues.set('sync', JSON.stringify(stored))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()[0]).not.toHaveProperty('timeMin')
+  })
+
   describe('other links to join with', () => {
     const conference = {
       hangoutLink: undefined,

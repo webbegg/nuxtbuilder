@@ -332,6 +332,13 @@ describe('google-calendar main module: Snooze', () => {
     expect(await call(CHANNELS.alert)).toEqual(listed(standup, review))
     expect(storedValues.get('handled')).toBeUndefined()
   })
+
+  it('says no duration was given when the snooze has none', async () => {
+    const { call } = await started([standup, review, later])
+    await expect(call(CHANNELS.snooze, 'standup')).rejects.toThrow(
+      'Plugin "google-calendar" cannot snooze "standup": no duration given; it snoozes for 1, 5, 10, 15, 30 minutes or until the start.'
+    )
+  })
 })
 
 describe('google-calendar main module: test alert', () => {

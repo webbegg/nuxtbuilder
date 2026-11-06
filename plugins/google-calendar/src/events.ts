@@ -65,7 +65,7 @@ const videoUrlOf = (event: CalendarEvent): string | undefined =>
   text(event.conferenceData?.entryPoints?.find((entry) => entry.entryPointType === 'video')?.uri)
 
 /** `value` as an `https:` URL, or `undefined`. */
-const httpsUrl = (value: unknown): string | undefined => {
+export const httpsUrl = (value: unknown): string | undefined => {
   const candidate = text(value)
   if (candidate === undefined || !URL.canParse(candidate)) return undefined
   const url = new URL(candidate)
