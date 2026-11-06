@@ -252,7 +252,10 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
 
 - It takes Electron's single-instance lock before anything else. A second launch quits at once,
   and the running copy gets `second-instance` and shows (or creates) its main window.
-- On macOS it hides the Dock icon (`app.dock.hide()`).
+- On macOS it hides the Dock icon (`app.dock.hide()`) and shows it only while the main window is
+  open (`app.dock.show()` when Open or a second launch brings the window up, then `app.focus`),
+  so the window is a regular one in Cmd+Tab. Closing the main window hides the icon again; the
+  app keeps running in the tray until Quit (tray) or Cmd+Q.
 - After IPC registration succeeds, it registers the single tray: the icon from `desktop.tray.icon`
   (resolved against the app path, which is the app package in dev and the asar once packaged; the
   base packaging config packs it and its `@*x` variants), the tooltip from `desktop.tray.tooltip` (default: the

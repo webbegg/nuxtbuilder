@@ -63,8 +63,13 @@ export interface StartupDeps {
   focusMainWindow: () => boolean
   /** Background mode only: one running copy per app (Electron's single-instance lock). */
   singleInstance: { requestLock(): boolean }
-  /** The macOS Dock; background apps hide their icon there. */
-  dock: { hide(): void }
+  /**
+   * The macOS Dock. A background app shows its icon only while the main window is open, so
+   * the window is in Cmd+Tab; closed, the app lives in the tray only.
+   */
+  dock: { hide(): void; show(): void }
+  /** Calls `listener` whenever the main window closes. */
+  onMainWindowClosed: (listener: () => void) => void
   /** The host's single system tray, registered in background mode. */
   tray: { create(options: TrayOptions): TrayHandle }
   /** Electron's `powerMonitor`: `resume` fires when the system wakes from sleep. */
@@ -233,10 +238,18 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   nativeAppearance.applyThemeSource()
   nativeTheme.on('updated', nativeAppearance.sync)
 
+  // A background app on macOS has a Dock icon (and so a place in Cmd+Tab) only while its
+  // main window is open.
+  const usesDock = background && deps.platform === 'darwin'
+
   // Shows the main window, or creates it when there is none (tray Open, second launch).
   const openMainWindow = (): void => {
+    if (usesDock) deps.dock.show()
     if (!deps.focusMainWindow()) deps.createWindow(nuxtUrl, nativeAppearance.current())
   }
+
+  // Closing the main window keeps the app running in the tray, without its Dock icon.
+  if (usesDock) deps.onMainWindowClosed(() => deps.dock.hide())
 
   if (background) {
     const tray = deps.tray.create({

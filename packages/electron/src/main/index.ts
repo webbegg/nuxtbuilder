@@ -50,6 +50,8 @@ import icon from '../../resources/icon.png?asset'
 
 // The main window, tracked so the tray and a second launch can bring it back.
 let mainWindow: BrowserWindow | undefined
+// Called when the main window closes (startup hides the Dock icon of a background app).
+const mainWindowClosedListeners: Array<() => void> = []
 
 function createWindow(nuxtUrl: string, appearance: Appearance): void {
   // Create the browser window.
@@ -65,7 +67,9 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
 
   mainWindow = window
   window.on('closed', () => {
-    if (mainWindow === window) mainWindow = undefined
+    if (mainWindow !== window) return
+    mainWindow = undefined
+    for (const listener of mainWindowClosedListeners) listener()
   })
 
   window.on('ready-to-show', () => {
@@ -337,7 +341,12 @@ app.whenReady().then(async () => {
     }),
     focusMainWindow,
     singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
-    dock: { hide: () => app.dock?.hide() },
+    dock: {
+      hide: () => app.dock?.hide(),
+      // Showing the icon is asynchronous; bring the app forward once it is a regular app again.
+      show: () => void app.dock?.show().then(() => app.focus({ steal: true }))
+    },
+    onMainWindowClosed: (listener) => mainWindowClosedListeners.push(listener),
     tray: { create: createTray },
     powerMonitor,
     clock: systemClockSources,
