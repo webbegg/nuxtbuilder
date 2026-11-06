@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Registered with `ctx.addGeneralSettingsSection` in module.ts: the Jira site, account email
+// Registered with `ctx.addSettingsSection('integrations', …)` in module.ts: the Jira site, account email
 // and API token, with Connect, Replace and Disconnect. It only ever learns the site and email:
 // the token typed here goes to the main module once and is never read back (see src/main.ts).
 import { errorMessage } from '@nuxtbuilder/kit/shared'
@@ -56,7 +56,16 @@ onMounted(load)
 <template>
   <UCard>
     <template #header>
-      <span class="font-medium">Jira</span>
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-medium">Jira</span>
+        <UBadge
+          v-if="connection"
+          :label="connected ? 'Connected' : 'Not connected'"
+          :color="connected ? 'success' : 'neutral'"
+          variant="subtle"
+          data-test="jira-status"
+        />
+      </div>
     </template>
 
     <p

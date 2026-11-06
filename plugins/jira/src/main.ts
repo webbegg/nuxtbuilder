@@ -1,20 +1,39 @@
-import { defineDesktopMain, errorMessage, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
-import { ACLI_SEARCH_ARGS, findInstalledAcli, runProgram, type RunProgram } from './acli'
-import { boardConfiguration, checkCredentials, listBoards, searchOpenTickets, type JiraCredentials } from './api'
+import {
+  defineDesktopMain,
+  errorMessage,
+  nodeTimers,
+  type DesktopMainRegister,
+  type DesktopTimers
+} from '@nuxtbuilder/kit/main'
+import { acliSearchArgs, ACLI_SEARCH_ARGS, findInstalledAcli, runProgram, type RunProgram } from './acli'
+import {
+  boardConfiguration,
+  checkCredentials,
+  listBoards,
+  searchOpenTickets,
+  searchTickets,
+  type JiraCredentials
+} from './api'
 import {
   JIRA_CHANNELS,
+  OPEN_TICKETS_JQL,
   boardColumnsFrom,
   boardIdFrom,
   browseUrl,
   connectProblem,
   isTicketKey,
+  newTicketsJql,
   normalizeSite,
+  notificationSettingsProblem,
+  parseNotificationSettings,
   orderTickets,
   projectOf,
   siteFromIssues,
   ticketsFrom,
   type JiraConnectRequest,
   type JiraConnection,
+  type JiraNotificationSettings,
+  type JiraNotificationState,
   type JiraTicket,
   type JiraTicketList
 } from './jira'
@@ -24,6 +43,24 @@ const TOKEN_SECRET = 'api-token'
 
 /** The `storage` key the site and email are stored under: `{ site, email }`, not secret. */
 const CONNECTION_KEY = 'connection'
+
+/** The `storage` key of the `JiraNotificationSettings`. */
+const NOTIFICATIONS_KEY = 'notifications'
+
+/**
+ * The `storage` key of the tickets the new-ticket check has seen: `{ scope, keys }`. A check
+ * notifies only about keys outside it; none is stored until the first check of a scope.
+ */
+const SEEN_KEY = 'seen-tickets'
+
+/** How often the new-ticket check runs while the app runs, as often as the ticket card refreshes. */
+export const CHECK_INTERVAL_MS = 2 * 60_000
+
+/** The most notifications one check shows; the other new tickets are only marked seen. */
+export const MAX_NOTIFICATIONS_PER_CHECK = 5
+
+/** The most ticket keys kept as seen. */
+const MAX_SEEN = 500
 
 const refusal = (action: string, reason: string) => new Error(`Plugin "jira" cannot ${action}: ${reason}`)
 
@@ -35,6 +72,10 @@ export interface JiraMainDependencies {
     find: () => Promise<string | undefined>
     run: RunProgram
   }
+  /** Runs the new-ticket check; the Node timers unless given. */
+  timers?: DesktopTimers
+  /** Where a failed new-ticket check is reported; the console unless given. */
+  log?: Pick<Console, 'warn'>
 }
 
 /**
@@ -42,8 +83,13 @@ export interface JiraMainDependencies {
  * the site and email in its plain `storage`; no channel ever answers the token. The tickets
  * come from the Jira API when a token is set, else from the Atlassian CLI when it is installed.
  */
-export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, secrets, storage, openExternal }) => {
+export const createJiraMain = ({
+  fetch,
+  acli,
+  timers = nodeTimers,
+  log = console
+}: JiraMainDependencies): DesktopMainRegister =>
+  defineDesktopMain(({ handle, onStart, onStop, onResume, secrets, storage, openExternal, notify }) => {
     /** The site the Atlassian CLI last listed tickets from, to open them there. */
     let cliSite: string | undefined
     /** Project → its board's columns, read once per connection; none when it has no board. */
@@ -104,12 +150,13 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
       return connection()
     })
 
-    async function cliTickets(): Promise<JiraTicketList> {
+    /** The Atlassian CLI's answer to `args`; `undefined` when it is not installed. */
+    async function cliSearch(args: readonly string[]): Promise<unknown> {
       const program = await acli.find()
-      if (program === undefined) return { source: 'none' }
+      if (program === undefined) return undefined
       let output: string
       try {
-        output = await acli.run(program, [...ACLI_SEARCH_ARGS])
+        output = await acli.run(program, [...args])
       } catch (cause) {
         const reason = errorMessage(cause).split('\n')[0]!.trim()
         throw new Error(
@@ -124,6 +171,12 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
         throw new Error('The Atlassian CLI did not answer JSON.', { cause })
       }
       cliSite = siteFromIssues(answer) ?? cliSite
+      return answer
+    }
+
+    async function cliTickets(): Promise<JiraTicketList> {
+      const answer = await cliSearch(ACLI_SEARCH_ARGS)
+      if (answer === undefined) return { source: 'none' }
       // The CLI reads no boards: in progress before to do, in the search's order (latest update first).
       return { source: 'cli', tickets: orderTickets(ticketsFrom(answer), new Map()) }
     }
@@ -139,6 +192,99 @@ export const createJiraMain = ({ fetch, acli }: JiraMainDependencies): DesktopMa
       const site = (await credentials())?.site ?? cliSite
       if (site === undefined) throw refusal('open the ticket', 'no Jira site is known.')
       await openExternal(browseUrl(site, key))
+    })
+
+    // New-ticket notifications (Settings → Notifications), checked here in the main process
+    // while the app runs, whether or not a page shows the tickets.
+
+    const notificationSettings = async (): Promise<JiraNotificationSettings> =>
+      parseNotificationSettings(await storage.get(NOTIFICATIONS_KEY))
+
+    async function notificationState(): Promise<JiraNotificationState> {
+      const settings = await notificationSettings()
+      const available = (await credentials()) !== undefined || (await acli.find()) !== undefined
+      return { ...settings, available }
+    }
+
+    handle(JIRA_CHANNELS.notificationSettings, () => notificationState())
+
+    handle(JIRA_CHANNELS.setNotificationSettings, async (_event, request) => {
+      const problem = notificationSettingsProblem(request)
+      if (problem !== undefined) throw refusal('save the notification settings', problem)
+      const { newTickets, scope } = request as JiraNotificationSettings
+      const previous = await notificationSettings()
+      await storage.set(NOTIFICATIONS_KEY, { newTickets, scope })
+      // The first check after turning the switch on, or of another scope, notifies nothing.
+      if (newTickets !== previous.newTickets || scope !== previous.scope) await storage.delete(SEEN_KEY)
+      return notificationState()
+    })
+
+    /** The site to open a ticket on, and the tickets of a search for `jql`; `undefined` with no source. */
+    async function search(jql: string): Promise<{ site: string | undefined; tickets: JiraTicket[] } | undefined> {
+      const current = await credentials()
+      if (current) return { site: current.site, tickets: ticketsFrom(await searchTickets(fetch, current, jql)) }
+      const answer = await cliSearch(acliSearchArgs(jql))
+      return answer === undefined ? undefined : { site: siteFromIssues(answer) ?? cliSite, tickets: ticketsFrom(answer) }
+    }
+
+    async function seenKeys(scope: string): Promise<string[] | undefined> {
+      const seen = (await storage.get(SEEN_KEY)) as { scope?: unknown; keys?: unknown } | undefined
+      if (seen?.scope !== scope || !Array.isArray(seen.keys)) return undefined
+      return seen.keys.filter((key): key is string => typeof key === 'string')
+    }
+
+    async function checkNewTickets(): Promise<void> {
+      const { newTickets, scope } = await notificationSettings()
+      if (!newTickets) return
+      let jql: string | undefined = newTicketsJql(scope, [])
+      if (scope === 'projects') {
+        const assigned = await search(OPEN_TICKETS_JQL)
+        jql = newTicketsJql(scope, [...new Set((assigned?.tickets ?? []).map((ticket) => projectOf(ticket.key)))])
+      }
+      if (jql === undefined) return
+      const found = await search(jql)
+      if (!found) return
+      const seen = await seenKeys(scope)
+      const keys = found.tickets.map((ticket) => ticket.key)
+      await storage.set(SEEN_KEY, { scope, keys: [...new Set([...keys, ...(seen ?? [])])].slice(0, MAX_SEEN) })
+      // The first check of a scope only learns what is there.
+      if (seen === undefined) return
+      const { site } = found
+      for (const ticket of found.tickets.filter(({ key }) => !seen.includes(key)).slice(0, MAX_NOTIFICATIONS_PER_CHECK)) {
+        notify({
+          title: 'New Jira ticket',
+          body: `${ticket.key} ${ticket.summary}`.trim(),
+          onClick: site === undefined ? undefined : () => openExternal(browseUrl(site, ticket.key))
+        })
+      }
+    }
+
+    let timer: unknown
+    let running: Promise<void> | undefined
+    let stopped = false
+
+    /** Runs a check now unless one is running, then the next one `CHECK_INTERVAL_MS` later. */
+    function check(): Promise<void> {
+      running ??= checkNewTickets()
+        .catch((error: unknown) => log.warn('[jira] could not check for new tickets', error))
+        .finally(() => {
+          running = undefined
+          if (timer !== undefined) timers.clearTimeout(timer)
+          timer = stopped ? undefined : timers.setTimeout(() => void check(), CHECK_INTERVAL_MS)
+        })
+      return running
+    }
+
+    onStart(() => {
+      stopped = false
+      void check()
+    })
+    // Timers do not run during sleep: check on waking up.
+    onResume(() => void check())
+    onStop(() => {
+      stopped = true
+      if (timer !== undefined) timers.clearTimeout(timer)
+      timer = undefined
     })
   })
 

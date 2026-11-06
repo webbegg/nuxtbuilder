@@ -39,13 +39,16 @@ describe('jira plugin module', () => {
     expect(exists(dir.path) && readdirSync(dir.path).length > 0).toBe(true)
   })
 
-  it('adds a Settings → General section backed by a component file that exists', async () => {
+  it('adds Settings → Integrations and Notifications sections backed by component files that exist', async () => {
     await jira({}, nuxt)
 
-    const sections: Array<{ id: string; component: string }> = []
-    await hookCall('desktop:general-settings-sections')[1](sections)
-    expect(sections).toEqual([{ id: 'jira', component: expect.stringMatching(/\.vue$/) }])
-    expect(exists(sections[0]!.component)).toBe(true)
+    const sections: Array<{ id: string; component: string; section?: string }> = []
+    for (const [name, add] of hook.mock.calls) if (name === 'desktop:general-settings-sections') await add(sections)
+    expect(sections).toEqual([
+      { id: 'jira', section: 'integrations', component: expect.stringMatching(/IntegrationsSection\.vue$/) },
+      { id: 'jira', section: 'notifications', component: expect.stringMatching(/NotificationsSection\.vue$/) }
+    ])
+    for (const { component } of sections) expect(exists(component)).toBe(true)
   })
 
   it('contributes its main module with exactly the channels it handles', async () => {
