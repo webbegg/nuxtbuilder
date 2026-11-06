@@ -6,7 +6,15 @@ export const GITHUB_CHANNELS = {
   /** Answers the `PullRequestList`. */
   pullRequests: 'plugin:github:pull-requests',
   /** Opens the github.com pull request URL it is given in the default browser. */
-  open: 'plugin:github:open'
+  open: 'plugin:github:open',
+  /** Answers the `GithubAccount` the GitHub CLI is signed in to. */
+  account: 'plugin:github:account',
+  /** Answers the `RepositoryList` the account can see, to add to the watched repositories. */
+  repositories: 'plugin:github:repositories',
+  /** Answers the `GithubNotificationState`. */
+  notificationSettings: 'plugin:github:notification-settings',
+  /** Saves `GithubNotificationSettings`; answers the `GithubNotificationState`. */
+  setNotificationSettings: 'plugin:github:set-notification-settings'
 } as const
 
 export type GithubChannel = (typeof GITHUB_CHANNELS)[keyof typeof GITHUB_CHANNELS]
@@ -177,4 +185,165 @@ export function lanes({ toReview, mine }: PullRequests): Lanes {
       mine.flatMap((pr) => (pr.review === 'changes_requested' ? [] : [{ pr, mine: true, reason: WAITING_REASONS[pr.review] }]))
     )
   }
+}
+
+// The account, the repositories it can see, and the new pull request notifications
+// (Settings → Integrations and Settings → Notifications).
+
+/** Who the GitHub CLI is signed in as; `none` when the CLI is not installed. */
+export type GithubAccount =
+  | { status: 'signed-in'; login: string }
+  | { status: 'signed-out'; reason: string }
+  | { status: 'none' }
+
+/** The login in `gh api user`'s answer; `undefined` when there is none. */
+export function accountFrom(answer: unknown): GithubAccount | undefined {
+  const login = string(object(answer).login)
+  return login === undefined || login === '' ? undefined : { status: 'signed-in', login }
+}
+
+export interface Repository {
+  /** `owner/name`. */
+  name: string
+  description: string
+}
+
+/** The repositories the account can see; `none` when the CLI is not installed. */
+export type RepositoryList = { source: 'gh'; repositories: Repository[] } | { source: 'none' }
+
+/** The most repositories listed to add from: the most recently pushed first. */
+export const MAX_REPOSITORIES = 100
+
+/** The repositories the account owns, collaborates on or reaches through its organizations. */
+export const REPOSITORIES_QUERY = `query {
+  viewer {
+    repositories(first: ${MAX_REPOSITORIES}, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) {
+      nodes { nameWithOwner description }
+    }
+  }
+}`
+
+/** The repositories in `gh api graphql`'s answer to `REPOSITORIES_QUERY`, malformed ones skipped. */
+export function repositoriesFrom(answer: unknown): Repository[] {
+  const nodes = object(object(object(object(answer).data).viewer).repositories).nodes
+  if (!Array.isArray(nodes)) return []
+  return nodes.flatMap((value) => {
+    const node = object(value)
+    const name = string(node.nameWithOwner)
+    return isRepositoryName(name) ? [{ name, description: string(node.description) ?? '' }] : []
+  })
+}
+
+const REPOSITORY_NAME = /^[\w.-]+\/[\w.-]+$/
+
+/** Whether `value` is an `owner/name`, the only thing put in a search. */
+export const isRepositoryName = (value: unknown): value is string =>
+  typeof value === 'string' && REPOSITORY_NAME.test(value)
+
+/** A watched repository and what of it notifies the user. */
+export interface WatchedRepository {
+  /** `owner/name`. */
+  repo: string
+  /** A pull request someone else opens in it. */
+  newPullRequests: boolean
+  /** A pull request in it that requests the user's review. */
+  reviewRequests: boolean
+}
+
+export interface GithubNotificationSettings {
+  /** The "New GitHub pull requests" switch; nothing is checked while it is off. */
+  newPullRequests: boolean
+  repositories: WatchedRepository[]
+}
+
+export interface GithubNotificationState extends GithubNotificationSettings {
+  /** Whether the GitHub CLI is installed and signed in, so the check can run. */
+  available: boolean
+}
+
+/** The most watched repositories. */
+export const MAX_WATCHED_REPOSITORIES = 20
+
+const isWatchedRepository = (value: unknown): value is WatchedRepository => {
+  const { repo, newPullRequests, reviewRequests } = object(value)
+  return isRepositoryName(repo) && typeof newPullRequests === 'boolean' && typeof reviewRequests === 'boolean'
+}
+
+/** Saved settings as the check reads them: anything unreadable is the switch off, unreadable repositories dropped. */
+export function parseNotificationSettings(value: unknown): GithubNotificationSettings {
+  const { newPullRequests, repositories } = object(value)
+  return {
+    newPullRequests: newPullRequests === true,
+    repositories: Array.isArray(repositories)
+      ? repositories
+          .filter(isWatchedRepository)
+          .map(({ repo, newPullRequests, reviewRequests }) => ({ repo, newPullRequests, reviewRequests }))
+      : []
+  }
+}
+
+/** What is wrong with settings sent to be saved; `undefined` when they can be saved. */
+export function notificationSettingsProblem(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'The notification settings must be an object.'
+  const { newPullRequests, repositories } = value as Record<string, unknown>
+  if (typeof newPullRequests !== 'boolean') return 'The new pull requests switch must be true or false.'
+  if (!Array.isArray(repositories)) return 'The repositories must be a list.'
+  if (repositories.length > MAX_WATCHED_REPOSITORIES) return `There can be at most ${MAX_WATCHED_REPOSITORIES} repositories.`
+  const seen = new Set<string>()
+  for (const repository of repositories) {
+    if (!isWatchedRepository(repository)) {
+      return 'Each repository must be owner/name, with New PRs and Review requests set to true or false.'
+    }
+    if (seen.has(repository.repo)) return `The repository ${repository.repo} is listed twice.`
+    seen.add(repository.repo)
+  }
+  return undefined
+}
+
+/** One search of the new pull request check, `id` naming what its seen pull requests are kept under. */
+export interface WatchedSearch {
+  id: string
+  repo: string
+  kind: 'new' | 'review'
+}
+
+/** The searches the settings ask for: one per checked box, none while the switch is off. */
+export function watchedSearches({ newPullRequests, repositories }: GithubNotificationSettings): WatchedSearch[] {
+  if (!newPullRequests) return []
+  return repositories.flatMap(({ repo, newPullRequests: opened, reviewRequests }) => [
+    ...(opened ? [{ id: `${repo}#new`, repo, kind: 'new' as const }] : []),
+    ...(reviewRequests ? [{ id: `${repo}#review`, repo, kind: 'review' as const }] : [])
+  ])
+}
+
+/** The most pull requests one watched search reads. */
+export const MAX_WATCHED_PULL_REQUESTS = 20
+
+const watchedSearch = ({ repo, kind }: WatchedSearch) =>
+  kind === 'new'
+    ? `is:pr is:open archived:false -author:@me repo:${repo} sort:created-desc`
+    : `is:pr is:open archived:false review-requested:@me repo:${repo} sort:updated-desc`
+
+/** Every watched search in one GraphQL request, `s<index>` each. Repository names are checked first. */
+export function watchedPullRequestsQuery(searches: WatchedSearch[]): string {
+  const parts = searches
+    .filter(({ repo }) => isRepositoryName(repo))
+    .map(
+      (search) =>
+        `s${searches.indexOf(search)}: search(type: ISSUE, first: ${MAX_WATCHED_PULL_REQUESTS}, query: "${watchedSearch(search)}") {
+    nodes { ${PULL_REQUEST_FIELDS} }
+  }`
+    )
+  return `query {
+  ${parts.join('\n  ')}
+}`
+}
+
+/** Each search's pull requests in the answer to `watchedPullRequestsQuery(searches)`. */
+export function watchedPullRequestsFrom(
+  answer: unknown,
+  searches: WatchedSearch[]
+): Array<{ search: WatchedSearch; pullRequests: PullRequest[] }> {
+  const data = object(object(answer).data)
+  return searches.map((search, index) => ({ search, pullRequests: searchFrom(data[`s${index}`]) }))
 }
