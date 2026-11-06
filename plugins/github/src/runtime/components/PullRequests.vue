@@ -30,11 +30,6 @@ const groups = computed(() =>
     : []
 )
 
-// A column shows when any row has something in it, so every row keeps the same columns.
-const rows = computed(() => groups.value.flatMap((group) => group.rows))
-const showApprovals = computed(() => rows.value.some((row) => row.pr.approvals > 0))
-const showComments = computed(() => rows.value.some((row) => row.pr.comments > 0))
-
 async function load(): Promise<void> {
   try {
     list.value = await invoke<PullRequestList>(GITHUB_CHANNELS.pullRequests)
@@ -150,7 +145,7 @@ onBeforeUnmount(() => {
           >
             <button
               type="button"
-              class="flex w-full items-center gap-3 px-4 py-2 text-start text-sm hover:bg-elevated/60 sm:px-6"
+              class="flex w-full items-start gap-3 px-4 py-2 text-start text-sm hover:bg-elevated/60 sm:px-6"
               :title="[
                 `${row.pr.repo}#${row.pr.number}`,
                 `by ${row.pr.author}`,
@@ -167,44 +162,46 @@ onBeforeUnmount(() => {
             >
               <UIcon
                 :name="row.mine ? 'i-lucide-git-pull-request-arrow' : 'i-lucide-eye'"
-                class="size-4 shrink-0 text-muted"
+                class="mt-0.5 size-4 shrink-0 text-muted"
               />
-              <span class="min-w-0 flex-1 truncate">{{ row.pr.title }}</span>
-              <span class="shrink-0 text-xs text-muted">{{ row.reason }}</span>
-              <span
-                v-if="showApprovals"
-                class="flex w-8 shrink-0 items-center gap-0.5 text-xs text-success tabular-nums"
-                :class="{ invisible: !row.pr.approvals }"
-                :aria-label="plural(row.pr.approvals, 'approval')"
-                data-test="github-approvals"
-              >
-                <UIcon
-                  name="i-lucide-thumbs-up"
-                  class="size-3.5"
-                />{{ row.pr.approvals }}
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ row.pr.title }}</span>
+                <span class="flex items-center gap-2 text-xs text-muted">
+                  <span class="min-w-0 truncate">
+                    <span class="font-mono">{{ row.pr.repo.split('/').pop() }}#{{ row.pr.number }}</span>
+                    · {{ row.reason }}
+                  </span>
+                  <span
+                    v-if="row.pr.approvals"
+                    class="flex shrink-0 items-center gap-0.5 text-success tabular-nums"
+                    :aria-label="plural(row.pr.approvals, 'approval')"
+                    data-test="github-approvals"
+                  >
+                    <UIcon
+                      name="i-lucide-thumbs-up"
+                      class="size-3.5"
+                    />{{ row.pr.approvals }}
+                  </span>
+                  <span
+                    v-if="row.pr.comments"
+                    class="flex shrink-0 items-center gap-0.5 tabular-nums"
+                    :aria-label="plural(row.pr.comments, 'comment')"
+                    data-test="github-comments"
+                  >
+                    <UIcon
+                      name="i-lucide-message-square"
+                      class="size-3.5"
+                    />{{ row.pr.comments }}
+                  </span>
+                  <UIcon
+                    v-if="row.pr.checks !== 'none'"
+                    :name="CHECK_ICONS[row.pr.checks]"
+                    class="size-3.5 shrink-0"
+                    :class="CHECK_COLORS[row.pr.checks]"
+                    :aria-label="CHECK_LABELS[row.pr.checks]"
+                  />
+                </span>
               </span>
-              <span
-                v-if="showComments"
-                class="flex w-8 shrink-0 items-center gap-0.5 text-xs text-muted tabular-nums"
-                :class="{ invisible: !row.pr.comments }"
-                :aria-label="plural(row.pr.comments, 'comment')"
-                data-test="github-comments"
-              >
-                <UIcon
-                  name="i-lucide-message-square"
-                  class="size-3.5"
-                />{{ row.pr.comments }}
-              </span>
-              <UIcon
-                v-if="row.pr.checks !== 'none'"
-                :name="CHECK_ICONS[row.pr.checks]"
-                class="size-3.5 shrink-0"
-                :class="CHECK_COLORS[row.pr.checks]"
-              />
-              <span
-                v-else
-                class="size-3.5 shrink-0"
-              />
             </button>
           </li>
         </ul>
