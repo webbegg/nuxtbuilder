@@ -85,6 +85,10 @@ Google's special events (out of office, working location, focus time).
   Once today's regular events are over (on a day with only special events, once those are), it
   shows Tomorrow on its own; the toggle still switches, and a tab picked by hand resets at midnight.
   If tomorrow's agenda fails to load, today still shows, without the Tomorrow tab.
+  A page can draw over the grid with the `grid-overlay` slot, which gets the day shown (`day`) and
+  its free blocks (`spots`: `FreeSpot[]` from `day-view`, the day at a glance's free blocks with
+  their `top` and `height` in pixels, each starting below a short event drawn taller than its
+  time). Indaface's planner draws its drop targets there.
 - `greeting(now)` (export `@nuxtbuilder/plugin-google-calendar/day-view`) gives the greeting for the
   time of day, which Indaface's Home shows in its bar with the date: Good morning (5:00–12:00), Good
   afternoon (12:00–18:00), else Have a wonderful evening.

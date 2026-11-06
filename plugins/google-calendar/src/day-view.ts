@@ -181,6 +181,45 @@ export function clockHour(at: number, day: number): number {
   return date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
 }
 
+/** The least height the hour grid draws an event at, in pixels, so a short one stays readable. */
+export const MIN_EVENT_PX = 22
+/** The space between a free spot and an event drawn taller than its time. */
+const SPOT_GAP_PX = 2
+
+/** Where the hour grid draws an event, given where a time sits on it (`top`, in pixels). */
+export function eventBox(event: { start: number, end: number }, top: (at: number) => number): { top: number, height: number } {
+  return { top: top(event.start) + 1, height: Math.max(MIN_EVENT_PX, top(event.end) - top(event.start) - 2) }
+}
+
+/** A free block of the day and where it sits on the hour grid, in pixels. */
+export interface FreeSpot {
+  start: number
+  end: number
+  top: number
+  height: number
+}
+
+/**
+ * Where the free blocks (`daySummary(...).free`) sit on the hour grid: each starts below the events
+ * drawn before it, short ones included (drawn taller than their time), so nothing overlaps them.
+ */
+export function freeSpots(
+  free: readonly [number, number][],
+  drawn: readonly { start: number, end: number }[],
+  top: (at: number) => number
+): FreeSpot[] {
+  return free.map(([start, end]) => {
+    const below = drawn
+      .filter((event) => event.end <= start)
+      .map((event) => {
+        const box = eventBox(event, top)
+        return box.top + box.height + SPOT_GAP_PX
+      })
+    const spotTop = Math.max(top(start) + 1, ...below)
+    return { start, end, top: spotTop, height: Math.max(0, top(end) - 1 - spotTop) }
+  })
+}
+
 /** A duration as "45 min", "1 h" or "1 h 30 min", rounded to the minute (never negative). */
 export function duration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / MINUTE))
