@@ -57,7 +57,7 @@ export function createMeetingSet(initial: readonly Meeting[] = []): MutableMeeti
   }
 }
 
-/** How long before its start a meeting starts to alert. */
+/** How long before its start a meeting starts to alert, unless Settings chose another lead. */
 export const ALERT_LEAD_MS = 60_000
 
 /**
@@ -66,28 +66,29 @@ export const ALERT_LEAD_MS = 60_000
  */
 export type QuietUntil = (meeting: Meeting) => number | undefined
 
-/** When a meeting starts alerting: one minute before its start, or after its quiet time. */
-const alertsFrom = (meeting: Meeting, quietUntil: QuietUntil): number =>
-  Math.max(meeting.start - ALERT_LEAD_MS, quietUntil(meeting) ?? -Infinity)
+/** When a meeting starts alerting: `leadMs` before its start, or after its quiet time. */
+const alertsFrom = (meeting: Meeting, quietUntil: QuietUntil, leadMs: number): number =>
+  Math.max(meeting.start - leadMs, quietUntil(meeting) ?? -Infinity)
 
 /** Whether the meeting alerts at `now`: from its alert time until its end, unless quiet. */
-export function isDue(meeting: Meeting, now: number, quietUntil: QuietUntil): boolean {
-  return now >= alertsFrom(meeting, quietUntil) && now < meeting.end
+export function isDue(meeting: Meeting, now: number, quietUntil: QuietUntil, leadMs = ALERT_LEAD_MS): boolean {
+  return now >= alertsFrom(meeting, quietUntil, leadMs) && now < meeting.end
 }
 
 /**
  * The next moment after `now` when the due meetings change: a meeting's alert time
- * (one minute before its start, or the end of its snooze) or the end of a due meeting.
+ * (`leadMs` before its start, or the end of its snooze) or the end of a due meeting.
  * `undefined` when nothing changes any more.
  */
 export function nextChangeAt(
   meetings: readonly Meeting[],
   now: number,
-  quietUntil: QuietUntil
+  quietUntil: QuietUntil,
+  leadMs = ALERT_LEAD_MS
 ): number | undefined {
   let next: number | undefined
   for (const meeting of meetings) {
-    const from = alertsFrom(meeting, quietUntil)
+    const from = alertsFrom(meeting, quietUntil, leadMs)
     if (from >= meeting.end) continue
     const at = now < from ? from : now < meeting.end ? meeting.end : undefined
     if (at !== undefined && (next === undefined || at < next)) next = at

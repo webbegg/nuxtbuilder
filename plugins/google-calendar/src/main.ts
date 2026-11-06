@@ -19,6 +19,14 @@ import {
   type MeetingSet
 } from './meetings'
 import { googleClientFrom } from './options'
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  REMINDER_CHANNELS,
+  parseReminderSettings,
+  reminderSettingsProblem,
+  startsIn,
+  type ReminderSettings
+} from './reminders'
 import { registerGoogleSession } from './session'
 import { createCalendarSync, type CalendarSync } from './sync'
 
@@ -39,6 +47,14 @@ export interface GoogleCalendarMainOptions extends Partial<RuntimeDeps> {
    */
   formatTime?: (at: number, now: number) => string
 }
+
+/** The `storage` key of the `ReminderSettings`. */
+const REMINDERS_KEY = 'reminders'
+
+const MINUTE = 60_000
+
+/** A meeting's notification, once per meeting and start time (a moved meeting reminds again). */
+const reminderKey = (meeting: Meeting) => `${meeting.id}@${meeting.start}`
 
 const isMeetingSet = (meetings: readonly Meeting[] | MeetingSet): meetings is MeetingSet =>
   !Array.isArray(meetings)
@@ -109,7 +125,7 @@ export function createGoogleCalendarMain({
   fetch = globalThis.fetch,
   formatTime = formatLocalTime
 }: GoogleCalendarMainOptions): DesktopMainRegister {
-  return defineDesktopMain(({ handle, onStart, onStop, onResume, onClockChange, alerts, openExternal, storage, tray, ...ctx }) => {
+  return defineDesktopMain(({ handle, onStart, onStop, onResume, onClockChange, alerts, openExternal, storage, tray, notify, ...ctx }) => {
     // One tray group, two parts: the session's sign-in item, then the next meeting.
     const trayParts = createTrayParts(tray)
     const sessionTray = trayParts.part()
@@ -151,6 +167,10 @@ export function createGoogleCalendarMain({
     let running = false
     /** Stops watching the meeting set. */
     let unwatch: (() => void)[] = []
+    /** The notification and alert lead from Settings → Notifications, read at start. */
+    let reminders: ReminderSettings = DEFAULT_REMINDER_SETTINGS
+    /** The meetings whose notification showed (`reminderKey`), while they are in the meeting set. */
+    const reminded = new Set<string>()
 
     /** Lists `next` in the alert: opens it, sends it changed data, or closes it when empty. */
     const show = (next: Meeting[]): void => {
@@ -181,19 +201,57 @@ export function createGoogleCalendarMain({
       if (testMeeting && at >= testMeeting.end) testMeeting = undefined
       const meetings = alerting()
       handled.prune(meetings, at)
+      const lead = reminders.alertMinutes * MINUTE
       show(
         meetings
-          .filter((meeting) => isDue(meeting, at, handled.quietUntil))
+          .filter((meeting) => isDue(meeting, at, handled.quietUntil, lead))
           .sort((a, b) => a.start - b.start)
       )
       const upcoming = nextMeeting(meetingSet.current(), at)
       showNext(upcoming, at)
       const next = earliest(
-        nextChangeAt(meetings, at, handled.quietUntil),
+        nextChangeAt(meetings, at, handled.quietUntil, lead),
         handled.nextExpiry(at),
-        upcoming?.start
+        upcoming?.start,
+        remind(at)
       )
       if (next !== undefined) timer = timers.setTimeout(plan, next - at)
+    }
+
+    /**
+     * Shows the notification of each meeting whose notification time has come, once, unless it
+     * started or is handled; answers the next notification time.
+     */
+    const remind = (at: number): number | undefined => {
+      const current = meetingSet.current()
+      const keys = new Set(current.map(reminderKey))
+      for (const key of reminded) if (!keys.has(key)) reminded.delete(key)
+      if (!reminders.notify) return undefined
+      const lead = reminders.notifyMinutes * MINUTE
+      let next: number | undefined
+      for (const meeting of current) {
+        const key = reminderKey(meeting)
+        if (at >= meeting.start || reminded.has(key) || (handled.quietUntil(meeting) ?? -Infinity) >= meeting.start) continue
+        const from = meeting.start - lead
+        if (at < from) {
+          next = earliest(next, from)
+          continue
+        }
+        reminded.add(key)
+        const url = meeting.videoUrl ?? meeting.calendarUrl
+        notify({
+          title: meeting.title,
+          body: startsIn(meeting.start - at),
+          // Joining from the notification is the alert's Join: the meeting is handled.
+          onClick: url === undefined
+            ? undefined
+            : async () => {
+              await openExternal(url)
+              if (meeting.videoUrl !== undefined) await markHandled([meeting])
+            }
+        })
+      }
+      return next
     }
 
     /** Shows `meeting` as the next one in the tray, or nothing. */
@@ -218,7 +276,7 @@ export function createGoogleCalendarMain({
 
     onStart(async () => {
       // Before the session's start hook, which starts syncing once it finds a stored session.
-      await Promise.all([handled.load(), sync?.load()])
+      await Promise.all([handled.load(), sync?.load(), loadReminders()])
       running = true
       unwatch = [meetingSet.onChange(plan)]
       plan()
@@ -231,6 +289,26 @@ export function createGoogleCalendarMain({
       for (const stop of unwatch) stop()
       unwatch = []
       await handled.settled()
+    })
+
+    async function loadReminders(): Promise<void> {
+      try {
+        reminders = parseReminderSettings(await storage.get(REMINDERS_KEY))
+      } catch (error) {
+        log.error('[google-calendar] cannot read the reminder settings, using the defaults', error)
+      }
+    }
+
+    handle(REMINDER_CHANNELS.settings, () => reminders)
+
+    handle(REMINDER_CHANNELS.setSettings, async (_event, request) => {
+      const problem = reminderSettingsProblem(request)
+      if (problem !== undefined) throw new Error(`Plugin "google-calendar" cannot save the reminder settings: ${problem}`)
+      const next = parseReminderSettings(request)
+      await storage.set(REMINDERS_KEY, next)
+      reminders = next
+      plan()
+      return next
     })
 
     handle(CHANNELS.alert, () => toAlertData(listed))

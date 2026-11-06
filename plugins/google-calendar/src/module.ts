@@ -4,6 +4,7 @@ import { AGENDA_CHANNELS } from './agenda'
 import { CHANNELS } from './alert'
 import { CALENDAR_CHANNELS } from './calendars'
 import type { GoogleCalendarOptions } from './options'
+import { REMINDER_CHANNELS } from './reminders'
 
 // Alerts you one minute before a meeting starts, in an always-on-top window. The meetings
 // are synced from the signed-in Google account's selected calendars (see `sync.ts`). The app
@@ -17,6 +18,8 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
   main: {
     entry: './main.ts',
     channels: [
+      REMINDER_CHANNELS.settings,
+      REMINDER_CHANNELS.setSettings,
       CHANNELS.alert,
       CHANNELS.join,
       CHANNELS.openCalendar,
@@ -45,6 +48,10 @@ export default defineDesktopPlugin<GoogleCalendarOptions>({
     // The Google account in Settings → General: its email with Sign out, or Sign in, and the
     // calendars whose events alert and show in the agenda.
     ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
+
+    // Meeting reminders in Settings → Notifications: an OS notification some minutes before each
+    // meeting, and how long before it the fullscreen alert opens.
+    ctx.addSettingsSection('notifications', './runtime/settings/NotificationsSection.vue')
 
     // components/Agenda.vue becomes <GoogleCalendarAgenda>: today's events, for an app page.
     ctx.addComponentsDir('./runtime/components')

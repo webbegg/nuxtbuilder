@@ -65,6 +65,8 @@ describe('google-calendar plugin module', () => {
         id: 'google-calendar',
         entry: fileURLToPath(new URL('./main.ts', import.meta.url)),
         channels: [
+          'plugin:google-calendar:reminder-settings',
+          'plugin:google-calendar:set-reminder-settings',
           'plugin:google-calendar:alert',
           'plugin:google-calendar:join',
           'plugin:google-calendar:open-calendar',
@@ -107,6 +109,18 @@ describe('google-calendar plugin module', () => {
       { id: 'google-calendar', component: expect.stringMatching(/GeneralSection\.vue$/) }
     ])
     expect(existsSync(sections[0]!.component)).toBe(true)
+  })
+
+  it('adds the meeting reminders to Settings → Notifications, from a file that exists', async () => {
+    await googleCalendar({}, nuxt)
+
+    const sections: Array<{ id: string; component: string; section?: string }> = []
+    for (const [name, add] of hook.mock.calls) if (name === 'desktop:general-settings-sections') await add(sections)
+    const notifications = sections.filter(({ section }) => section === 'notifications')
+    expect(notifications).toEqual([
+      { id: 'google-calendar', component: expect.stringMatching(/NotificationsSection\.vue$/), section: 'notifications' }
+    ])
+    expect(existsSync(notifications[0]!.component)).toBe(true)
   })
 
   it('declares every channel its main module handles, and seeds no meeting by default', async () => {
