@@ -30,6 +30,11 @@ const groups = computed(() =>
     : []
 )
 
+// A column shows when any row has something in it, so every row keeps the same columns.
+const rows = computed(() => groups.value.flatMap((group) => group.rows))
+const showApprovals = computed(() => rows.value.some((row) => row.pr.approvals > 0))
+const showComments = computed(() => rows.value.some((row) => row.pr.comments > 0))
+
 async function load(): Promise<void> {
   try {
     list.value = await invoke<PullRequestList>(GITHUB_CHANNELS.pullRequests)
@@ -167,13 +172,14 @@ onBeforeUnmount(() => {
               <span class="min-w-0 flex-1">
                 <span class="block truncate">{{ row.pr.title }}</span>
                 <span class="flex items-center gap-2 text-xs text-muted">
-                  <span class="min-w-0 truncate">
+                  <span class="min-w-0 flex-1 truncate">
                     <span class="font-mono">{{ row.pr.repo.split('/').pop() }}#{{ row.pr.number }}</span>
                     · {{ row.reason }}
                   </span>
                   <span
-                    v-if="row.pr.approvals"
-                    class="flex shrink-0 items-center gap-0.5 text-success tabular-nums"
+                    v-if="showApprovals"
+                    class="flex w-8 shrink-0 items-center gap-0.5 text-success tabular-nums"
+                    :class="{ invisible: !row.pr.approvals }"
                     :aria-label="plural(row.pr.approvals, 'approval')"
                     data-test="github-approvals"
                   >
@@ -183,8 +189,9 @@ onBeforeUnmount(() => {
                     />{{ row.pr.approvals }}
                   </span>
                   <span
-                    v-if="row.pr.comments"
-                    class="flex shrink-0 items-center gap-0.5 tabular-nums"
+                    v-if="showComments"
+                    class="flex w-8 shrink-0 items-center gap-0.5 tabular-nums"
+                    :class="{ invisible: !row.pr.comments }"
                     :aria-label="plural(row.pr.comments, 'comment')"
                     data-test="github-comments"
                   >
@@ -199,6 +206,10 @@ onBeforeUnmount(() => {
                     class="size-3.5 shrink-0"
                     :class="CHECK_COLORS[row.pr.checks]"
                     :aria-label="CHECK_LABELS[row.pr.checks]"
+                  />
+                  <span
+                    v-else
+                    class="size-3.5 shrink-0"
                   />
                 </span>
               </span>
