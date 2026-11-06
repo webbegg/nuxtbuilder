@@ -53,6 +53,8 @@ interface Ctx {
   clickTray(label: string): void
   /** Closes the last window, as Electron does: without a listener, the app quits. */
   closeAllWindows(): void
+  /** Closes the main window (its `closed` event). */
+  closeMainWindow(): void
   /** The clocks the host watches, moved by hand. */
   clock: {
     /** Lets `ms` of awake time pass, with the wall clock moved `jump` ms more, then checks. */
@@ -208,7 +210,13 @@ function setup(options: SetupOptions = {}): Ctx {
         return lockGranted
       })
     },
-    dock: { hide: vi.fn(() => calls.push('dock.hide')) },
+    dock: {
+      hide: vi.fn(() => calls.push('dock.hide')),
+      show: vi.fn(() => calls.push('dock.show'))
+    },
+    onMainWindowClosed: vi.fn((listener: Listener) => {
+      listeners['mainWindow:closed'] = listener
+    }),
     powerMonitor: {
       on: vi.fn((event: string, listener: Listener) => {
         listeners[`powerMonitor:${event}`] = listener
@@ -259,6 +267,9 @@ function setup(options: SetupOptions = {}): Ctx {
       },
       setZone: (next) => void (zone = next),
       watching: () => tick !== undefined
+    },
+    closeMainWindow: () => {
+      ;(listeners['mainWindow:closed'] as (() => void) | undefined)?.()
     },
     closeAllWindows: () => {
       windowTotal = 0
@@ -725,6 +736,45 @@ describe('startup: Dock icon', () => {
 
   it('without background mode on macOS, keeps the Dock icon', async () => {
     const ctx = await started({ platform: 'darwin' })
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+
+  it('in background mode on macOS, shows the Dock icon before Open creates the main window, so it is in Cmd+Tab', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin', mainWindowOpen: false })
+    ctx.clickTray('Open')
+    expect(ctx.deps.dock.show).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('dock.show')).toBeLessThan(ctx.calls.indexOf('createWindow'))
+  })
+
+  it('in background mode on macOS, shows it when Open or a second launch brings back the main window', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin', mainWindowOpen: true })
+    ctx.clickTray('Open')
+    ctx.listeners['app:second-instance']!()
+    expect(ctx.deps.dock.show).toHaveBeenCalledTimes(2)
+    expect(ctx.calls.indexOf('dock.show')).toBeLessThan(ctx.calls.indexOf('focusMainWindow'))
+  })
+
+  it('in background mode on macOS, hides it again when the main window closes, and keeps running in the tray', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    ctx.clickTray('Open')
+    ctx.closeMainWindow()
+    ctx.closeAllWindows()
+    expect(ctx.deps.dock.hide).toHaveBeenCalledTimes(2)
+    expect(ctx.calls.at(-1)).toBe('dock.hide')
+    expect(ctx.deps.app.quit).not.toHaveBeenCalled()
+  })
+
+  it('in background mode elsewhere, Open and closing the main window leave the Dock alone', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
+    ctx.clickTray('Open')
+    ctx.closeMainWindow()
+    expect(ctx.deps.dock.show).not.toHaveBeenCalled()
+    expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
+  })
+
+  it('without background mode on macOS, closing the main window keeps the Dock icon', async () => {
+    const ctx = await started({ platform: 'darwin' })
+    ctx.closeMainWindow()
     expect(ctx.deps.dock.hide).not.toHaveBeenCalled()
   })
 })
