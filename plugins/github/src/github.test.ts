@@ -105,4 +105,26 @@ describe('isPullRequestUrl', () => {
     expect(isPullRequestUrl('https://github.com/acme/web/issues/12')).toBe(false)
     expect(isPullRequestUrl(12)).toBe(false)
   })
+
+  it('refuses near misses: line breaks, other hosts, queries, fragments, non-ASCII and non-strings', () => {
+    for (const url of [
+      'https://github.com/acme/web/pull/12\n',
+      '\nhttps://github.com/acme/web/pull/12',
+      'https://github.com/acme/web/pull/12 ',
+      ' https://github.com/acme/web/pull/12',
+      'HTTPS://GITHUB.COM/acme/web/pull/12',
+      'https://github.com:443/acme/web/pull/12',
+      'https://github.com@evil.example/acme/web/pull/12',
+      'https://github.com\\@evil.example/acme/web/pull/12',
+      'https://github.com/acme/web/pull/12?x=1',
+      'https://github.com/acme/web/pull/12#x',
+      'https://github.com/acme%2fweb/x/pull/12',
+      'https://github.com/ácme/web/pull/12',
+      'https://github.com/acme/web/pull/١٢',
+      'javascript://github.com/acme/web/pull/12',
+      ''
+    ]) expect(isPullRequestUrl(url), JSON.stringify(url)).toBe(false)
+    for (const value of [['https://github.com/acme/web/pull/12'], { toString: () => 'https://github.com/acme/web/pull/12' }, null, undefined])
+      expect(isPullRequestUrl(value)).toBe(false)
+  })
 })
