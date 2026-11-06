@@ -1,6 +1,7 @@
 # @nuxtbuilder/plugin-google-calendar
 
-Meeting alerts for the app that installs this plugin: one minute before a meeting starts, an always-on-top alert lists
+Meeting alerts for the app that installs this plugin: one minute before a meeting starts (or the lead chosen in
+Settings → Notifications), an always-on-top alert lists
 every due meeting, with Join, OK and Snooze. It signs in to Google through the system browser and
 syncs the meetings from the account's selected calendars; the tray shows the next one. It also
 offers a day dashboard of today's and tomorrow's agenda, `<GoogleCalendarAgenda>`, for an app
@@ -23,12 +24,14 @@ page such as Indaface's Home.
 | The account Settings shows, and its channels | `src/account.ts` |
 | The account's calendars and the selection, and their channels | `src/calendars.ts` |
 | Settings → General section: the account with Sign in or Sign out, its calendars to select, how special events show and Test alert | `src/runtime/settings/GeneralSection.vue` |
+| Meeting reminders: the notification and alert lead settings, their channels and parser | `src/reminders.ts` |
+| Settings → Notifications section: the meeting notification switch and minutes, and the fullscreen alert lead | `src/runtime/settings/NotificationsSection.vue` |
 | Alert page `/google-calendar/alert`, without the app shell | `src/runtime/pages/alert.vue` |
 | Wiring (page, settings section, components, main entry, channels) | `src/module.ts` |
 
 ## Behavior
 
-- A meeting is due from one minute before its start until its end, unless it was joined, OK'd
+- A meeting is due from one minute before its start (the alert lead, see Meeting reminders) until its end, unless it was joined, OK'd
   or is snoozed. Every due meeting is listed in the plugin's single alert window, a fullscreen
   overlay (`{ fullscreen: true }`) over a blurred view of the desktop, in the selected theme's
   colors. It shows one meeting at a time, earliest first, with a "1 of 2" pager: the clock, the
@@ -222,6 +225,22 @@ each occurrence of a recurring event is its own event), with the session's acces
   a full sync.
 - A 401 from Calendar (the access token was revoked before it expired) fails like any HTTP error
   until the access token expires, within the hour, and is refreshed.
+
+## Meeting reminders
+
+Settings → Notifications → Meetings (`plugin:google-calendar:reminder-settings` and
+`plugin:google-calendar:set-reminder-settings`, stored under the `reminders` key):
+
+- **Meeting notification** (off by default): an OS notification (`ctx.notify`, behind the app's
+  "Desktop notifications" switch) 1, 5, 10, 15 or 30 minutes before each meeting (5 by default),
+  titled with the meeting and saying "Starts in N minutes". It shows once per meeting and start
+  time; a meeting that moves reminds again. Started, handled and snoozed-past-start meetings get
+  none; an app started inside the window says how soon the meeting starts. Clicking it opens the
+  video link and handles the meeting (as the alert's Join), or opens its calendar page. Which
+  meetings already reminded is kept in memory, so restarting the app can remind again.
+- **Fullscreen alert**: when the alert opens, at the start or 1, 2, 5 or 10 minutes before (1 by
+  default). A change re-plans at once.
+- Invalid settings are refused: `Plugin "google-calendar" cannot save the reminder settings: …`.
 
 ## Next meeting in the tray
 
