@@ -9,7 +9,7 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
     review, approved (ready to merge) or open in a repository that asks for no review.
 
   Each row shows the title, and below it the repository and number and why it is listed, then, in
-  columns at the right, its approvals (the reviewers whose latest review approves) and its comments
+  one cell at the right, its approvals (the reviewers whose latest review approves) and its comments
   (the conversation's comments plus the review threads on the code), each as an icon and a number
   when there is any, and the checks of its last commit; clicking one opens it in the browser. It
   reloads on mount, on window focus and every two minutes, and emits `attention` with the "Your move" count

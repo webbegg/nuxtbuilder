@@ -30,11 +30,6 @@ const groups = computed(() =>
     : []
 )
 
-// A column shows when any row has something in it, so every row keeps the same columns.
-const rows = computed(() => groups.value.flatMap((group) => group.rows))
-const showApprovals = computed(() => rows.value.some((row) => row.pr.approvals > 0))
-const showComments = computed(() => rows.value.some((row) => row.pr.comments > 0))
-
 async function load(): Promise<void> {
   try {
     list.value = await invoke<PullRequestList>(GITHUB_CHANNELS.pullRequests)
@@ -176,29 +171,29 @@ onBeforeUnmount(() => {
                     <span class="font-mono">{{ row.pr.repo.split('/').pop() }}#{{ row.pr.number }}</span>
                     · {{ row.reason }}
                   </span>
-                  <span
-                    v-if="showApprovals"
-                    class="flex w-8 shrink-0 items-center gap-0.5 text-success tabular-nums"
-                    :class="{ invisible: !row.pr.approvals }"
-                    :aria-label="plural(row.pr.approvals, 'approval')"
-                    data-test="github-approvals"
-                  >
-                    <UIcon
-                      name="i-lucide-thumbs-up"
-                      class="size-3.5"
-                    />{{ row.pr.approvals }}
-                  </span>
-                  <span
-                    v-if="showComments"
-                    class="flex w-8 shrink-0 items-center gap-0.5 tabular-nums"
-                    :class="{ invisible: !row.pr.comments }"
-                    :aria-label="plural(row.pr.comments, 'comment')"
-                    data-test="github-comments"
-                  >
-                    <UIcon
-                      name="i-lucide-message-square"
-                      class="size-3.5"
-                    />{{ row.pr.comments }}
+                  <span class="flex shrink-0 items-center justify-end gap-2">
+                    <span
+                      v-if="row.pr.approvals"
+                      class="flex items-center gap-0.5 text-success tabular-nums"
+                      :aria-label="plural(row.pr.approvals, 'approval')"
+                      data-test="github-approvals"
+                    >
+                      <UIcon
+                        name="i-lucide-thumbs-up"
+                        class="size-3.5"
+                      />{{ row.pr.approvals }}
+                    </span>
+                    <span
+                      v-if="row.pr.comments"
+                      class="flex items-center gap-0.5 tabular-nums"
+                      :aria-label="plural(row.pr.comments, 'comment')"
+                      data-test="github-comments"
+                    >
+                      <UIcon
+                        name="i-lucide-message-square"
+                        class="size-3.5"
+                      />{{ row.pr.comments }}
+                    </span>
                   </span>
                   <UIcon
                     v-if="row.pr.checks !== 'none'"
