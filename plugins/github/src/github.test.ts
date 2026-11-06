@@ -27,6 +27,8 @@ const pr = (number: number, overrides: Partial<PullRequest> = {}): PullRequest =
   updatedAt: '2026-11-06T08:00:00Z',
   review: 'review_required',
   checks: 'pass',
+  approvals: 0,
+  comments: 0,
   ...overrides
 })
 
@@ -57,6 +59,26 @@ describe('pullRequestsFrom', () => {
       ['none', 'pending'],
       ['review_required', 'pending'],
       ['review_required', 'none']
+    ])
+  })
+
+  it('counts the reviewers whose latest review approves, and the comments with the review threads', () => {
+    const { toReview } = pullRequestsFrom(
+      answer(
+        [
+          node(1, {
+            latestOpinionatedReviews: { nodes: [{ state: 'APPROVED' }, { state: 'CHANGES_REQUESTED' }, { state: 'APPROVED' }, null] },
+            comments: { totalCount: 3 },
+            reviewThreads: { totalCount: 2 }
+          }),
+          node(2, { latestOpinionatedReviews: null, comments: { totalCount: 'x' } })
+        ],
+        []
+      )
+    )
+    expect(toReview.map(({ approvals, comments }) => [approvals, comments])).toEqual([
+      [2, 5],
+      [0, 0]
     ])
   })
 

@@ -42,6 +42,8 @@ async function load(): Promise<void> {
 
 const open = (url: string) => run(async () => invoke(GITHUB_CHANNELS.open, url))
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
 const CHECK_ICONS: Record<ChecksState, string> = {
   pass: 'i-lucide-circle-check',
   fail: 'i-lucide-circle-x',
@@ -144,7 +146,13 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="flex w-full items-center gap-3 px-4 py-2 text-start text-sm hover:bg-elevated/60 sm:px-6"
-              :title="[`${row.pr.repo}#${row.pr.number}`, `by ${row.pr.author}`, CHECK_LABELS[row.pr.checks]].filter(Boolean).join(' · ')"
+              :title="[
+                `${row.pr.repo}#${row.pr.number}`,
+                `by ${row.pr.author}`,
+                row.pr.approvals && plural(row.pr.approvals, 'approval'),
+                row.pr.comments && plural(row.pr.comments, 'comment'),
+                CHECK_LABELS[row.pr.checks]
+              ].filter(Boolean).join(' · ')"
               data-test="github-pull-request"
               :data-task-id="`github:${row.pr.repo}#${row.pr.number}`"
               data-task-source="github"
@@ -158,6 +166,28 @@ onBeforeUnmount(() => {
               />
               <span class="min-w-0 flex-1 truncate">{{ row.pr.title }}</span>
               <span class="shrink-0 text-xs text-muted">{{ row.reason }}</span>
+              <span
+                v-if="row.pr.approvals"
+                class="flex shrink-0 items-center gap-0.5 text-xs text-success tabular-nums"
+                :aria-label="plural(row.pr.approvals, 'approval')"
+                data-test="github-approvals"
+              >
+                <UIcon
+                  name="i-lucide-thumbs-up"
+                  class="size-3.5"
+                />{{ row.pr.approvals }}
+              </span>
+              <span
+                v-if="row.pr.comments"
+                class="flex shrink-0 items-center gap-0.5 text-xs text-muted tabular-nums"
+                :aria-label="plural(row.pr.comments, 'comment')"
+                data-test="github-comments"
+              >
+                <UIcon
+                  name="i-lucide-message-square"
+                  class="size-3.5"
+                />{{ row.pr.comments }}
+              </span>
               <UIcon
                 v-if="row.pr.checks !== 'none'"
                 :name="CHECK_ICONS[row.pr.checks]"

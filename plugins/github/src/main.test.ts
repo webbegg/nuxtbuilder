@@ -54,7 +54,9 @@ describe('github pull-requests channel', () => {
           author: 'dana',
           updatedAt: '2026-11-06T08:00:00Z',
           review: 'review_required',
-          checks: 'pass'
+          checks: 'pass',
+          approvals: 0,
+          comments: 0
         }
       ],
       mine: []
