@@ -1,5 +1,10 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
-import { isPluginPagePath, pluginPagePrefix, type DesktopAlertSize } from '@nuxtbuilder/kit/main'
+import {
+  isPluginPagePath,
+  pluginPagePrefix,
+  type DesktopAlertOptions,
+  type DesktopAlertSize
+} from '@nuxtbuilder/kit/main'
 import type { ThemeId } from './appearance-store'
 import { resolveWindowColors } from './window-chrome'
 
@@ -38,15 +43,56 @@ export function resolveAlertSize(
   return { width: dimension('width'), height: dimension('height') }
 }
 
+/**
+ * How an alert window is laid out: centered at a size, or covering the whole display
+ * (see `DesktopAlertOptions.fullscreen`).
+ */
+export type AlertWindowLayout =
+  | { fullscreen: false; size: AlertWindowSize }
+  | { fullscreen: true }
+
+/**
+ * The layout an alert opens with: fullscreen when `options.fullscreen` is true, otherwise
+ * the size `resolveAlertSize` resolves. Throws, naming the plugin, for a `fullscreen` that
+ * is not a boolean, for a width or height given with `fullscreen: true` and for the
+ * dimensions `resolveAlertSize` refuses.
+ */
+export function resolveAlertLayout(
+  pluginId: string,
+  options: DesktopAlertOptions = {}
+): AlertWindowLayout {
+  const { fullscreen, ...size } = options
+  const mode: unknown = fullscreen
+  if (mode !== undefined && typeof mode !== 'boolean') {
+    throw new Error(
+      `Plugin "${pluginId}": the alert fullscreen option must be true or false, got ${JSON.stringify(mode) ?? String(mode)}.`
+    )
+  }
+  if (mode !== true) return { fullscreen: false, size: resolveAlertSize(pluginId, size) }
+  if (size.width !== undefined || size.height !== undefined) {
+    throw new Error(
+      `Plugin "${pluginId}": a fullscreen alert covers the whole display, so it takes no width or height, got ${JSON.stringify(size)}.`
+    )
+  }
+  return { fullscreen: true }
+}
+
+/** The display an alert appears on (the one under the cursor). */
+export interface AlertDisplay {
+  /** The whole display, menu bar and taskbar included: a fullscreen alert covers it. */
+  bounds: Rectangle
+  /** The display without the menu bar, Dock or taskbar: a sized alert is centered on it. */
+  workArea: Rectangle
+}
+
 export interface AlertWindowOptionsInput {
   platform: NodeJS.Platform
   dark: boolean
   theme: ThemeId
-  /** Work area of the display the alert appears on (the one under the cursor). */
-  workArea: Rectangle
+  display: AlertDisplay
   preloadPath: string
-  /** The window's size; `ALERT_WINDOW_SIZE` when omitted. */
-  size?: AlertWindowSize
+  /** The window's layout; `ALERT_WINDOW_SIZE`, centered, when omitted. */
+  layout?: AlertWindowLayout
 }
 
 /** Centers `size` on `area`, never starting left of or above it. */
@@ -60,34 +106,68 @@ function centerOn(
   }
 }
 
+/** A fully transparent background, so the native blur (or the desktop) shows through. */
+const TRANSPARENT = '#00000000'
+
+/**
+ * The see-through background of a fullscreen alert, so the page can paint a translucent
+ * overlay over the desktop. macOS blurs it with the full-screen UI material, which follows
+ * the light or dark appearance; `active` keeps the blur while the app is inactive (alerts
+ * never take focus), where the default would turn it flat gray. Windows draws an acrylic
+ * backdrop, which shows through the transparent background color (not `transparent`,
+ * whose composited window gets no system backdrop). Linux has no native blur.
+ */
+function fullscreenBackdrop(platform: NodeJS.Platform): BrowserWindowConstructorOptions {
+  if (platform === 'darwin') {
+    return { transparent: true, vibrancy: 'fullscreen-ui', visualEffectState: 'active' }
+  }
+  if (platform === 'win32') return { backgroundMaterial: 'acrylic' }
+  return { transparent: true }
+}
+
 /**
  * BrowserWindow options for an alert: frameless, fixed-size, above everything and on every
  * workspace. It is created hidden and shown with `showInactive()`, so it never takes
  * keyboard focus from what the user is typing. On macOS it is a non-activating panel,
  * which also lets it float over full-screen apps.
+ *
+ * A fullscreen alert is a window sized to the display's whole bounds, not native
+ * fullscreen (which would open a Space of its own on macOS): it cannot be moved, has no
+ * shadow or rounded corners, may cover the macOS menu bar and is see-through (see
+ * `fullscreenBackdrop`).
  */
 export function buildAlertWindowOptions({
   platform,
   dark,
   theme,
-  workArea,
+  display,
   preloadPath,
-  size = ALERT_WINDOW_SIZE
+  layout = { fullscreen: false, size: ALERT_WINDOW_SIZE }
 }: AlertWindowOptionsInput): BrowserWindowConstructorOptions {
+  const fullscreen = layout.fullscreen
+  const { x, y, width, height } = fullscreen
+    ? display.bounds
+    : { ...layout.size, ...centerOn(display.workArea, layout.size) }
   return {
-    width: size.width,
-    height: size.height,
-    ...centerOn(workArea, size),
+    width,
+    height,
+    x,
+    y,
     ...(platform === 'darwin' ? { type: 'panel' } : {}),
+    // A frameless window may only go over the menu bar when it may exceed the screen.
+    ...(fullscreen && platform === 'darwin' ? { enableLargerThanScreen: true } : {}),
     frame: false,
     show: false,
     resizable: false,
+    ...(fullscreen ? { movable: false } : {}),
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    backgroundColor: resolveWindowColors({ dark, theme }).background,
+    ...(fullscreen ? { hasShadow: false, roundedCorners: false } : {}),
+    ...(fullscreen ? fullscreenBackdrop(platform) : {}),
+    backgroundColor: fullscreen ? TRANSPARENT : resolveWindowColors({ dark, theme }).background,
     webPreferences: {
       preload: preloadPath,
       sandbox: true,
@@ -127,8 +207,8 @@ export interface AlertWindowsOptions {
   preloadPath: string
   /** The current appearance, for the background painted before the page loads. */
   appearance: () => { dark: boolean; theme: ThemeId }
-  /** Work area of the display under the cursor (Electron's `screen`). */
-  cursorWorkArea: () => Rectangle
+  /** The display under the cursor (Electron's `screen`). */
+  cursorDisplay: () => AlertDisplay
   /** Creates the `BrowserWindow` (and attaches the window guards). */
   createWindow: (options: BrowserWindowConstructorOptions) => AlertWindowLike
   log: Pick<Console, 'error'>
@@ -136,7 +216,7 @@ export interface AlertWindowsOptions {
 
 /** One plugin's alert window, as the main-module context exposes it. */
 export interface PluginAlerts {
-  open(route: string, data: unknown, size?: DesktopAlertSize): void
+  open(route: string, data: unknown, options?: DesktopAlertOptions): void
   update(data: unknown): void
   close(): void
 }
@@ -203,15 +283,15 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
     id: string,
     url: string,
     data: unknown,
-    size: AlertWindowSize
+    layout: AlertWindowLayout
   ): void => {
     const window = options.createWindow(
       buildAlertWindowOptions({
         ...options.appearance(),
         platform: options.platform,
-        workArea: options.cursorWorkArea(),
+        display: options.cursorDisplay(),
         preloadPath: options.preloadPath,
-        size
+        layout
       })
     )
     windows.add(window)
@@ -236,12 +316,12 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
 
   return {
     forPlugin: (id) => ({
-      open(route, data, size) {
+      open(route, data, alertOptions) {
         const url = appUrl(origin, route, id)
-        const windowSize = resolveAlertSize(id, size)
+        const layout = resolveAlertLayout(id, alertOptions)
         const entry = current(id)
-        // The size applies when the window is created: an open alert keeps its own.
-        if (!entry) return create(id, url, data, windowSize)
+        // The layout applies when the window is created: an open alert keeps its own.
+        if (!entry) return create(id, url, data, layout)
         entry.data = data
         if (entry.url !== url) {
           // The new page gets the data once it has loaded.

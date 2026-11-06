@@ -6,7 +6,7 @@ import {
   type OAuthClient
 } from '@nuxtbuilder/kit/main'
 import { AGENDA_CHANNELS, isToday, todayAgenda, tomorrowAgenda } from './agenda'
-import { ALERT_ROUTE, CHANNELS, type AlertData } from './alert'
+import { ALERT_ROUTE, CHANNELS, SNOOZE_MINUTES, type AlertData } from './alert'
 import { CALENDAR_CHANNELS, DEFAULT_SPECIAL_EVENTS } from './calendars'
 import type { RuntimeDeps } from './deps'
 import { devSeedMeetings } from './dev-seed'
@@ -68,12 +68,17 @@ const nextMeeting = (meetings: readonly Meeting[], now: number): Meeting | undef
   )
 
 const toAlertData = (meetings: readonly Meeting[]): AlertData => ({
-  meetings: meetings.map(({ id, title, start, organizer, videoUrl }) => ({
+  meetings: meetings.map(({ id, title, start, end, organizer, videoUrl, links, calendarUrl, description, color }) => ({
     id,
     title,
     start,
+    end,
     organizer,
-    joinable: videoUrl !== undefined
+    joinable: videoUrl !== undefined,
+    links: (links ?? []).map((link) => link.label),
+    calendarLink: calendarUrl !== undefined,
+    ...(description === undefined ? {} : { description }),
+    ...(color === undefined ? {} : { color })
   }))
 })
 
@@ -133,6 +138,13 @@ export function createGoogleCalendarMain({
       meetingSet = isMeetingSet(source) ? source : createMeetingSet(source)
     }
     let listed: Meeting[] = []
+    /** The sample meeting of the last test alert, until it ends. */
+    let testMeeting: Meeting | undefined
+    /** The meetings that alert: the meeting set's, and the test alert's. */
+    const alerting = (): readonly Meeting[] => {
+      const meetings = meetingSet.current()
+      return testMeeting ? [...meetings, testMeeting] : meetings
+    }
     /** What the open alert shows (as JSON), or `undefined` when no alert is open. */
     let shown: string | undefined
     let timer: unknown
@@ -149,7 +161,7 @@ export function createGoogleCalendarMain({
         if (shown !== undefined) alerts.close()
         shown = undefined
       } else if (shown === undefined) {
-        alerts.open(ALERT_ROUTE, data)
+        alerts.open(ALERT_ROUTE, data, { fullscreen: true })
         shown = key
       } else if (key !== shown) {
         alerts.update(data)
@@ -166,14 +178,19 @@ export function createGoogleCalendarMain({
       cancelTimer()
       if (!running) return
       const at = now()
-      const meetings = meetingSet.current()
+      if (testMeeting && at >= testMeeting.end) testMeeting = undefined
+      const meetings = alerting()
       handled.prune(meetings, at)
-      show(meetings.filter((meeting) => isDue(meeting, at, handled.has)))
-      const upcoming = nextMeeting(meetings, at)
+      show(
+        meetings
+          .filter((meeting) => isDue(meeting, at, handled.quietUntil))
+          .sort((a, b) => a.start - b.start)
+      )
+      const upcoming = nextMeeting(meetingSet.current(), at)
       showNext(upcoming, at)
       const next = earliest(
-        nextChangeAt(meetings, at, handled.has),
-        handled.nextEnd(at),
+        nextChangeAt(meetings, at, handled.quietUntil),
+        handled.nextExpiry(at),
         upcoming?.start
       )
       if (next !== undefined) timer = timers.setTimeout(plan, next - at)
@@ -218,19 +235,74 @@ export function createGoogleCalendarMain({
 
     handle(CHANNELS.alert, () => toAlertData(listed))
 
-    handle(CHANNELS.join, async (_event, id) => {
-      // The id comes from the renderer: only a listed meeting with a video link joins.
+    handle(CHANNELS.join, async (_event, id, link) => {
+      // The id and link index come from the renderer: only a listed meeting's own links open.
       const meeting = listed.find((candidate) => candidate.id === id)
-      if (!meeting?.videoUrl) {
-        throw new Error(`Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not a listed meeting with a video link.`)
+      const url = link === undefined
+        ? meeting?.videoUrl
+        : Number.isInteger(link) ? meeting?.links?.[link as number]?.url : undefined
+      if (url === undefined) {
+        const what = link === undefined ? 'a video link' : `link ${JSON.stringify(link)}`
+        throw new Error(`Plugin "google-calendar" cannot join ${JSON.stringify(id)}: it is not a listed meeting with ${what}.`)
       }
       // Marked handled only once the browser opened, so a failure leaves Join available.
-      await openExternal(meeting.videoUrl)
-      await markHandled([meeting])
+      await openExternal(url)
+      await markHandled([meeting!])
     })
 
-    handle(CHANNELS.dismiss, async () => {
-      await markHandled(listed)
+    handle(CHANNELS.openCalendar, async (_event, id) => {
+      const url = listed.find((candidate) => candidate.id === id)?.calendarUrl
+      if (url === undefined) {
+        throw new Error(`Plugin "google-calendar" cannot open the calendar page of ${JSON.stringify(id)}: it is not a listed meeting with one.`)
+      }
+      await openExternal(url)
+    })
+
+    /** The listed meeting with the id the renderer sent, or an error naming what failed. */
+    const listedMeeting = (id: unknown, what: string): Meeting => {
+      const meeting = listed.find((candidate) => candidate.id === id)
+      if (!meeting) {
+        throw new Error(`Plugin "google-calendar" cannot ${what} ${JSON.stringify(id)}: it is not a listed meeting.`)
+      }
+      return meeting
+    }
+
+    handle(CHANNELS.dismiss, async (_event, id) => {
+      await markHandled([listedMeeting(id, 'handle')])
+    })
+
+    handle(CHANNELS.snooze, async (_event, id, snoozeFor) => {
+      const meeting = listedMeeting(id, 'snooze')
+      const at = now()
+      let until: number
+      if (snoozeFor === 'start') {
+        if (at >= meeting.start) {
+          throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)} until it starts: it already started.`)
+        }
+        until = meeting.start
+      } else if (snoozeFor === undefined) {
+        throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)}: no duration given; it snoozes for ${SNOOZE_MINUTES.join(', ')} minutes or until the start.`)
+      } else if ((SNOOZE_MINUTES as readonly unknown[]).includes(snoozeFor)) {
+        until = at + (snoozeFor as number) * 60_000
+      } else {
+        throw new Error(`Plugin "google-calendar" cannot snooze ${JSON.stringify(id)} for ${JSON.stringify(snoozeFor)}: it snoozes for ${SNOOZE_MINUTES.join(', ')} minutes or until the start.`)
+      }
+      const saved = handled.snooze(meeting, until)
+      plan()
+      await saved
+    })
+
+    handle(CHANNELS.test, () => {
+      const at = now()
+      testMeeting = {
+        id: `test-${at}`,
+        title: 'Test alert',
+        start: at + 60_000,
+        end: at + 16 * 60_000,
+        organizer: 'Settings',
+        description: 'A sample meeting, to see how alerts look. Choose OK to close it.'
+      }
+      plan()
     })
 
     /** Today's timed and all-day events: synced, or else the given meetings. */

@@ -2,6 +2,7 @@
 // tests. Like `@nuxtbuilder/kit/main`, it depends on neither a test runner nor Electron.
 
 import type {
+  DesktopAlertOptions,
   DesktopAlertSize,
   DesktopLifecycleHook,
   DesktopMainContext,
@@ -29,10 +30,13 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
   /** The tray items as last set (none once cleared). */
   trayItems: readonly DesktopTrayItem[]
   /**
-   * The open alert's route, latest data and the size it was opened with (only when
-   * given), or `undefined` when it is closed.
+   * The open alert's route, latest data and the options it was opened with, or
+   * `undefined` when it is closed: `size` holds the width and height (when options were
+   * given and are not only `fullscreen`), `fullscreen` the mode (only when given).
    */
-  alert: { route: string; data: unknown; size?: DesktopAlertSize } | undefined
+  alert:
+    | { route: string; data: unknown; size?: DesktopAlertSize; fullscreen?: boolean }
+    | undefined
   /** The URLs given to `openExternal`, in order. */
   openedUrls: string[]
   /** What `secrets` holds. */
@@ -71,6 +75,18 @@ export interface FakeDesktopMainContextOptions {
 
 /** A function wrapper such as `vi.fn` or `jest.fn`: returns a function to call instead. */
 export type FakeSpy = (implementation: (...args: never[]) => unknown) => (...args: never[]) => unknown
+
+/** What the fake keeps of `alerts.open`, in `FakeDesktopMainContext.alert`'s shape. */
+function recordAlert(
+  route: string,
+  data: unknown,
+  options: DesktopAlertOptions | undefined
+): FakeDesktopMainContext['alert'] {
+  if (options === undefined) return { route, data }
+  const { fullscreen, ...size } = options
+  if (fullscreen === undefined) return { route, data, size }
+  return Object.keys(size).length > 0 ? { route, data, size, fullscreen } : { route, data, fullscreen }
+}
 
 /**
  * A fake context for testing a plugin's `register` without Electron:
@@ -127,8 +143,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       clear: () => void (ctx.trayItems = [])
     },
     alerts: {
-      open: (route, data, size) =>
-        void (ctx.alert = size === undefined ? { route, data } : { route, data, size }),
+      open: (route, data, options) => void (ctx.alert = recordAlert(route, data, options)),
       update: (data) => void (ctx.alert &&= { ...ctx.alert, data }),
       close: () => void (ctx.alert = undefined)
     },

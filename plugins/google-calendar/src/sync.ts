@@ -4,6 +4,7 @@ import type { RuntimeDeps } from './deps'
 import {
   byPrimaryThenName,
   calendarFromEntry,
+  COLOR,
   DEFAULT_SPECIAL_EVENTS,
   isSpecialEvents,
   type CalendarChoice,
@@ -11,8 +12,8 @@ import {
   type CalendarListEntry,
   type SpecialEvents
 } from './calendars'
-import { allDayEventFromEvent, meetingFromEvent, type CalendarEvent } from './events'
-import type { Meeting, MutableMeetingSet } from './meetings'
+import { allDayEventFromEvent, httpsUrl, meetingFromEvent, type CalendarEvent } from './events'
+import type { Meeting, MeetingLink, MutableMeetingSet } from './meetings'
 import { GoogleUnreachable } from './unreachable'
 
 /** Google Calendar API v3. */
@@ -62,9 +63,10 @@ const SPECIAL_EVENTS_KEY = 'special-events'
  * the old rules skipped would stay missing. 2: events with no one else invited count. 3: the
  * window starts at the start of the local day, and all-day events are kept, for today's agenda.
  * 4: every selected calendar is synced, not only the primary one. 5: Google's special events
- * (out of office, working location, focus time) are told apart.
+ * (out of office, working location, focus time) are told apart. 6: meetings keep their notes,
+ * calendar page, color and other links for the alert.
  */
-const MEETING_RULES = 5
+const MEETING_RULES = 6
 
 export interface CalendarSyncOptions extends RuntimeDeps {
   /** Where the synced meetings go; the main module alerts from it. */
@@ -369,7 +371,11 @@ export function createCalendarSync({
     for (const calendar of selected()) {
       const events = state?.synced.get(calendar.id)
       if (!events) continue
-      for (const [id, meeting] of events.meetings) if (!timed.has(id)) timed.set(id, meeting)
+      for (const [id, meeting] of events.meetings) {
+        if (timed.has(id)) continue
+        // An event without a color of its own shows in its calendar's color.
+        timed.set(id, meeting.color || !calendar.color ? meeting : { ...meeting, color: calendar.color })
+      }
       for (const [id, event] of events.allDay) if (!allDay.has(id)) allDay.set(id, event)
     }
     const shown = (event: { special?: true }) => specialEvents !== 'hide' || !event.special
@@ -617,10 +623,33 @@ const isMeeting = (value: unknown): value is Meeting => {
     Number.isFinite(meeting.start) &&
     Number.isFinite(meeting.end) &&
     typeof meeting.organizer === 'string' &&
-    (meeting.videoUrl === undefined || typeof meeting.videoUrl === 'string') &&
+    optional(meeting.videoUrl, isString) &&
+    optional(meeting.links, isLinks) &&
+    optional(meeting.description, isString) &&
+    optional(meeting.calendarUrl, isHttpsUrl) &&
+    optional(meeting.color, isColor) &&
     (meeting.special === undefined || meeting.special === true)
   )
 }
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+
+/** Whether `value` is an `https:` URL, as ingest keeps them: the alert opens stored links. */
+const isHttpsUrl = (value: unknown): value is string => httpsUrl(value) !== undefined
+
+/** Whether `value` is a `#rrggbb` color, as ingest keeps them: the alert styles with it. */
+const isColor = (value: unknown): value is string => isString(value) && COLOR.test(value)
+
+/** Whether `value` is left out or passes `check`. */
+const optional = (value: unknown, check: (value: unknown) => boolean): boolean =>
+  value === undefined || check(value)
+
+const isLinks = (value: unknown): value is MeetingLink[] =>
+  Array.isArray(value) &&
+  value.every((link) => {
+    const { label, url } = (link ?? {}) as Record<string, unknown>
+    return isString(label) && isHttpsUrl(url)
+  })
 
 const isAllDayEvent = (value: unknown): value is AllDayEvent => {
   if (typeof value !== 'object' || value === null) return false
@@ -642,7 +671,8 @@ const isCalendarInfo = (value: unknown): value is CalendarInfo => {
     typeof calendar.id === 'string' &&
     typeof calendar.name === 'string' &&
     typeof calendar.primary === 'boolean' &&
-    typeof calendar.ticked === 'boolean'
+    typeof calendar.ticked === 'boolean' &&
+    optional(calendar.color, (color) => isString(color) && COLOR.test(color))
   )
 }
 

@@ -105,12 +105,16 @@ export interface DesktopAlerts {
    * changed and receives `data`. Throws for a route that is not an app path or that is
    * outside the plugin's own pages (`/<id>` and below).
    *
-   * `size` sets the window's size in pixels when the alert opens (an open alert keeps
-   * its size). Each dimension left out takes the default, 420 × 360; the host keeps it
-   * within 280–960 wide and 160–800 high. Throws for a dimension that is not a finite
-   * number.
+   * `options` apply when the alert opens (an open alert keeps its mode and size).
+   * `width` and `height` set the window's size in pixels: each left out takes the
+   * default, 420 × 360; the host keeps it within 280–960 wide and 160–800 high.
+   * `fullscreen: true` covers the whole display under the cursor instead (the macOS menu
+   * bar included) with a transparent window over a native blur of the desktop (macOS
+   * vibrancy, Windows acrylic; none on Linux), so the page paints its own translucent
+   * background. Throws for a dimension that is not a finite number, for a `fullscreen`
+   * that is not a boolean and for a width or height given with `fullscreen: true`.
    */
-  open(route: string, data: unknown, size?: DesktopAlertSize): void
+  open(route: string, data: unknown, options?: DesktopAlertOptions): void
   /** Sends new `data` to the open alert page; does nothing when no alert is open. */
   update(data: unknown): void
   /** Closes the alert; does nothing when none is open. */
@@ -121,6 +125,12 @@ export interface DesktopAlerts {
 export interface DesktopAlertSize {
   width?: number
   height?: number
+}
+
+/** How an alert opens: its size, or fullscreen; see `DesktopAlerts.open`. */
+export interface DesktopAlertOptions extends DesktopAlertSize {
+  /** Cover the whole display under the cursor; takes no `width` or `height`. */
+  fullscreen?: boolean
 }
 
 /** Where and how to sign in, for `signIn`: an OAuth 2.0 provider with a loopback redirect. */

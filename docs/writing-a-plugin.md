@@ -158,7 +158,7 @@ the rest is optional.
 | `signIn(provider, options?)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
 | `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
 | `storage.get(key)` / `storage.set(key, value)` / `storage.delete(key)` | The plugin's own plain JSON values, for state that is not secret (see below) |
-| `alerts.open(route, data, size?)` | Shows the plugin's alert window on `route`, a page of the plugin such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `size` is `{ width?, height? }` in pixels |
+| `alerts.open(route, data, options?)` | Shows the plugin's alert window on `route`, a page of the plugin such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `options` is `{ width?, height? }` in pixels or `{ fullscreen: true }` |
 | `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
 | `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
 | `dataDirectory` | The absolute path of the plugin's own data directory, for files it keeps (see below) |
@@ -398,6 +398,14 @@ the alert opens (an open alert keeps its size). Each dimension left out is the d
 the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number
 throws.
 
+`alerts.open(route, data, { fullscreen: true })` covers the whole display under the cursor instead,
+the macOS menu bar included, still above everything and without taking focus. The window is
+transparent over a native blur of the desktop (vibrancy on macOS, acrylic on Windows; Linux has no
+blur), so the page paints its own translucent background, such as the theme's background color at
+partial opacity. It is a window sized to the display, not native fullscreen, so it opens no Space
+of its own. Fullscreen takes no width or height: giving one throws, and so does a `fullscreen` that
+is not a boolean. An open alert keeps the mode it opened with.
+
 `data` must survive structured cloning (plain objects, arrays, strings, numbers). The page gets the
 data of `open` and of every later `update` through `window.desktop.onAlertData`: the host sends the
 latest data once the page has loaded, and a listener that subscribes after that gets it right away.
@@ -542,7 +550,7 @@ built itself); hand it to the main module on a declared channel and check it the
   The fake works in memory with no test runner or Electron, and records what the plugin did:
   `handlers` by channel, `hooks` (`start`, `stop`, `resume`, `clockChange`), the `pushed` events in
   order (`{ channel, data }`, `data` a structured clone like the host sends), the last `trayItems`,
-  the open `alert` (`route`, latest `data` and `size` when one was given, `undefined` once closed),
+  the open `alert` (`route`, latest `data`, and `size` and `fullscreen` when they were given, `undefined` once closed),
   `openedUrls`, and what `secrets` and `storage` hold (`secretValues`, `storedValues`; storage keeps
   JSON copies like the host). `signIn` rejects unless given, `devSeed` is `false` and `options` is
   `{}` unless given. `pickFolder` answers from `ctx.folderPicks`, a queue the test fills

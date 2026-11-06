@@ -200,11 +200,14 @@ describe('google-calendar sync: first sync', () => {
           id: 'standup',
           title: 'Meeting standup',
           start: NOW + 10 * MINUTE,
+          end: NOW + 40 * MINUTE,
           organizer: 'Ada Lovelace',
-          joinable: true
+          joinable: true,
+          links: [],
+          calendarLink: false
         }
       ]
-    })
+    }, { fullscreen: true })
   })
 })
 
@@ -602,6 +605,218 @@ describe('google-calendar sync: the Join link', () => {
   })
 })
 
+describe('google-calendar sync: what the alert shows of an event', () => {
+  /** The listed meeting the alert shows, for an event starting 30 seconds after NOW. */
+  const shown = async (overrides: Partial<GoogleEvent>, calendarColor?: string) => {
+    const calendar = fakeGoogleCalendar()
+    if (calendarColor !== undefined) calendar.updateCalendar(PRIMARY_CALENDAR, { backgroundColor: calendarColor })
+    calendar.put(event('standup', NOW + 30_000, overrides))
+    const run = await started({ calendar })
+    return { ...run, meeting: run.alert()!.meetings[0]! }
+  }
+
+  it('shows the end time, and no notes, calendar link, color or other links when the event has none', async () => {
+    const { meeting } = await shown({})
+    expect(meeting).toEqual({
+      id: 'standup',
+      title: 'Meeting standup',
+      start: NOW + 30_000,
+      end: NOW + 30_000 + 30 * MINUTE,
+      organizer: 'Ada Lovelace',
+      joinable: true,
+      calendarLink: false,
+      links: []
+    })
+  })
+
+  it('shows the description as plain text, never as HTML', async () => {
+    const { meeting } = await shown({
+      description:
+        '<p>Agenda:</p><ul><li>Q4 &amp; roadmap</li><li>&lt;demo&gt;</li></ul>Line one<br>line&nbsp;two <a href="https://docs.example/x">the doc</a><script>alert(1)</script>'
+    })
+    expect(meeting.description).toBe('Agenda:\n• Q4 & roadmap\n• <demo>\n\nLine one\nline two the doc')
+  })
+
+  it('leaves the notes out when the description is only markup or space', async () => {
+    const { meeting } = await shown({ description: '<p> </p><br>' })
+    expect(meeting).not.toHaveProperty('description')
+  })
+
+  it("opens the event's Google Calendar page, without marking the meeting handled", async () => {
+    const htmlLink = 'https://www.google.com/calendar/event?eid=c3RhbmR1cA'
+    const { meeting, call, ctx, alerted } = await shown({ htmlLink })
+    expect(meeting.calendarLink).toBe(true)
+    await call(CHANNELS.openCalendar, 'standup')
+    expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith(htmlLink)
+    expect(alerted()).toEqual(['standup'])
+  })
+
+  it('refuses to open the calendar page of an event without one, a non-https one, or an unknown id', async () => {
+    const { meeting, call, ctx } = await shown({ htmlLink: 'javascript:alert(1)' })
+    expect(meeting.calendarLink).toBe(false)
+    await expect(call(CHANNELS.openCalendar, 'standup')).rejects.toThrow(/calendar page/)
+    await expect(call(CHANNELS.openCalendar, 'nope')).rejects.toThrow(/calendar page/)
+    expect(ctx.openExternal).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Partial<GoogleEvent>, string | undefined, string | undefined]>([
+    ["the event's own color", { colorId: '11' }, '#039be5', '#d50000'],
+    ["the calendar's color when the event has none", {}, '#039BE5', '#039be5'],
+    ["the calendar's color when the event's is unknown", { colorId: '99' }, '#039be5', '#039be5'],
+    ['no color when neither has one', {}, undefined, undefined],
+    ['no color for a calendar color that is not #rrggbb', {}, 'blue', undefined]
+  ])('shows %s', async (_, overrides, calendarColor, color) => {
+    const { meeting } = await shown(overrides, calendarColor)
+    expect(meeting.color).toBe(color)
+  })
+
+  it('keeps the notes, calendar page, color and links across a restart while Google cannot be reached', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.updateCalendar(PRIMARY_CALENDAR, { backgroundColor: '#039be5' })
+    calendar.put(event('standup', NOW + 30_000, {
+      description: 'Agenda',
+      htmlLink: 'https://www.google.com/calendar/event?eid=1',
+      location: 'https://zoom.us/j/9'
+    }))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    const before = first.alert()!.meetings
+    await first.stop()
+    const second = await started({ calendar, secretValues, offline: true })
+    expect(second.alert()!.meetings).toEqual(before)
+    expect(before[0]).toMatchObject({ description: 'Agenda', calendarLink: true, color: '#039be5', links: ['Link in location (zoom.us)'] })
+  })
+
+  it('lists the window again after a sync stored before meetings kept these details', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    secretValues.set('sync', JSON.stringify({ ...stored, meetingRules: 5 }))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    const relists = second.queries().filter((query) => 'timeMin' in query && !('pageToken' in query))
+    expect(relists).toHaveLength(1)
+  })
+
+  it('runs a full sync when a stored meeting has a link it does not understand', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    stored.synced[0].meetings[0].links = [{ label: 'Zoom' }]
+    secretValues.set('sync', JSON.stringify(stored))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()[0]).toHaveProperty('timeMin')
+  })
+
+  it.each([
+    ['a link that is not https', { links: [{ label: 'Zoom', url: 'javascript:alert(1)' }] }],
+    ['a calendar page that is not https', { calendarUrl: 'file:///etc/passwd' }],
+    ['a color that is not #rrggbb', { color: 'red; background: url(x)' }]
+  ])('runs a full sync when a stored meeting has %s', async (_case, details) => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    Object.assign(stored.synced[0].meetings[0], details)
+    secretValues.set('sync', JSON.stringify(stored))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()[0]).toHaveProperty('timeMin')
+  })
+
+  it('keeps a stored meeting with https links, an https calendar page and a #rrggbb color', async () => {
+    const calendar = fakeGoogleCalendar()
+    calendar.put(event('standup', NOW + 10 * MINUTE))
+    const secretValues = new Map<string, string>()
+    const first = await started({ calendar, secretValues })
+    await first.stop()
+    const stored = JSON.parse(secretValues.get('sync')!)
+    Object.assign(stored.synced[0].meetings[0], {
+      links: [{ label: 'Zoom', url: 'https://zoom.us/j/1' }],
+      calendarUrl: 'https://calendar.google.com/event?eid=1',
+      color: '#039be5'
+    })
+    secretValues.set('sync', JSON.stringify(stored))
+    const second = await started({ calendar, secretValues, clock: fakeClock(NOW + MINUTE) })
+    expect(second.queries()[0]).not.toHaveProperty('timeMin')
+  })
+
+  describe('other links to join with', () => {
+    const conference = {
+      hangoutLink: undefined,
+      conferenceData: {
+        entryPoints: [
+          { entryPointType: 'video', uri: 'https://zoom.us/j/1', label: 'zoom.us/j/1' },
+          { entryPointType: 'phone', uri: 'tel:+1-555-0100' },
+          { entryPointType: 'sip', uri: 'sip:1@zoomcrc.com' },
+          { entryPointType: 'video', uri: 'https://zoom.us/j/2' },
+          { entryPointType: 'more', uri: 'https://zoom.us/more' }
+        ]
+      },
+      location: 'Room 4 / https://teams.example.com/l/meetup?x=1 (backup)'
+    }
+
+    it("lists the event's other https links, the main video link and phone or SIP ones left out", async () => {
+      const { meeting } = await shown(conference)
+      expect(meeting.joinable).toBe(true)
+      expect(meeting.links).toEqual([
+        'Video call (zoom.us)',
+        'More joining options (zoom.us)',
+        'Link in location (teams.example.com)'
+      ])
+    })
+
+    it('joins with the chosen link and marks the meeting handled', async () => {
+      const { call, ctx, alerted } = await shown(conference)
+      await call(CHANNELS.join, 'standup', 2)
+      expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://teams.example.com/l/meetup?x=1')
+      expect(alerted()).toEqual([])
+    })
+
+    it('still joins with the main video link when no link is chosen', async () => {
+      const { call, ctx } = await shown(conference)
+      await call(CHANNELS.join, 'standup')
+      expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://zoom.us/j/1')
+    })
+
+    it.each([[3], [-1], [1.5], ['0']])('refuses to join with link %j, which is not one of them', async (link) => {
+      const { call, ctx, alerted } = await shown(conference)
+      await expect(call(CHANNELS.join, 'standup', link)).rejects.toThrow(/cannot join/)
+      expect(ctx.openExternal).not.toHaveBeenCalled()
+      expect(alerted()).toEqual(['standup'])
+    })
+
+    it('lists a link once, and not the main video link again', async () => {
+      const { meeting } = await shown({
+        hangoutLink: 'https://meet.google.com/abc',
+        conferenceData: {
+          entryPoints: [
+            { entryPointType: 'video', uri: 'https://meet.google.com/abc' },
+            { entryPointType: 'more', uri: 'https://tel.meet/abc' },
+            { entryPointType: 'more', uri: 'https://tel.meet/abc' }
+          ]
+        },
+        location: 'https://meet.google.com/abc'
+      })
+      expect(meeting.links).toEqual(['More joining options (tel.meet)'])
+    })
+
+    it('offers the other links of an event without a main video link', async () => {
+      const { meeting, call, ctx } = await shown({ hangoutLink: undefined, location: 'https://zoom.us/j/9' })
+      expect(meeting.joinable).toBe(false)
+      expect(meeting.links).toEqual(['Link in location (zoom.us)'])
+      await call(CHANNELS.join, 'standup', 0)
+      expect(ctx.openExternal).toHaveBeenCalledExactlyOnceWith('https://zoom.us/j/9')
+    })
+  })
+})
+
 describe('google-calendar sync: changes reach the open alert', () => {
   it('updates the open alert when a listed meeting is renamed', async () => {
     const calendar = fakeGoogleCalendar()
@@ -623,8 +838,8 @@ describe('google-calendar sync: changes reach the open alert', () => {
     calendar.put(event('standup', NOW + 2 * MINUTE + 30_000))
     await clock.advanceTo(NOW + SYNC_MS)
     expect(alert()?.meetings.map(({ id, start }) => [id, start])).toEqual([
-      ['standup', NOW + 2 * MINUTE + 30_000],
-      ['review', NOW + 2 * MINUTE]
+      ['review', NOW + 2 * MINUTE],
+      ['standup', NOW + 2 * MINUTE + 30_000]
     ])
   })
 
@@ -796,7 +1011,7 @@ describe('google-calendar sync: across restarts', () => {
     const { storedValues, secretValues } = await started({ calendar })
     expect(storedValues.has('sync')).toBe(false)
     expect(JSON.parse(secretValues.get('sync')!)).toEqual({
-      meetingRules: 5,
+      meetingRules: 6,
       fullSyncAt: NOW,
       calendars: [{ id: PRIMARY_CALENDAR, name: PRIMARY_CALENDAR, primary: true, ticked: true }],
       synced: [

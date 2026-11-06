@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Registered with `ctx.addGeneralSettingsSection` in module.ts: the signed-in Google account
 // with Sign out, its calendars to select and how Google's special events show, or a Sign in button. It talks only to the plugin's
-// account and calendar channels; the main module owns the session (src/session.ts) and the
-// selection (src/sync.ts). When the build has no OAuth client, it takes one (client id and
-// secret) through the client channels; the main module stores it and never sends the secret back.
+// account and calendar channels, and to the alert's test channel (Test alert); the main module
+// owns the session (src/session.ts) and the selection (src/sync.ts). When the build has no OAuth
+// client, it takes one (client id and secret) through the client channels; the main module stores
+// it and never sends the secret back.
 import {
   ACCOUNT_CHANNELS,
   CLIENT_CHANNELS,
@@ -11,6 +12,7 @@ import {
   type GoogleAccount,
   type GoogleClientSetting
 } from '../../account'
+import { CHANNELS } from '../../alert'
 import {
   CALENDAR_CHANNELS,
   DEFAULT_SPECIAL_EVENTS,
@@ -109,6 +111,12 @@ const setSpecialEvents = (value: unknown) =>
     await invokeCalendars(CALENDAR_CHANNELS.setSpecialEvents, value)
     specialEvents.value = value
   })
+
+/** Opens the alert with a sample meeting, signed in or not. */
+const { run: runTest, busy: testing, error: testError } = useAsyncAction()
+const testAlert = () => runTest(async () => {
+  await useDesktop()?.invoke(CHANNELS.test)
+})
 
 /** Why the last sign-in failed (also one from the tray), or why Google refuses the session. */
 const accountError = computed(() =>
@@ -289,6 +297,31 @@ onBeforeUnmount(() => window.removeEventListener('focus', reload))
       class="mt-2 text-sm text-error"
     >
       {{ clientError }}
+    </p>
+
+    <div class="mt-4 flex items-center justify-between gap-4 border-t border-default pt-4">
+      <div>
+        <p class="text-sm font-medium">
+          Meeting alerts
+        </p>
+        <p class="text-sm text-muted">
+          See how an alert looks, with a sample meeting starting in one minute.
+        </p>
+      </div>
+      <UButton
+        label="Test alert"
+        color="neutral"
+        variant="outline"
+        :loading="testing"
+        data-test="test-alert"
+        @click="testAlert"
+      />
+    </div>
+    <p
+      v-if="testError"
+      class="mt-2 text-sm text-error"
+    >
+      {{ testError }}
     </p>
   </UCard>
 </template>

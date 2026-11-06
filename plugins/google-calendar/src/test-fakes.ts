@@ -24,7 +24,11 @@ export interface GoogleEvent {
   attendeesOmitted?: boolean
   eventType?: 'default' | 'outOfOffice' | 'workingLocation' | 'focusTime' | 'birthday' | 'fromGmail'
   hangoutLink?: string
-  conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> }
+  conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string; label?: string }> }
+  description?: string
+  location?: string
+  htmlLink?: string
+  colorId?: string
 }
 
 /**
@@ -42,6 +46,8 @@ export interface GoogleCalendarEntry {
   /** Ticked in Google Calendar (its content shows there). */
   selected?: boolean
   accessRole?: 'freeBusyReader' | 'reader' | 'writer' | 'owner'
+  /** The calendar's color in Google Calendar, as `#rrggbb`. */
+  backgroundColor?: string
 }
 
 /** The signed-in account's primary calendar in the fake. */
