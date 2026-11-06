@@ -16,7 +16,7 @@ import {
 } from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
 import { isPluginPagePath } from './shared'
-import type { DesktopPluginMain, DesktopPluginMeta } from './types'
+import { PLUGIN_SETTINGS_SECTIONS, type DesktopPluginMain, type DesktopPluginMeta, type PluginSettingsSectionId } from './types'
 
 type ModuleDef<TOptions extends ModuleOptions> = ModuleDefinition<TOptions, Partial<TOptions>, false>
 
@@ -41,6 +41,12 @@ export interface DesktopPluginContext extends PluginNamespace {
    * to `meta.url`, rendered below the built-in settings. Can be called more than once.
    */
   addGeneralSettingsSection(component: string): void
+  /**
+   * Adds a section to a section of the Settings modal (`general`, `integrations` or
+   * `notifications`): a Vue component, absolute or relative to `meta.url`, rendered below
+   * that section's built-in settings. Can be called more than once.
+   */
+  addSettingsSection(section: PluginSettingsSectionId, component: string): void
   /**
    * Adds a page of the plugin, rendered in the app shell, and returns its path. `path` is
    * relative to `pagePrefix` (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute
@@ -140,6 +146,17 @@ function createContext(
         throw new Error(`Plugin "${id}": a settings section needs a component path.`)
       }
       registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component) })
+    },
+    addSettingsSection(section, component) {
+      if (!PLUGIN_SETTINGS_SECTIONS.includes(section)) {
+        throw new Error(
+          `Plugin "${id}": there is no Settings section "${String(section)}" to add to; use one of ${PLUGIN_SETTINGS_SECTIONS.join(', ')}.`
+        )
+      }
+      if (typeof component !== 'string' || component === '') {
+        throw new Error(`Plugin "${id}": a settings section needs a component path.`)
+      }
+      registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component), section })
     },
     addPage: (path, file) => addPluginPage(path, file),
     addAlertPage: (path, file) => addPluginPage(path, file, { shell: false })

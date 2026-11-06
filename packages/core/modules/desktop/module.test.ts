@@ -92,21 +92,21 @@ describe('desktop collector module', () => {
     expect(await read('channels.mjs')).toContain('Object.freeze([])')
     expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
     expect(await read('sources.css')).not.toContain('@source')
-    expect(await read('general-settings-sections.mjs')).toContain('export default []')
+    expect(await read('settings-sections.mjs')).toContain('export default []')
   }, 60_000)
 
-  it('lists the Settings → General sections plugins contribute, in plugin order', async () => {
+  it('lists the Settings sections plugins contribute, in plugin order', async () => {
     const read = await generate(
       sectionsPlugin('calendar', '/plugins/calendar/Account.vue'),
       sectionsPlugin('notes', '/plugins/notes/Sync.vue')
     )
-    const sections = await read('general-settings-sections.mjs')
+    const sections = await read('settings-sections.mjs')
     expect(sections.indexOf('import("/plugins/calendar/Account.vue")')).toBeGreaterThan(0)
     expect(sections.indexOf('import("/plugins/notes/Sync.vue")')).toBeGreaterThan(
       sections.indexOf('import("/plugins/calendar/Account.vue")')
     )
-    expect(await read('general-settings-sections.d.ts')).toContain(
-      'declare const sections: readonly GeneralSettingsSection[]'
+    expect(await read('settings-sections.d.ts')).toContain(
+      'declare const sections: readonly PluginSettingsSection[]'
     )
   }, 60_000)
 

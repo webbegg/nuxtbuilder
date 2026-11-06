@@ -29,7 +29,8 @@ export default defineDesktopPlugin({
 - `ctx`: `id`, `channel(name)` (`plugin:<id>:<name>`), `apiPrefix` (`/api/_<id>/`),
   `pagePrefix` (`/<id>/`), `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
   `addServerRoute`, `addComponentsDir`, `addPage` and `addAlertPage` (enforce the namespaces; plain
-  `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General).
+  `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General),
+  `addSettingsSection(section, component)` (a section in Settings → General, Integrations or Notifications).
 - `ctx.addPage(path, file)` adds a page under `pagePrefix` and returns its full path. `path` is
   relative to the prefix (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute path must already
   live under it. A path outside the prefix, or with `.` or `..` segments, throws, which fails the
@@ -56,8 +57,10 @@ export default defineDesktopPlugin({
   hook, so core scans it for Tailwind utility classes (`@source`). Without `meta.url`, nothing is scanned.
 - `ctx.addGeneralSettingsSection(component)` pushes `{ id, component }` (the component path, absolute
   or relative to `meta.url`; an empty path throws) through the `desktop:general-settings-sections`
-  hook. Core collects the sections into `#build/desktop/general-settings-sections` and Settings →
-  General renders them below the built-in settings, in plugin order.
+  hook. `ctx.addSettingsSection(section, component)` pushes `{ id, component, section }` through the
+  same hook; `section` is `general`, `integrations` or `notifications` (`PLUGIN_SETTINGS_SECTIONS`),
+  anything else throws. Core collects the sections into `#build/desktop/settings-sections` and
+  each Settings section renders its own below its built-in settings, in plugin order.
 
 ## `defineDesktopMain` (`@nuxtbuilder/kit/main`)
 

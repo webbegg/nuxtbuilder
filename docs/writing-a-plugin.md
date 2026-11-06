@@ -66,6 +66,7 @@ export default defineDesktopPlugin({
 | `ctx.addComponentsDir(dir)` | `addComponentsDir` with the PascalCase id as prefix, so `Greeting.vue` becomes `<HelloGreeting>` |
 | `ctx.channel(name)` | Builds `plugin:<id>:<name>`; `name` must match `/^[a-z][a-zA-Z0-9-]*$/` |
 | `ctx.addGeneralSettingsSection(component)` | Adds a Vue component as a section of Settings → General. `component` is absolute or relative to `meta.url`; an empty path throws |
+| `ctx.addSettingsSection(section, component)` | Adds a Vue component to the Settings section `section`: `'general'`, `'integrations'` (a connection to a service) or `'notifications'` (what notifies the user). Any other section, or an empty path, throws |
 
 Everything else stays plain `nuxt/kit`: the kit has no wrapper for composables, so use
 `addImportsDir` directly, as above. The kit does not block other `nuxt/kit` calls, `extendPages`

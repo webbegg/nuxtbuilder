@@ -16,7 +16,7 @@ const current = computed(() => SETTINGS_SECTIONS.find(item => item.id === settin
   <UModal
     v-model:open="open"
     title="Settings"
-    description="General and appearance settings for the app."
+    description="General, appearance, integration and notification settings for the app."
     :ui="{ content: 'max-w-4xl h-[min(40rem,85vh)] overflow-hidden' }"
   >
     <template #content>
@@ -61,6 +61,8 @@ const current = computed(() => SETTINGS_SECTIONS.find(item => item.id === settin
           >
             <SettingsGeneral v-if="settings.section.value === 'general'" />
             <SettingsAppearance v-else-if="settings.section.value === 'appearance'" />
+            <SettingsIntegrations v-else-if="settings.section.value === 'integrations'" />
+            <SettingsNotifications v-else-if="settings.section.value === 'notifications'" />
           </AppScrollArea>
         </div>
       </div>
