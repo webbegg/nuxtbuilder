@@ -130,7 +130,8 @@ describe('hello plugin module', () => {
       storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
       devSeed: false,
       dataDirectory: '/nonexistent',
-      pickFolder: vi.fn()
+      pickFolder: vi.fn(),
+      notify: vi.fn()
     })
 
     const handled = handle.mock.calls.map(([channel]) => channel)
