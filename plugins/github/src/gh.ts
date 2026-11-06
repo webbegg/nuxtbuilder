@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
-import { PULL_REQUESTS_QUERY } from './github'
+import { PULL_REQUESTS_QUERY, REPOSITORIES_QUERY } from './github'
 
 /** Runs `file` with `args` and resolves with its standard output; rejects with its error output. */
 export type RunProgram = (file: string, args: string[]) => Promise<string>
@@ -18,6 +18,15 @@ const RUN_TIMEOUT_MS = 30_000
 
 /** The query `gh` runs: both pull request searches, answered as JSON. */
 export const GH_ARGS: readonly string[] = ['api', 'graphql', '-f', `query=${PULL_REQUESTS_QUERY}`]
+
+/** Who `gh` is signed in as. */
+export const GH_USER_ARGS: readonly string[] = ['api', 'user']
+
+/** The repositories the account can see. */
+export const GH_REPOSITORIES_ARGS: readonly string[] = ['api', 'graphql', '-f', `query=${REPOSITORIES_QUERY}`]
+
+/** A query for `gh api graphql`. */
+export const ghGraphqlArgs = (query: string): string[] => ['api', 'graphql', '-f', `query=${query}`]
 
 /** The paths `gh` may be at, in search order: each PATH folder, then the package manager folders. */
 export function ghCandidates(pathEnv: string | undefined, platform: NodeJS.Platform): string[] {

@@ -17,10 +17,22 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
   there); given a height, the card scrolls its list inside it. Each lane lists the latest update
   first.
 - **Source**: one `gh api graphql` request with both searches (at most 50 each, most recently
-  updated first). `gh` keeps its own sign-in (`gh auth login`), so the plugin stores nothing and
-  never sees a token. `gh` is looked up in `PATH` and in the Homebrew and MacPorts folders
+  updated first). `gh` keeps its own sign-in (`gh auth login`), so the plugin never sees a token;
+  it stores only the notification settings and the pull requests the check has seen. `gh` is looked up in `PATH` and in the Homebrew and MacPorts folders
   (`/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`), since an app started from the Finder
   does not get the shell's `PATH`.
+- **Settings → Integrations → GitHub**: the account `gh` is signed in as (`gh api user`), or how
+  to sign in (`gh auth login`) and a "Check again" button.
+- **Settings → Notifications → GitHub**: a "New GitHub pull requests" switch (off by default) and
+  the watched repositories (at most 20), added from the 100 most recently pushed repositories the
+  account owns, collaborates on or reaches through its organizations, and removed with their trash
+  button. Each has **New PRs** (opened by someone else, `-author:@me`) and **Review requests**
+  (`review-requested:@me`). The main module checks every 2 minutes while the app runs, and on
+  waking up, in one `gh api graphql` request with a search per checked box (at most 20 pull
+  requests each); each new pull request shows an OS notification (`ctx.notify`, at most 5 per
+  check, a review request once even when it is also new) that opens it when clicked. A search
+  turned on, or of a repository just added, only records the pull requests already there on its
+  first check, so it notifies nothing.
 
 ## Channels
 
@@ -28,6 +40,10 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
 | --- | --- |
 | `plugin:github:pull-requests` | `{ source: 'gh', toReview, mine }`, or `{ source: 'none' }` when `gh` is not installed |
 | `plugin:github:open` | opens a `https://github.com/<owner>/<repo>/pull/<number>` URL; refuses anything else |
+| `plugin:github:account` | `{ status: 'signed-in', login }`, `{ status: 'signed-out', reason }`, or `{ status: 'none' }` without `gh` |
+| `plugin:github:repositories` | `{ source: 'gh', repositories: [{ name, description }] }`, or `{ source: 'none' }` |
+| `plugin:github:notification-settings` | `{ newPullRequests, repositories: [{ repo, newPullRequests, reviewRequests }], available }`; `available` while `gh` is signed in |
+| `plugin:github:set-notification-settings` | saves `{ newPullRequests, repositories }`, answers as above |
 
 ## Tests
 

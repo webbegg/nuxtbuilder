@@ -38,6 +38,18 @@ describe('github plugin module', () => {
     expect(existsSync(dir.path) && readdirSync(dir.path).length > 0).toBe(true)
   })
 
+  it('adds Settings → Integrations and Notifications sections backed by component files that exist', async () => {
+    await github({}, nuxt)
+
+    const sections: Array<{ id: string; component: string; section?: string }> = []
+    for (const [name, add] of hook.mock.calls) if (name === 'desktop:general-settings-sections') await add(sections)
+    expect(sections).toEqual([
+      { id: 'github', section: 'integrations', component: expect.stringMatching(/IntegrationsSection\.vue$/) },
+      { id: 'github', section: 'notifications', component: expect.stringMatching(/NotificationsSection\.vue$/) }
+    ])
+    for (const { component } of sections) expect(existsSync(component)).toBe(true)
+  })
+
   it('contributes its main module with exactly the channels it handles', async () => {
     await github({}, nuxt)
     const list: Array<{ id: string; entry: string; channels: string[] }> = []
