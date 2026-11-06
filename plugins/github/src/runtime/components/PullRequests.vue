@@ -146,6 +146,10 @@ onBeforeUnmount(() => {
               class="flex w-full items-center gap-3 px-4 py-2 text-start text-sm hover:bg-elevated/60 sm:px-6"
               :title="[`${row.pr.repo}#${row.pr.number}`, `by ${row.pr.author}`, CHECK_LABELS[row.pr.checks]].filter(Boolean).join(' · ')"
               data-test="github-pull-request"
+              :data-task-id="`github:${row.pr.repo}#${row.pr.number}`"
+              data-task-source="github"
+              :data-task-label="`${row.pr.repo.split('/').pop()}#${row.pr.number}`"
+              :data-task-title="row.pr.title"
               @click="open(row.pr.url)"
             >
               <UIcon

@@ -126,6 +126,10 @@ onBeforeUnmount(() => {
           class="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm hover:bg-elevated/60 sm:px-6"
           :title="[ticket.type, ticket.priority && `${ticket.priority} priority`, ticket.status].filter(Boolean).join(' · ')"
           data-test="jira-ticket"
+          :data-task-id="`jira:${ticket.key}`"
+          data-task-source="jira"
+          :data-task-label="ticket.key"
+          :data-task-title="ticket.summary"
           @click="open(ticket.key)"
         >
           <UIcon

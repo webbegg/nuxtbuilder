@@ -3,7 +3,9 @@ import {
   HOUR,
   PLANNER_CHANNELS,
   capacity,
+  durationLabel,
   parsePlacements,
+  parseTask,
   place,
   refusal,
   remove,
@@ -232,5 +234,29 @@ describe('parsePlacements', () => {
       [spotKey(s)]: { start: s.start, end: s.end, tasks: [A, B, C] },
       [spotKey(half)]: { start: half.start, end: half.end, tasks: [B] }
     })
+  })
+})
+
+describe('parseTask', () => {
+  it('reads a task as a row describes it', () => {
+    expect(parseTask({ id: 'jira:ABC-1', source: 'jira', label: 'ABC-1', title: 'Fix it' }))
+      .toEqual({ id: 'jira:ABC-1', source: 'jira', label: 'ABC-1', title: 'Fix it' })
+  })
+
+  it('needs an id, a known source and a label', () => {
+    expect(parseTask({ source: 'jira', label: 'ABC-1', title: '' })).toBeUndefined()
+    expect(parseTask({ id: 'x', source: 'trello', label: 'ABC-1', title: '' })).toBeUndefined()
+    expect(parseTask({ id: 'x', source: 'github', title: '' })).toBeUndefined()
+    expect(parseTask({ id: 'x', source: 'github', label: 'web#1' })).toBeUndefined()
+    expect(parseTask(undefined)).toBeUndefined()
+  })
+})
+
+describe('durationLabel', () => {
+  it('reads as hours and minutes, rounded to the minute', () => {
+    expect(durationLabel(45 * MINUTE)).toBe('45m')
+    expect(durationLabel(2 * HOUR)).toBe('2h')
+    expect(durationLabel(HOUR + 40 * MINUTE + 20_000)).toBe('1h 40m')
+    expect(durationLabel(0)).toBe('0m')
   })
 })

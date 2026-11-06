@@ -186,6 +186,9 @@ importers:
       '@nuxtbuilder/plugin-jira':
         specifier: workspace:*
         version: link:../../plugins/jira
+      '@nuxtbuilder/plugin-planner':
+        specifier: workspace:*
+        version: link:../../plugins/planner
       electron:
         specifier: ^39.2.6
         version: 39.8.10(supports-color@10.2.2)

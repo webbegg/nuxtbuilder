@@ -26,7 +26,9 @@ export default defineNuxtConfig({
     // Home's Jira tickets: an API token in Settings → General, or the Atlassian CLI.
     '@nuxtbuilder/plugin-jira',
     // Home's GitHub pull requests: from the GitHub CLI (`gh auth login`).
-    '@nuxtbuilder/plugin-github'
+    '@nuxtbuilder/plugin-github',
+    // Home's plan: Jira tickets and pull requests dragged onto the free time of the hour grid.
+    '@nuxtbuilder/plugin-planner'
   ],
 
   devtools: {

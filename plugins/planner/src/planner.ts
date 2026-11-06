@@ -133,7 +133,8 @@ export const since = (placements: Placements, from: number): Placements =>
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 
-function parseTask(value: unknown): PlannerTask | undefined {
+/** A task as a row describes it (its `data-task-*` attributes) or as stored; undefined if malformed. */
+export function parseTask(value: unknown): PlannerTask | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const { id, source, label, title } = value as Record<string, unknown>
   if (!isText(id) || !isText(label) || typeof title !== 'string') return undefined
@@ -161,4 +162,12 @@ export function parsePlacements(value: unknown): Placements {
     placements = put(placements, spotKey(spot), { ...spot, tasks: kept })
   }
   return placements
+}
+
+/** A duration as "45m", "2h" or "1h 40m", rounded to the minute. */
+export function durationLabel(ms: number): string {
+  const minutes = Math.round(ms / 60_000)
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return hours === 0 ? `${rest}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
 }
