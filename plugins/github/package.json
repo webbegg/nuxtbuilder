@@ -1,0 +1,33 @@
+{
+  "name": "@nuxtbuilder/plugin-github",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Your GitHub pull requests from the gh CLI: reviews requested from you and your own open pull requests",
+  "type": "module",
+  "exports": {
+    ".": "./src/module.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nuxtbuilder/kit": "workspace:*"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
+    "nuxt": "^4.6.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}
