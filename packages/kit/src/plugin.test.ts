@@ -287,6 +287,31 @@ describe('plugin context: Settings → General sections', () => {
       /"my-notes".*component/
     )
   })
+
+  it('contributes to the Settings section it names', async () => {
+    const sections = await sectionsOf((ctx) => {
+      ctx.addSettingsSection('integrations', './runtime/settings/Connection.vue')
+      ctx.addSettingsSection('notifications', '/abs/Alerts.vue')
+      ctx.addSettingsSection('general', '/abs/General.vue')
+    })
+    expect(sections).toEqual([
+      { id: 'my-notes', component: '/plugins/my-notes/runtime/settings/Connection.vue', section: 'integrations' },
+      { id: 'my-notes', component: '/abs/Alerts.vue', section: 'notifications' },
+      { id: 'my-notes', component: '/abs/General.vue', section: 'general' }
+    ])
+  })
+
+  it('rejects a Settings section plugins cannot add to, naming the plugin', async () => {
+    await expect(
+      sectionsOf((ctx) => ctx.addSettingsSection('appearance' as never, '/abs/Theme.vue'))
+    ).rejects.toThrowError(/"my-notes".*"appearance".*general, integrations, notifications/)
+  })
+
+  it('rejects an empty component path in a named section, naming the plugin', async () => {
+    await expect(sectionsOf((ctx) => ctx.addSettingsSection('integrations', ''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
+  })
 })
 
 describe('plugin context: pages and alert pages', () => {

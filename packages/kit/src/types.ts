@@ -38,16 +38,23 @@ export interface DesktopPluginMain {
   channels: string[]
 }
 
+/** The sections of the Settings modal a plugin can add to. */
+export const PLUGIN_SETTINGS_SECTIONS = ['general', 'integrations', 'notifications'] as const
+
+export type PluginSettingsSectionId = (typeof PLUGIN_SETTINGS_SECTIONS)[number]
+
 /**
- * A section a plugin contributes to the General section of the Settings modal, collected through the
+ * A section a plugin contributes to the Settings modal, collected through the
  * `desktop:general-settings-sections` Nuxt hook. Sections render below the built-in
- * settings, in plugin order.
+ * settings of their Settings section, in plugin order.
  */
 export interface DesktopSettingsSection {
   /** Id of the contributing plugin. */
   id: string
   /** Absolute path to the section's Vue component. */
   component: string
+  /** The Settings section it goes to; `general` when absent. */
+  section?: PluginSettingsSectionId
 }
 
 /** The `meta` option of `defineDesktopPlugin`. */

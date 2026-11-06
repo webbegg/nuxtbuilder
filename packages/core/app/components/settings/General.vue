@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import generalSettingsSections from '#build/desktop/general-settings-sections'
+import pluginSettingsSections from '#build/desktop/settings-sections'
+import { pluginSectionsOf } from '../../utils/settings-sections'
 import {
   changeOpenAtLogin,
   loadOpenAtLogin,
@@ -40,16 +41,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.removeEventListener('focus', refresh))
 
-// Sections contributed by plugins (`ctx.addGeneralSettingsSection`), in plugin order.
-const sections = generalSettingsSections.map(section => ({
-  id: section.id,
-  key: section.key,
-  component: markRaw(defineAsyncComponent(section.load))
-}))
-
-function sectionFailed(id: string, error: unknown) {
-  console.error(`[settings] the section of plugin "${id}" failed`, error)
-}
+// Whether any plugin adds a section here (`ctx.addSettingsSection('general', …)`).
+const hasPluginSections = pluginSectionsOf(pluginSettingsSections, 'general').length > 0
 </script>
 
 <template>
@@ -75,24 +68,10 @@ function sectionFailed(id: string, error: unknown) {
       />
     </div>
 
-    <NuxtErrorBoundary
-      v-for="section in sections"
-      :key="section.key"
-      @error="sectionFailed(section.id, $event)"
-    >
-      <component :is="section.component" />
-      <template #error>
-        <UAlert
-          color="error"
-          variant="subtle"
-          icon="i-lucide-circle-alert"
-          title="This section could not be shown."
-        />
-      </template>
-    </NuxtErrorBoundary>
+    <SettingsPluginSections section="general" />
 
     <p
-      v-if="state !== undefined && !view.visible && sections.length === 0"
+      v-if="state !== undefined && !view.visible && !hasPluginSections"
       class="text-sm text-muted"
     >
       There are no general settings to change here.

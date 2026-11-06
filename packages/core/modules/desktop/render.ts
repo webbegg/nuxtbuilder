@@ -66,37 +66,40 @@ export function renderPackagedFiles(config: DesktopAppConfig): string {
 }
 
 /**
- * `general-settings-sections.mjs`: the sections plugins add to Settings → General, in
- * contribution order, each with a lazy `load()` of its component (rendered as an async
- * component). `key` is unique: the plugin id plus the section's position within it.
+ * `settings-sections.mjs`: the sections plugins add to the Settings modal, in contribution
+ * order, each tagged with its Settings section (`general` when the plugin named none) and
+ * with a lazy `load()` of its component (rendered as an async component). `key` is unique:
+ * the plugin id plus the section's position within it.
  */
-export function renderGeneralSettingsSections(list: readonly DesktopSettingsSection[]): string {
+export function renderSettingsSections(list: readonly DesktopSettingsSection[]): string {
   const seen = new Map<string, number>()
   const items = list.map((section) => {
     const index = seen.get(section.id) ?? 0
     seen.set(section.id, index + 1)
     const key = `${section.id}:${index}`
-    return `  { id: ${quote(section.id)}, key: ${quote(key)}, load: () => import(${quote(toSpecifier(section.component))}) }`
+    return `  { id: ${quote(section.id)}, key: ${quote(key)}, section: ${quote(section.section ?? 'general')}, load: () => import(${quote(toSpecifier(section.component))}) }`
   })
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')
 }
 
-/** `general-settings-sections.d.ts`: the typing of `general-settings-sections.mjs`. */
-export function renderGeneralSettingsSectionTypes(): string {
+/** `settings-sections.d.ts`: the typing of `settings-sections.mjs`. */
+export function renderSettingsSectionTypes(): string {
   return [
     HEADER,
     'import type { Component } from \'vue\'',
     '',
-    'export interface GeneralSettingsSection {',
+    'export interface PluginSettingsSection {',
     '  /** Id of the contributing plugin. */',
     '  id: string',
     '  /** Unique across sections: the plugin id plus its position within the plugin. */',
     '  key: string',
+    '  /** The Settings section it goes to. */',
+    '  section: \'general\' | \'integrations\' | \'notifications\'',
     '  load: () => Promise<{ default: Component }>',
     '}',
     '',
-    'declare const sections: readonly GeneralSettingsSection[]',
+    'declare const sections: readonly PluginSettingsSection[]',
     'export default sections',
     ''
   ].join('\n')

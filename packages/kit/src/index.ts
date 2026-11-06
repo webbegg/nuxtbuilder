@@ -14,8 +14,10 @@ export type {
   DesktopPluginMain,
   DesktopPluginMeta,
   DesktopPluginOptionValues,
-  DesktopSettingsSection
+  DesktopSettingsSection,
+  PluginSettingsSectionId
 } from './types'
+export { PLUGIN_SETTINGS_SECTIONS } from './types'
 export { defineDesktopMain } from './main'
 export type {
   DesktopMainContext,
