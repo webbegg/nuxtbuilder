@@ -285,6 +285,7 @@ describe('registerPluginContributions', () => {
       'onClockChange',
       'tray',
       'alerts',
+      'notify',
       'openExternal',
       'signIn',
       'secrets',
@@ -950,6 +951,68 @@ describe('registerPluginContributions: openExternal', () => {
       throw new Error('no browser')
     })
     await expect(ctx.openExternal('https://example.com')).rejects.toThrow('no browser')
+  })
+})
+
+describe('registerPluginContributions: notify', () => {
+  async function contextWith(
+    services: { notify?: PluginServices['notify'] } = {},
+    log = { error: vi.fn() }
+  ): Promise<DesktopMainContext> {
+    const { ipcMain, guard } = setup()
+    let ctx: DesktopMainContext | undefined
+    await registerPluginContributions({
+      contributions: [plugin('jira', [], (c) => void (ctx = c))],
+      ipcMain,
+      guard,
+      log,
+      servicesFor: () => services
+    })
+    return ctx!
+  }
+
+  it('shows the notification through the host and reports whether it was shown', async () => {
+    const notify = vi.fn(() => true)
+    const ctx = await contextWith({ notify })
+    expect(ctx.notify({ title: 'New ticket', body: 'ABC-1' })).toBe(true)
+    expect(notify).toHaveBeenCalledWith({ title: 'New ticket', body: 'ABC-1', onClick: undefined })
+  })
+
+  it('reports false, showing nothing, in a host without notifications', async () => {
+    const ctx = await contextWith()
+    expect(ctx.notify({ title: 'New ticket' })).toBe(false)
+  })
+
+  it('throws for an empty title, naming the plugin, without reaching the host', async () => {
+    const notify = vi.fn(() => true)
+    const ctx = await contextWith({ notify })
+    expect(() => ctx.notify({ title: '' })).toThrow(
+      'Plugin "jira": Notification title must be a non-empty string'
+    )
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('runs the click handler, logging a failure with the plugin id', async () => {
+    let click: (() => void) | undefined
+    const log = { error: vi.fn() }
+    const ctx = await contextWith(
+      {
+        notify: (notification) => {
+          click = notification.onClick
+          return true
+        }
+      },
+      log
+    )
+    const error = new Error('no browser')
+    ctx.notify({ title: 'New ticket', onClick: async () => Promise.reject(error) })
+    click!()
+    await vi.waitFor(() =>
+      expect(log.error).toHaveBeenCalledWith(
+        '[plugins] "jira" failed to handle a notification click',
+        error
+      )
+    )
   })
 })
 

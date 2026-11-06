@@ -15,6 +15,9 @@ const desktop: DesktopApi = {
   setAppearance: (prefs) => ipcRenderer.invoke('desktop:set-appearance', prefs),
   getOpenAtLogin: () => ipcRenderer.invoke('desktop:get-open-at-login'),
   setOpenAtLogin: (enabled) => ipcRenderer.invoke('desktop:set-open-at-login', enabled),
+  getNotificationsEnabled: () => ipcRenderer.invoke('desktop:get-notifications-enabled'),
+  setNotificationsEnabled: (enabled) =>
+    ipcRenderer.invoke('desktop:set-notifications-enabled', enabled),
   // Only the channels plugins declared; the main process enforces the same list.
   invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args)),
   // Receive-only: the data the host sends to an open alert page.

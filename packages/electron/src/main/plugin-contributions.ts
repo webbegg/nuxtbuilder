@@ -10,7 +10,8 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
-import { errorMessage } from '@nuxtbuilder/kit/main'
+import { checkDesktopNotification, errorMessage } from '@nuxtbuilder/kit/main'
+import type { HostNotification } from './notifications'
 import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
 
@@ -63,6 +64,12 @@ export interface PluginServices {
    * Only channels the plugin declared reach it.
    */
   push: DesktopMainContext['push']
+  /**
+   * Shows an OS notification (see `createNotifications`); `false` when the user turned
+   * notifications off or the system cannot show them. Only checked notifications reach it,
+   * with a click handler that logs its own failures.
+   */
+  notify: (notification: HostNotification) => boolean
   /** Opens a URL in the system browser (Electron's `shell.openExternal`); only http(s) URLs reach it. */
   openExternal: (url: string) => Promise<void>
   /** The host's system-browser sign-in. */
@@ -203,6 +210,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     const signIn = services.signIn ?? signInUnavailable
     const push = services.push ?? unavailablePush(id)
     const pickFolder = services.pickFolder ?? pickFolderUnavailable
+    // A host without notifications shows none, as when the user turned them off.
+    const notify = services.notify ?? (() => false)
     // Set once the host has created the directory, before `register` runs.
     let dataDirectory: string | undefined
     const ctx: DesktopMainContext = {
@@ -235,6 +244,27 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         }
       },
       alerts: services.alerts ?? unavailableAlerts(id),
+      notify: (notification) => {
+        try {
+          checkDesktopNotification(notification)
+        } catch (error) {
+          throw new PluginContributionError(`Plugin "${id}": ${errorMessage(error)}`)
+        }
+        const { title, body, onClick } = notification
+        return notify({
+          title,
+          body,
+          onClick:
+            onClick &&
+            (() => {
+              Promise.resolve()
+                .then(onClick)
+                .catch((error: unknown) =>
+                  log.error(`[plugins] "${id}" failed to handle a notification click`, error)
+                )
+            })
+        })
+      },
       openExternal: async (url) => {
         if (!isWebUrl(url)) {
           throw new PluginContributionError(

@@ -7,9 +7,11 @@ import type {
   DesktopLifecycleHook,
   DesktopMainContext,
   DesktopMainHandler,
+  DesktopNotification,
   DesktopTimers,
   DesktopTrayItem
 } from './main'
+import { checkDesktopNotification } from './main'
 
 /** A `DesktopMainContext` that works in memory and records what the plugin did with it. */
 export interface FakeDesktopMainContext extends DesktopMainContext {
@@ -39,6 +41,10 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
     | undefined
   /** The URLs given to `openExternal`, in order. */
   openedUrls: string[]
+  /** The notifications `notify` showed, in order; none while `notificationsEnabled` is `false`. */
+  notifications: DesktopNotification[]
+  /** Whether `notify` shows anything, as the user's Settings switch; `true` unless set. */
+  notificationsEnabled: boolean
   /** What `secrets` holds. */
   secretValues: Map<string, string>
   /** What `storage` holds; values are stored as JSON copies, like the host does. */
@@ -126,6 +132,8 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     trayItems: [],
     alert: undefined,
     openedUrls: [],
+    notifications: [],
+    notificationsEnabled: true,
     secretValues: options.secretValues ?? new Map(),
     storedValues: options.storedValues ?? new Map(),
     folderPicks: [],
@@ -146,6 +154,12 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       open: (route, data, options) => void (ctx.alert = recordAlert(route, data, options)),
       update: (data) => void (ctx.alert &&= { ...ctx.alert, data }),
       close: () => void (ctx.alert = undefined)
+    },
+    notify: (notification) => {
+      checkDesktopNotification(notification)
+      if (!ctx.notificationsEnabled) return false
+      ctx.notifications.push(notification)
+      return true
     },
     openExternal: async (url) => void ctx.openedUrls.push(url),
     signIn: () => Promise.reject(new Error('signIn is not faked: pass one in the overrides.')),

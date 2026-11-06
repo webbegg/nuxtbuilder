@@ -161,6 +161,7 @@ the rest is optional.
 | `storage.get(key)` / `storage.set(key, value)` / `storage.delete(key)` | The plugin's own plain JSON values, for state that is not secret (see below) |
 | `alerts.open(route, data, options?)` | Shows the plugin's alert window on `route`, a page of the plugin such as `/my-plugin/alert`, with `data` (see below). Reuses the alert when it is open. Throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `options` is `{ width?, height? }` in pixels or `{ fullscreen: true }` |
 | `alerts.update(data)` / `alerts.close()` | Sends new `data` to the open alert, closes it. Both do nothing when no alert is open |
+| `notify({ title, body?, onClick? })` | Shows an OS notification. Returns `false`, showing nothing, while the user has turned off Settings → Notifications → Desktop notifications or the system cannot show notifications; `true` once shown. `onClick` runs in the main process when the user clicks it (open what it is about with `openExternal`); a failure is logged. Throws for an empty `title`, a `body` that is not a string and an `onClick` that is not a function |
 | `openExternal(url)` | Opens an `http:` or `https:` URL in the system browser. Rejects for any other URL and when the browser cannot be opened |
 | `dataDirectory` | The absolute path of the plugin's own data directory, for files it keeps (see below) |
 | `pickFolder(options?)` | Asks the user for a folder; resolves with its path, or `undefined` when the user cancels (see below) |
@@ -168,7 +169,7 @@ the rest is optional.
 | `options` | The plugin options from the app's build (see [Plugin options](#plugin-options)) |
 
 `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
-runs; afterwards they throw. `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`,
+runs; afterwards they throw. `push`, `tray`, `alerts`, `notify`, `openExternal`, `signIn`, `secrets`,
 `storage`, `dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a
 handler or a timer.
 
