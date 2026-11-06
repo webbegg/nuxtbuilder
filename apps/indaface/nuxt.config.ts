@@ -24,7 +24,9 @@ export default defineNuxtConfig({
     // Meeting alerts: an always-on-top window one minute before a meeting starts.
     '@nuxtbuilder/plugin-google-calendar',
     // Home's Jira tickets: an API token in Settings → General, or the Atlassian CLI.
-    '@nuxtbuilder/plugin-jira'
+    '@nuxtbuilder/plugin-jira',
+    // Home's GitHub pull requests: from the GitHub CLI (`gh auth login`).
+    '@nuxtbuilder/plugin-github'
   ],
 
   devtools: {

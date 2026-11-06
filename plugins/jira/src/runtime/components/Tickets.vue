@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // <JiraTickets> (registered with `ctx.addComponentsDir` in module.ts): the open Jira tickets
 // assigned to the user, as a card in the style of the Home dashboard. It reads by invoke on
-// mount, on window focus and every two minutes; clicking a ticket opens it in the browser.
+// mount, on window focus and every two minutes; clicking a ticket opens it in the browser. The
+// `header` slot replaces the title; the list scrolls inside the card when the card is given a height.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { JIRA_CHANNELS, type JiraChannel, type JiraTicketList, type StatusCategory } from '../../jira'
 
@@ -59,20 +60,23 @@ onBeforeUnmount(() => {
 
 <template>
   <UCard
-    :ui="{ body: tickets?.length ? 'p-0 sm:p-0' : undefined }"
+    class="flex flex-col"
+    :ui="{ body: ['min-h-0 flex-1 overflow-y-auto', tickets?.length ? 'p-0 sm:p-0' : ''].join(' ') }"
     data-test="jira-tickets"
   >
     <template #header>
-      <div class="flex items-center gap-2">
-        <UIcon
-          name="i-lucide-ticket"
-          class="size-5 shrink-0 text-primary"
-        />
-        <span class="font-medium">Your Jira tickets</span>
-      </div>
-      <p class="mt-1 text-xs text-muted">
-        {{ subtitle }}
-      </p>
+      <slot name="header">
+        <div class="flex items-center gap-2">
+          <UIcon
+            name="i-lucide-ticket"
+            class="size-5 shrink-0 text-primary"
+          />
+          <span class="font-medium">Your Jira tickets</span>
+        </div>
+        <p class="mt-1 text-xs text-muted">
+          {{ subtitle }}
+        </p>
+      </slot>
     </template>
 
     <p

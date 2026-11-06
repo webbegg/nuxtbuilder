@@ -7,7 +7,8 @@ hello example plugin.
 | File | Role |
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules`; the `desktop` section turns open at login on by default |
-| `app/pages/index.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) shows the greeting and date in its bar, then the day dashboard (Now / Next, day at a glance, hour grid of today or tomorrow), `<GoogleCalendarAgenda>` from the google-calendar plugin |
+| `app/pages/index.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) shows the greeting and date in its bar, then the day dashboard (Now / Next, day at a glance, hour grid of today or tomorrow), `<GoogleCalendarAgenda>` from the google-calendar plugin, with `<WorkPanel>` in place of the day at a glance |
+| `app/components/WorkPanel.vue`, `WorkPanelTabs.vue` | Home's glance card: the words "Jira" and "GitHub" switch between `<JiraTickets>` and `<GithubPullRequests>` (a dot on "GitHub" marks pull requests that need you); on wide windows it fills the left column and scrolls its list |
 | `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | The app's identity (`appId: com.indaface.app`) over the framework's base packaging config, and its icons |
 | `eslint.config.mjs` | `withNuxt(...appLintConfig)`, with `appLintConfig` from `@nuxtbuilder/core/eslint` |
@@ -23,7 +24,9 @@ window. The framework's base packaging config ships the tray icon; it is not lis
 Features belong in plugins, not in `app/`: a plugin carries its pages, components, API routes and
 Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `modules` entry; see
 [Writing a plugin](../../docs/writing-a-plugin.md). Indaface adds
-[`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts and the Home day dashboard.
+[`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts and the Home day dashboard,
+[`jira`](../../plugins/jira/README.md), the Jira tickets assigned to you, and
+[`github`](../../plugins/github/README.md), your pull requests from the GitHub CLI.
 
 ## Development
 

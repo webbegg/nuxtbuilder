@@ -177,6 +177,9 @@ importers:
       '@nuxtbuilder/electron':
         specifier: workspace:*
         version: link:../../packages/electron
+      '@nuxtbuilder/plugin-github':
+        specifier: workspace:*
+        version: link:../../plugins/github
       '@nuxtbuilder/plugin-google-calendar':
         specifier: workspace:*
         version: link:../../plugins/google-calendar
