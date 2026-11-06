@@ -9,7 +9,7 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
   updated first within a column, and the tickets in the board's done column (its last column with
   statuses, as Jira treats it) left out. Boards are read once per connection. Without a board, when
   it cannot be read, or from the Atlassian CLI: in progress before to do, then the latest update.
-- **Settings → General → Jira**: your site (`https://your-team.atlassian.net`), account email and a
+- **Settings → Integrations → Jira**: your site (`https://your-team.atlassian.net`), account email and a
   classic API token from [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
   Connect checks them with Jira (`/rest/api/3/myself`) before storing anything. The token is kept in
   the plugin's encrypted `secrets` and never reaches the renderer; the site and email are plain
@@ -18,6 +18,13 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
   `acli jira workitem search --json`, when `acli` is installed and signed in (`acli jira auth login`).
   It is looked up in `PATH` and in the Homebrew folders (`/opt/homebrew/bin`, `/usr/local/bin`),
   since an app started from the Finder does not get the shell's `PATH`.
+- **Settings → Notifications → Jira**: a "New Jira tickets" switch (off by default) and which
+  tickets count: assigned to me, in my projects (the projects of my open assigned tickets) or
+  watched by me. The main module checks every 2 minutes while the app runs, and on waking up,
+  through the API token or else the CLI; each new ticket shows an OS notification (`ctx.notify`,
+  at most 5 per check) that opens it when clicked. The first check after turning the switch on or
+  changing the scope only records the tickets already there, so it notifies nothing. Seen ticket
+  keys (at most 500) are kept in `storage`.
 
 ## Channels
 
@@ -28,6 +35,8 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
 | `plugin:jira:disconnect` | removes the token, site and email, answers the connection |
 | `plugin:jira:tickets` | `{ source: 'api' \| 'cli', tickets }`, or `{ source: 'none' }` with no token and no CLI |
 | `plugin:jira:open` | opens a ticket key on the connected site (or the site the CLI listed it from) |
+| `plugin:jira:notification-settings` | `{ newTickets, scope, available }`; `available` when a token or the CLI can check |
+| `plugin:jira:set-notification-settings` | saves `{ newTickets, scope }`, answers as above |
 
 ## Tests
 

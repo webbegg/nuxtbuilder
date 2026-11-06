@@ -12,7 +12,11 @@ export const JIRA_CHANNELS = {
   /** Answers the `JiraTicketList`. */
   tickets: 'plugin:jira:tickets',
   /** Opens the ticket of the key it is given in the default browser. */
-  open: 'plugin:jira:open'
+  open: 'plugin:jira:open',
+  /** Answers the `JiraNotificationState`. */
+  notificationSettings: 'plugin:jira:notification-settings',
+  /** Saves `JiraNotificationSettings`; answers the `JiraNotificationState`. */
+  setNotificationSettings: 'plugin:jira:set-notification-settings'
 } as const
 
 export type JiraChannel = (typeof JIRA_CHANNELS)[keyof typeof JIRA_CHANNELS]
@@ -213,4 +217,61 @@ export function orderTickets(tickets: readonly JiraTicket[], boards: ReadonlyMap
     return [{ ticket, progress, updated: Number.isNaN(updated) ? 0 : updated }]
   })
   return ranked.sort((a, b) => b.progress - a.progress || b.updated - a.updated).map(({ ticket }) => ticket)
+}
+
+/** Which new tickets notify the user (Settings → Notifications). */
+export const NEW_TICKET_SCOPES = ['assigned', 'projects', 'watched'] as const
+
+export type NewTicketScope = (typeof NEW_TICKET_SCOPES)[number]
+
+/** Whether new tickets notify the user, and which ones. */
+export interface JiraNotificationSettings {
+  newTickets: boolean
+  scope: NewTicketScope
+}
+
+/**
+ * The settings as Settings → Notifications shows them. `available` says whether tickets can be
+ * read at all: an API token is set, or the Atlassian CLI is installed.
+ */
+export interface JiraNotificationState extends JiraNotificationSettings {
+  available: boolean
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: JiraNotificationSettings = { newTickets: false, scope: 'assigned' }
+
+const isScope = (value: unknown): value is NewTicketScope =>
+  typeof value === 'string' && (NEW_TICKET_SCOPES as readonly string[]).includes(value)
+
+/** The stored settings, keeping the valid fields and defaulting the rest. Never throws. */
+export function parseNotificationSettings(value: unknown): JiraNotificationSettings {
+  const stored = record(value) ?? {}
+  return {
+    newTickets: typeof stored.newTickets === 'boolean' ? stored.newTickets : DEFAULT_NOTIFICATION_SETTINGS.newTickets,
+    scope: isScope(stored.scope) ? stored.scope : DEFAULT_NOTIFICATION_SETTINGS.scope
+  }
+}
+
+/** Why `value` is not acceptable `JiraNotificationSettings`, or `undefined` when it is. */
+export function notificationSettingsProblem(value: unknown): string | undefined {
+  const settings = record(value)
+  if (!settings) return 'The notification settings must be an object.'
+  if (typeof settings.newTickets !== 'boolean') return 'The new-tickets switch must be true or false.'
+  if (!isScope(settings.scope)) return `The scope must be one of ${NEW_TICKET_SCOPES.join(', ')}.`
+  return undefined
+}
+
+const isProjectKey = (value: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(value)
+
+/**
+ * The search for the new tickets of `scope`: the open ones, the most recently created first.
+ * `projects` scopes to the projects given, the ones of the tickets assigned to the user;
+ * `undefined` when there is none to search.
+ */
+export function newTicketsJql(scope: NewTicketScope, projects: readonly string[]): string | undefined {
+  const open = 'statusCategory != Done ORDER BY created DESC'
+  if (scope === 'assigned') return `assignee = currentUser() AND ${open}`
+  if (scope === 'watched') return `watcher = currentUser() AND ${open}`
+  const keys = projects.filter(isProjectKey)
+  return keys.length === 0 ? undefined : `project in (${keys.map((key) => `"${key}"`).join(', ')}) AND ${open}`
 }

@@ -61,12 +61,16 @@ export const checkCredentials = async (fetch: typeof globalThis.fetch, credentia
   await request(fetch, credentials, '/rest/api/3/myself')
 }
 
-/** The raw search answer for the open tickets assigned to the user. */
-export const searchOpenTickets = (fetch: typeof globalThis.fetch, credentials: JiraCredentials) =>
+/** The raw answer of a search for `jql`, at most `MAX_TICKETS` issues. */
+export const searchTickets = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, jql: string) =>
   request(fetch, credentials, '/rest/api/3/search/jql', {
     method: 'POST',
-    body: JSON.stringify({ jql: OPEN_TICKETS_JQL, fields: TICKET_FIELDS, maxResults: MAX_TICKETS })
+    body: JSON.stringify({ jql, fields: TICKET_FIELDS, maxResults: MAX_TICKETS })
   })
+
+/** The raw search answer for the open tickets assigned to the user. */
+export const searchOpenTickets = (fetch: typeof globalThis.fetch, credentials: JiraCredentials) =>
+  searchTickets(fetch, credentials, OPEN_TICKETS_JQL)
 
 /** The raw answer listing the boards of a project. */
 export const listBoards = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, project: string) =>

@@ -16,19 +16,22 @@ const HOMEBREW_DIRECTORIES = ['/opt/homebrew/bin', '/usr/local/bin']
 /** How long a search may run before it is stopped. */
 const RUN_TIMEOUT_MS = 30_000
 
-/** The search the CLI runs: the same tickets as the API search, as JSON. */
-export const ACLI_SEARCH_ARGS: readonly string[] = [
+/** The arguments of a CLI search for `jql`, as JSON: the same fields and limit as the API search. */
+export const acliSearchArgs = (jql: string): readonly string[] => [
   'jira',
   'workitem',
   'search',
   '--jql',
-  OPEN_TICKETS_JQL,
+  jql,
   '--fields',
   'key,summary,status,priority,issuetype',
   '--limit',
   String(MAX_TICKETS),
   '--json'
 ]
+
+/** The search the CLI runs: the same tickets as the API search, as JSON. */
+export const ACLI_SEARCH_ARGS: readonly string[] = acliSearchArgs(OPEN_TICKETS_JQL)
 
 /** The paths `acli` may be at, in search order: each PATH folder, then the Homebrew folders. */
 export function acliCandidates(pathEnv: string | undefined, platform: NodeJS.Platform): string[] {
