@@ -146,13 +146,21 @@ const WAITING_REASONS: Record<Exclude<ReviewState, 'changes_requested'>, string>
   none: 'open'
 }
 
-/** The pull requests grouped by who has to act next. */
+/** A lane's rows, the latest update first (an unreadable date last). */
+function latestFirst(rows: LaneRow[]): LaneRow[] {
+  const time = (row: LaneRow) => Date.parse(row.pr.updatedAt) || 0
+  return rows.sort((a, b) => time(b) - time(a))
+}
+
+/** The pull requests grouped by who has to act next, each lane the latest update first. */
 export function lanes({ toReview, mine }: PullRequests): Lanes {
   return {
-    yourMove: [
+    yourMove: latestFirst([
       ...toReview.map((pr) => ({ pr, mine: false, reason: `review for ${pr.author}` })),
       ...mine.filter((pr) => pr.review === 'changes_requested').map((pr) => ({ pr, mine: true, reason: 'changes requested' }))
-    ],
-    waiting: mine.flatMap((pr) => (pr.review === 'changes_requested' ? [] : [{ pr, mine: true, reason: WAITING_REASONS[pr.review] }]))
+    ]),
+    waiting: latestFirst(
+      mine.flatMap((pr) => (pr.review === 'changes_requested' ? [] : [{ pr, mine: true, reason: WAITING_REASONS[pr.review] }]))
+    )
   }
 }

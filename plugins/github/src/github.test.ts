@@ -94,6 +94,19 @@ describe('lanes', () => {
       [5, true, 'open']
     ])
   })
+
+  it('lists each lane by the latest update first', () => {
+    const result = lanes({
+      toReview: [pr(1, { updatedAt: '2026-11-01T08:00:00Z' }), pr(2, { updatedAt: '2026-11-05T08:00:00Z' })],
+      mine: [
+        pr(3, { review: 'changes_requested', updatedAt: '2026-11-03T08:00:00Z' }),
+        pr(4, { updatedAt: '2026-11-02T08:00:00Z' }),
+        pr(5, { review: 'approved', updatedAt: '2026-11-06T08:00:00Z' })
+      ]
+    })
+    expect(result.yourMove.map((row) => row.pr.number)).toEqual([2, 3, 1])
+    expect(result.waiting.map((row) => row.pr.number)).toEqual([5, 4])
+  })
 })
 
 describe('isPullRequestUrl', () => {
