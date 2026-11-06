@@ -397,6 +397,31 @@ id; `registerPluginContributions` hands each plugin `alerts` bound to its id, an
 Tested with a fake window factory (`alert-window.test.ts`); the context binding is tested in
 `plugin-contributions.test.ts`.
 
+### Notifications
+
+`createNotifications` (`src/main/notifications.ts`) shows the OS notifications plugins ask for with
+`ctx.notify({ title, body?, onClick? })` (Electron's `Notification`), behind the host-owned
+"Desktop notifications" switch in Settings → Notifications.
+
+- **The switch** is saved in `<userData>/notifications.json` (`{ "version": 1, "enabled": … }`,
+  written through a temporary file and a rename) and is on when nothing, or nothing readable, was
+  saved.
+- **`notify`** checks the notification (`checkDesktopNotification` from `@nuxtbuilder/kit/main`: a
+  non-empty `title`, a string `body`, a function `onClick`) and throws, naming the plugin, for one it
+  refuses. It returns `false`, showing nothing, while the switch is off or when
+  `Notification.isSupported()` is `false`, and `true` once shown. A click runs the plugin's
+  `onClick` in the main process; a failure is logged with the plugin id. Each shown notification
+  stays referenced until it is clicked or closed, so its click handler is not garbage collected.
+
+The renderer reaches the switch through two built-in channels, both behind the trusted-sender check:
+
+| Channel                             | Preload method                                     | Result                                          |
+| ----------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
+| `desktop:get-notifications-enabled` | `window.desktop.getNotificationsEnabled()`         | whether the switch is on                        |
+| `desktop:set-notifications-enabled` | `window.desktop.setNotificationsEnabled(enabled)`  | the saved value; a non-boolean value rejects    |
+
+Tested in `notifications.test.ts`; the context binding in `plugin-contributions.test.ts`.
+
 ### Shutdown
 
 The main process keeps the server handle. On `before-quit` it defers the quit, runs the plugins'

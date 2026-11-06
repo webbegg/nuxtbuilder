@@ -121,6 +121,36 @@ export interface DesktopAlerts {
   close(): void
 }
 
+/** An OS notification a plugin shows with `notify`. */
+export interface DesktopNotification {
+  /** The notification's title; a non-empty string. */
+  title: string
+  /** The text under the title. */
+  body?: string
+  /**
+   * Runs in the main process when the user clicks the notification, such as opening what it
+   * is about with `openExternal`. A failure is logged.
+   */
+  onClick?: () => void | Promise<void>
+}
+
+/**
+ * Throws unless `value` is a notification `notify` accepts: an object with a non-empty
+ * `title`, an optional string `body` and an optional function `onClick`. The host and
+ * `fakeDesktopMainContext` both check with it.
+ */
+export function checkDesktopNotification(value: unknown): asserts value is DesktopNotification {
+  if (typeof value !== 'object' || value === null) throw new TypeError('Notification must be an object')
+  const { title, body, onClick } = value as Record<string, unknown>
+  if (typeof title !== 'string' || title.trim() === '') {
+    throw new TypeError('Notification title must be a non-empty string')
+  }
+  if (body !== undefined && typeof body !== 'string') throw new TypeError('Notification body must be a string')
+  if (onClick !== undefined && typeof onClick !== 'function') {
+    throw new TypeError('Notification onClick must be a function')
+  }
+}
+
 /** The size an alert opens at, in pixels; see `DesktopAlerts.open`. */
 export interface DesktopAlertSize {
   width?: number
@@ -273,6 +303,13 @@ export interface DesktopMainContext {
   /** The plugin's own alert window; usable at any time. */
   alerts: DesktopAlerts
   /**
+   * Shows an OS notification. Returns `false`, showing nothing, when the user turned
+   * desktop notifications off in Settings → Notifications or the system cannot show them;
+   * `true` once shown. Throws for a missing or empty `title`, a `body` that is not a string
+   * and an `onClick` that is not a function. Usable at any time.
+   */
+  notify(notification: DesktopNotification): boolean
+  /**
    * Opens an `http:` or `https:` URL in the system browser; rejects for any other URL
    * and when the browser cannot be opened. Usable at any time.
    */
@@ -322,7 +359,7 @@ export interface DesktopMainContext {
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
- * while it runs; `push`, `tray`, `alerts`, `openExternal`, `signIn`, `secrets`, `storage`,
+ * while it runs; `push`, `tray`, `alerts`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`,
  * `dataDirectory`, `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>

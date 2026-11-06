@@ -42,6 +42,10 @@ interface DesktopApi {
   getOpenAtLogin(): Promise<DesktopLoginItemState>
   /** Registers or removes the login item; resolves with the resulting state. */
   setOpenAtLogin(enabled: boolean): Promise<DesktopLoginItemState>
+  /** Whether the "Desktop notifications" switch (Settings → Notifications) is on. */
+  getNotificationsEnabled(): Promise<boolean>
+  /** Turns every OS notification of the app on or off; resolves with the saved value. */
+  setNotificationsEnabled(enabled: boolean): Promise<boolean>
   /**
    * Calls a plugin IPC handler. Rejects for any channel outside the generated
    * allowlist (the renderer-side type narrows `channel` to the app's channels).

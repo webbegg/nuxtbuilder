@@ -61,6 +61,21 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('records the notifications it shows, and shows none once they are turned off', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(ctx.notify({ title: 'New ticket', body: 'ABC-1' })).toBe(true)
+    ctx.notificationsEnabled = false
+    expect(ctx.notify({ title: 'Ignored' })).toBe(false)
+
+    expect(ctx.notifications).toEqual([{ title: 'New ticket', body: 'ABC-1' }])
+  })
+
+  it('throws for a notification the host would refuse', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(() => ctx.notify({ title: '' })).toThrow('Notification title must be a non-empty string')
+    expect(ctx.notifications).toEqual([])
+  })
+
   it('records the pushes in order, as copies, like the host sends them', () => {
     const ctx = fakeDesktopMainContext()
     const data = { delta: 'Hi' }

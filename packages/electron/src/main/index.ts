@@ -7,6 +7,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  Notification,
   powerMonitor,
   screen,
   safeStorage,
@@ -25,6 +26,7 @@ import { createAppearanceHandlers } from './appearance-ipc'
 import { createAppearanceStore, type Appearance } from './appearance-store'
 import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
 import { createLoginItemHandlers } from './login-item-ipc'
+import { createNotifications } from './notifications'
 import { attachWindowGuards, buildMainWindowOptions } from './main-window'
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
@@ -155,6 +157,21 @@ async function registerIpcHandlers(
     openAtLogin.set(event, enabled)
   )
 
+  // OS notifications from plugins, behind the "Desktop notifications" switch in
+  // Settings → Notifications (saved in <userData>/notifications.json, on by default).
+  const notifications = createNotifications({
+    filePath: join(app.getPath('userData'), 'notifications.json'),
+    fs,
+    guard,
+    isSupported: () => Notification.isSupported(),
+    create: (options) => new Notification(options)
+  })
+  await notifications.load()
+  ipcMain.handle('desktop:get-notifications-enabled', (event) => notifications.get(event))
+  ipcMain.handle('desktop:set-notifications-enabled', (event, enabled: unknown) =>
+    notifications.set(event, enabled)
+  )
+
   ipcMain.handle('desktop:ping', (event) => {
     guard(event)
     return 'pong'
@@ -188,7 +205,7 @@ async function registerIpcHandlers(
   // Plugin handlers go through the same sender guard and may only use their declared channels.
   // They also get a push channel to their own pages, their own alert window, the system
   // browser, the system-browser sign-in, their own namespace of the secret store and of the
-  // plain plugin storage, their own data directory and the folder picker.
+  // plain plugin storage, their own data directory, the folder picker and OS notifications.
   const signIn = createSystemBrowserSignIn({
     openBrowser: (url) => shell.openExternal(url),
     fetch: (input, init) => fetch(input, init),
@@ -212,6 +229,7 @@ async function registerIpcHandlers(
     guard,
     servicesFor: (pluginId) => ({
       alerts: alerts.forPlugin(pluginId),
+      notify: (notification) => notifications.show(notification),
       push: pluginPush.forPlugin(pluginId),
       openExternal: (url) => shell.openExternal(url),
       signIn,

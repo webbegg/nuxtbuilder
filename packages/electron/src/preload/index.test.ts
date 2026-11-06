@@ -48,3 +48,19 @@ describe('the preload pathForFile', () => {
     expect(desktop.pathForFile(new File([], 'pasted.png'))).toBe('')
   })
 })
+
+describe('the preload notifications switch', () => {
+  beforeEach(() => electron.invoke.mockReset())
+
+  it('reads and sets the switch on the built-in notifications channels', async () => {
+    const desktop = await exposedApi()
+    electron.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+
+    await expect(desktop.getNotificationsEnabled()).resolves.toBe(true)
+    await expect(desktop.setNotificationsEnabled(false)).resolves.toBe(false)
+    expect(electron.invoke.mock.calls).toEqual([
+      ['desktop:get-notifications-enabled'],
+      ['desktop:set-notifications-enabled', false]
+    ])
+  })
+})

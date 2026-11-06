@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { defineDesktopMain } from './main'
+import { checkDesktopNotification, defineDesktopMain } from './main'
 import { fakeDesktopMainContext } from './testing'
 
 describe('defineDesktopMain', () => {
@@ -71,5 +71,19 @@ describe('defineDesktopMain', () => {
     expect(alerts.update).toHaveBeenCalledWith({ greeting: 'hello' })
     expect(ctx.openedUrls).toEqual(['https://example.com'])
     expect(alerts.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('checkDesktopNotification', () => {
+  it('accepts a title with an optional body and click handler', () => {
+    expect(() => checkDesktopNotification({ title: 'Standup', body: 'In 5 minutes', onClick: () => {} })).not.toThrow()
+    expect(() => checkDesktopNotification({ title: 'Standup' })).not.toThrow()
+  })
+
+  it('throws for a missing or empty title, a body that is not text and a click that is not a function', () => {
+    expect(() => checkDesktopNotification(undefined)).toThrow('Notification must be an object')
+    expect(() => checkDesktopNotification({ title: '  ' })).toThrow('Notification title must be a non-empty string')
+    expect(() => checkDesktopNotification({ title: 'A', body: 1 })).toThrow('Notification body must be a string')
+    expect(() => checkDesktopNotification({ title: 'A', onClick: 'open' })).toThrow('Notification onClick must be a function')
   })
 })
