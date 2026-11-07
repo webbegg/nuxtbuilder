@@ -1,0 +1,35 @@
+{
+  "name": "@nuxtbuilder/plugin-assistant",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A day assistant: a briefing of the calendar and the unread GitHub and Jira items, a plan for the planner, and local snooze and discard",
+  "type": "module",
+  "exports": {
+    ".": "./src/module.ts",
+    "./inbox": "./src/inbox.ts",
+    "./triage": "./src/triage.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nuxtbuilder/kit": "workspace:*"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
+    "nuxt": "^4.6.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}

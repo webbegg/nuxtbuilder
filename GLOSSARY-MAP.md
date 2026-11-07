@@ -11,6 +11,7 @@ decisions live in `<package>/docs/adr/`, system-wide ones in `docs/adr/`.
 | hello | `plugins/hello/GLOSSARY.md` | Example plugin |
 | google-calendar | `plugins/google-calendar/GLOSSARY.md` | Meeting alerts: meeting, alert, sync |
 | ai-chat | [`plugins/ai-chat/GLOSSARY.md`](plugins/ai-chat/GLOSSARY.md) | Claude chat: chat, unlinked chat, linked chat, linked folder, turn, transcript, access mode, approval, question, changed files, branch mode |
+| assistant | [`plugins/assistant/GLOSSARY.md`](plugins/assistant/GLOSSARY.md) | Day assistant: briefing, inbox item, triage, snooze, discard, day plan |
 | quickstart | `apps/quickstart/GLOSSARY.md` | Reference app |
 | indaface | `apps/indaface/GLOSSARY.md` | Desktop app that ships the meeting alerts |
 
