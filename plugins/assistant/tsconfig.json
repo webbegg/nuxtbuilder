@@ -1,0 +1,4 @@
+{
+  "extends": "@nuxtbuilder/kit/tsconfig.plugin.json",
+  "include": ["src", "*.ts", "*.mjs"]
+}
