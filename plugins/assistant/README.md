@@ -13,13 +13,24 @@ come back through `invoke`; nothing is streamed.
 `<AssistantBriefing>` (registered under the `Assistant` prefix with `ctx.addComponentsDir`) is a card
 for a page such as Indaface's Home. It needs the `ai-chat`, `google-calendar`, `github`, `jira` and
 `planner` plugins in the app for everything it shows; a source that is not installed or not
-connected is left out, and the card names it in one quiet line.
+connected is left out, and the card names it in one quiet line. A source that failed or is too slow
+is reported apart, with its reason (see *Sources that fail* below).
 
 - **"Brief my day"** is the only thing that asks Claude: nothing is sent when the page loads, because
   each briefing uses the user's Claude usage. It reads, at once, today's agenda, the unread GitHub
   notifications and pull requests, the Jira comments and tickets, the triage and the planner's
   placements; builds the inbox and the free spots left today (`daySummary`, from now on); and asks
-  for the briefing. While it waits the card shows a loading state.
+  for the briefing. While it waits the card shows a loading state. *Brief again* is disabled while
+  a follow-up or an Apply is running, and a follow-up or an Apply that was started for an earlier
+  briefing drops its result (a generation counter, `createGeneration`): it never lands on the
+  new one. The planner is still told (`applied`) when such an Apply saved.
+- **Sources that fail**: each source has a deadline of 20 s (`SOURCE_DEADLINE_MS`, a parameter of
+  `fetchSources`); the briefing goes on without a source that does not answer in time. A source
+  that answers "not connected" keeps the quiet line, "Left out (not connected): GitHub, Jira
+  comments." One that rejected or timed out is shown on its own line in the channel's own words,
+  such as "GitHub notifications could not be read: The GitHub CLI could not list your unread
+  notifications (...). Sign in with `gh auth login`." or "Jira tickets did not answer in 20 s."
+  Nothing is logged.
 - **Summary and highlights**: Claude's Markdown is shown as plain text, never as HTML, and so are
   the GitHub and Jira texts; the highlights point at inbox items.
 - **Inbox**: the items not set aside, each with *Snooze 1h*, *Snooze until tomorrow* and *Discard*
