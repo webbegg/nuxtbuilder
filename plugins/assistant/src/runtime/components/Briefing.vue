@@ -16,12 +16,14 @@ import {
   askFollowup,
   brief,
   buildDay,
+  createGeneration,
   droppedSummary,
   emptyPlanMessage,
   failureMessage,
   fetchSources,
   openTarget,
   plainText,
+  problemLines,
   splitInbox,
   triageItem,
   unavailableLabels,
@@ -65,6 +67,7 @@ const highlights = computed(() =>
   })
 )
 const unavailable = computed(() => (day.value ? unavailableLabels(day.value) : []))
+const problems = computed(() => (day.value ? problemLines(day.value.problems) : []))
 const summary = computed(() => (result.value ? plainText(result.value.briefing.summary) : ''))
 const skipped = computed(() => droppedSummary(result.value?.dropped ?? []))
 
@@ -78,15 +81,22 @@ const asking = ref(false)
 const askError = ref<string>()
 const turns = ref<{ question: string, answer: string }[]>([])
 
+// A follow-up or an Apply started for an earlier briefing must not write into the new one.
+const briefings = createGeneration()
+
 async function briefDay(): Promise<void> {
   if (loading.value) return
   loading.value = true
+  briefings.next()
   error.value = undefined
   result.value = undefined
   session.value = undefined
   applied.value = false
   appliedNote.value = undefined
   applyError.value = undefined
+  applying.value = false
+  asking.value = false
+  askError.value = undefined
   turns.value = []
   try {
     const now = Date.now()
@@ -126,10 +136,13 @@ async function apply(): Promise<void> {
   if (!result.value || applying.value || applied.value) return
   applying.value = true
   applyError.value = undefined
+  const generation = briefings.current()
   try {
     const { accepted } = result.value
     const saved = await applyToPlanner(invoke, accepted)
+    // The planner changed whatever briefing the user is on now: tell the page either way.
     emit('applied', saved)
+    if (!briefings.isCurrent(generation)) return
     // The planner answers what it stored: it can keep less than was sent (the day may have changed).
     const outcome = applyOutcome(accepted, saved)
     if (outcome.kept === 0) {
@@ -139,9 +152,9 @@ async function apply(): Promise<void> {
       appliedNote.value = outcome.message
     }
   } catch (cause) {
-    applyError.value = failureMessage(cause)
+    if (briefings.isCurrent(generation)) applyError.value = failureMessage(cause)
   } finally {
-    applying.value = false
+    if (briefings.isCurrent(generation)) applying.value = false
   }
 }
 
@@ -150,15 +163,17 @@ async function ask(): Promise<void> {
   if (!text || asking.value) return
   asking.value = true
   askError.value = undefined
+  const generation = briefings.current()
   try {
     const reply = await askFollowup(invoke, session.value, text)
+    if (!briefings.isCurrent(generation)) return
     session.value = reply.session
     turns.value.push({ question: text, answer: plainText(reply.answer) })
     question.value = ''
   } catch (cause) {
-    askError.value = failureMessage(cause)
+    if (briefings.isCurrent(generation)) askError.value = failureMessage(cause)
   } finally {
-    asking.value = false
+    if (briefings.isCurrent(generation)) asking.value = false
   }
 }
 </script>
@@ -185,7 +200,7 @@ async function ask(): Promise<void> {
           :label="result ? 'Brief again' : 'Brief my day'"
           icon="i-lucide-sparkles"
           :loading="loading"
-          :disabled="!desktop"
+          :disabled="!desktop || asking || applying"
           data-test="assistant-brief"
           @click="briefDay"
         />
@@ -229,8 +244,21 @@ async function ask(): Promise<void> {
         class="text-xs text-muted"
         data-test="assistant-unavailable"
       >
-        Left out (not connected or not responding): {{ unavailable.join(', ') }}.
+        Left out (not connected): {{ unavailable.join(', ') }}.
       </p>
+
+      <ul
+        v-if="problems.length > 0"
+        class="flex flex-col gap-0.5 text-xs text-warning"
+        data-test="assistant-problems"
+      >
+        <li
+          v-for="line in problems"
+          :key="line"
+        >
+          {{ line }}
+        </li>
+      </ul>
 
       <template v-if="result">
         <p

@@ -25,6 +25,9 @@ export const SOURCE_CHANNELS = {
   openTicket: 'plugin:jira:open'
 } as const
 
+/** How long a source may take to answer before the briefing goes on without it. */
+export const SOURCE_DEADLINE_MS = 20_000
+
 /** The page's bridge to the main process: `window.desktop.invoke`. */
 export type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>
 
@@ -46,13 +49,30 @@ export interface PullRequestsAnswer {
   mine?: readonly { repo: string, number: number, title: string, review?: string }[]
 }
 
+/** A source of `Sources`, by the field that holds what it answered. */
+export type SourceName = 'agenda' | 'github' | 'pullRequests' | 'jiraComments' | 'jiraTickets' | 'triage' | 'placements'
+
+/**
+ * A source that was asked and did not answer: it rejected (`failed`, with its cleaned message) or
+ * was too slow (`timed-out`). A source that answers `none` is not connected, which is no problem.
+ */
+export interface SourceProblem {
+  source: SourceName
+  /** What the user calls it, such as `GitHub notifications`. */
+  label: string
+  reason: 'failed' | 'timed-out'
+  message: string
+}
+
 /** What the sources answered. */
 export interface Sources extends InboxSources {
-  /** Undefined when the calendar could not be read (signed out, offline). */
+  /** Undefined when the calendar could not be read (signed out, offline, failed, too slow). */
   agenda: Agenda | undefined
   pullRequests: PullRequestsAnswer
   triage: Triage
   placements: Placements
+  /** The sources that failed or were too slow, in the order they are read. */
+  problems: SourceProblem[]
 }
 
 /** The day, ready to brief. */
@@ -66,6 +86,7 @@ export interface Day {
   inbox: Inbox
   triage: Triage
   placements: Placements
+  problems: SourceProblem[]
   tasks: BriefingTask[]
   /** The free spots of the rest of the day. */
   spots: Spot[]
@@ -90,27 +111,72 @@ function parseAgenda(value: unknown): Agenda | undefined {
   return { allDay, timed: timed as TimedEvents }
 }
 
-/** Reads every source at once; one that fails or answers nonsense counts as not connected. */
-export async function fetchSources(invoke: Invoke): Promise<Sources> {
-  const [agenda, github, pullRequests, jiraComments, jiraTickets, triage, placements] = await Promise.allSettled([
-    invoke(SOURCE_CHANNELS.agenda),
-    invoke(SOURCE_CHANNELS.unread),
-    invoke(SOURCE_CHANNELS.pullRequests),
-    invoke(SOURCE_CHANNELS.jiraComments),
-    invoke(SOURCE_CHANNELS.jiraTickets),
-    invoke(ASSISTANT_CHANNELS.triage),
-    invoke(PLANNER_CHANNELS.placements)
-  ])
-  const answer = <T extends { source: string }>(result: PromiseSettledResult<unknown>): T =>
-    (result.status === 'fulfilled' && isObject(result.value) && text(result.value.source) ? result.value : NONE) as unknown as T
+/** What a source did: answered, rejected or was too slow. */
+type Outcome = { status: 'answered', value: unknown } | { status: 'failed', message: string } | { status: 'timed-out' }
+
+/** Calls a source and settles by `ms`: a late answer, or a late rejection, is ignored. No timer outlives the call. */
+function settle(call: () => Promise<unknown>, ms: number): Promise<Outcome> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ status: 'timed-out' }), ms)
+    new Promise<unknown>((done) => done(call())).then(
+      (value) => resolve({ status: 'answered', value }),
+      (cause) => resolve({ status: 'failed', message: failureMessage(cause) })
+    ).finally(() => clearTimeout(timer))
+  })
+}
+
+const SOURCE_LABELS: Record<SourceName, string> = {
+  agenda: 'Google Calendar',
+  github: 'GitHub notifications',
+  pullRequests: 'GitHub pull requests',
+  jiraComments: 'Jira comments',
+  jiraTickets: 'Jira tickets',
+  triage: 'Snoozed and discarded items',
+  placements: 'The planner'
+}
+
+/**
+ * Reads every source at once, each within `deadlineMs`. A source that answers nonsense or `none`
+ * counts as not connected; one that rejects or is too slow is left out too, and is named in
+ * `problems` with the reason.
+ */
+export async function fetchSources(invoke: Invoke, deadlineMs = SOURCE_DEADLINE_MS): Promise<Sources> {
+  const channels: Record<SourceName, string> = {
+    agenda: SOURCE_CHANNELS.agenda,
+    github: SOURCE_CHANNELS.unread,
+    pullRequests: SOURCE_CHANNELS.pullRequests,
+    jiraComments: SOURCE_CHANNELS.jiraComments,
+    jiraTickets: SOURCE_CHANNELS.jiraTickets,
+    triage: ASSISTANT_CHANNELS.triage,
+    placements: PLANNER_CHANNELS.placements
+  }
+  const names = Object.keys(channels) as SourceName[]
+  const outcomes = await Promise.all(names.map((name) => settle(() => invoke(channels[name]), deadlineMs)))
+  const outcome = Object.fromEntries(names.map((name, index) => [name, outcomes[index]!])) as Record<SourceName, Outcome>
+  const problems: SourceProblem[] = []
+  for (const name of names) {
+    const result = outcome[name]
+    if (result.status === 'answered') continue
+    const message = result.status === 'failed' ? result.message : `did not answer in ${deadlineMs / 1000} s`
+    problems.push({ source: name, label: SOURCE_LABELS[name], reason: result.status, message })
+  }
+  const value = (name: SourceName): unknown => {
+    const result = outcome[name]
+    return result.status === 'answered' ? result.value : undefined
+  }
+  const answer = <T extends { source: string }>(name: SourceName): T => {
+    const answered = value(name)
+    return (isObject(answered) && text(answered.source) ? answered : NONE) as unknown as T
+  }
   return {
-    agenda: agenda.status === 'fulfilled' ? parseAgenda(agenda.value) : undefined,
-    github: answer(github),
-    pullRequests: answer(pullRequests),
-    jiraComments: answer(jiraComments),
-    jiraTickets: answer(jiraTickets),
-    triage: parseTriage(triage.status === 'fulfilled' ? triage.value : undefined),
-    placements: parsePlacements(placements.status === 'fulfilled' ? placements.value : undefined)
+    agenda: parseAgenda(value('agenda')),
+    github: answer('github'),
+    pullRequests: answer('pullRequests'),
+    jiraComments: answer('jiraComments'),
+    jiraTickets: answer('jiraTickets'),
+    triage: parseTriage(value('triage')),
+    placements: parsePlacements(value('placements')),
+    problems
   }
 }
 
@@ -167,6 +233,7 @@ export function buildDay(sources: Sources, now: number, freeBlocks: FreeBlocks):
     inbox: inboxFrom(sources),
     triage: sources.triage,
     placements: sources.placements,
+    problems: sources.problems,
     tasks: candidateTasks(sources),
     spots
   }
@@ -174,12 +241,46 @@ export function buildDay(sources: Sources, now: number, freeBlocks: FreeBlocks):
 
 const MISSING_LABELS = { github: 'GitHub', 'jira-comments': 'Jira comments', jira: 'Jira tickets' } as const
 
-/** What is left out of the day because it is not connected (or did not answer). */
-export function unavailableLabels(day: Pick<Day, 'calendar' | 'pullRequestsConnected' | 'inbox'>): string[] {
-  const labels: string[] = day.calendar ? [] : ['Google Calendar']
-  for (const source of day.inbox.missing) labels.push(MISSING_LABELS[source])
-  if (!day.pullRequestsConnected && !day.inbox.missing.includes('github')) labels.push('GitHub pull requests')
+const MISSING_SOURCES = { github: 'github', 'jira-comments': 'jiraComments', jira: 'jiraTickets' } as const
+
+/**
+ * What is left out of the day because it is not connected. A source that failed or was too slow
+ * is not listed: `problemLines` says why.
+ */
+export function unavailableLabels(day: Pick<Day, 'calendar' | 'pullRequestsConnected' | 'inbox' | 'problems'>): string[] {
+  const reported = (source: SourceName): boolean => day.problems.some((problem) => problem.source === source)
+  const labels: string[] = day.calendar || reported('agenda') ? [] : ['Google Calendar']
+  for (const source of day.inbox.missing) {
+    if (!reported(MISSING_SOURCES[source])) labels.push(MISSING_LABELS[source])
+  }
+  const githubListed = day.inbox.missing.includes('github') && !reported('github')
+  if (!day.pullRequestsConnected && !githubListed && !reported('pullRequests')) labels.push('GitHub pull requests')
   return labels
+}
+
+/** One line per source that failed or was too slow, with the reason. */
+export function problemLines(problems: readonly SourceProblem[]): string[] {
+  return problems.map(({ label, reason, message }) => {
+    const sentence = /[.!?]$/.test(message) ? message : `${message}.`
+    return reason === 'failed' ? `${label} could not be read: ${sentence}` : `${label} ${sentence}`
+  })
+}
+
+/**
+ * Numbers the briefings. A follow-up or an Apply remembers the number it started under and
+ * drops its result when a newer briefing began in the meantime.
+ */
+export interface Generation {
+  /** Starts a new briefing; answers its number. */
+  next(): number
+  /** The number of the briefing the page is on: what a follow-up or an Apply takes when it starts. */
+  current(): number
+  isCurrent(generation: number): boolean
+}
+
+export function createGeneration(): Generation {
+  let current = 0
+  return { next: () => ++current, current: () => current, isCurrent: (generation) => generation === current }
 }
 
 /** The inbox items to show, and the ones the user snoozed or discarded. */

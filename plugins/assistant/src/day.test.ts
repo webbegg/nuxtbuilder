@@ -1,24 +1,28 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PLANNER_CHANNELS, parseTask, spotKey, type Placements } from '@nuxtbuilder/plugin-planner/planner'
 import {
   SOURCE_CHANNELS,
+  SOURCE_DEADLINE_MS,
   applyOutcome,
   applyToPlanner,
   askFollowup,
   brief,
   buildDay,
   candidateTasks,
+  createGeneration,
   droppedSummary,
   emptyPlanMessage,
   failureMessage,
   fetchSources,
   openTarget,
   plainText,
+  problemLines,
   splitInbox,
   triageItem,
   unavailableLabels,
   type Day,
   type Invoke,
+  type SourceProblem,
   type Sources
 } from './day'
 import { ASSISTANT_CHANNELS } from './triage'
@@ -59,6 +63,7 @@ const sources = (extra: Partial<Sources> = {}): Sources => ({
   jiraTickets: { source: 'api', tickets: [{ key: 'ABC-1', summary: 'Fix the login', status: 'In Progress', updated: '2026-11-07T07:00:00Z' }] },
   triage: {},
   placements: {},
+  problems: [],
   ...extra
 })
 
@@ -118,9 +123,128 @@ describe('buildDay', () => {
     const prs = day({ pullRequests: { source: 'none' } })
     expect(unavailableLabels(prs)).toEqual(['GitHub pull requests'])
   })
+
+  it('keeps a source that failed or timed out out of the quiet line: it is reported on its own', () => {
+    const failed = (source: SourceProblem['source']): SourceProblem => ({ source, label: source, reason: 'failed', message: 'boom' })
+    const built = day({
+      agenda: undefined,
+      github: { source: 'none' },
+      jiraComments: { source: 'none' },
+      jiraTickets: { source: 'none' },
+      pullRequests: { source: 'none' },
+      problems: [failed('agenda'), failed('github'), failed('jiraComments')]
+    })
+    // Calendar, GitHub and Jira comments are reported as problems; Jira tickets and the pull requests are just not connected.
+    expect(unavailableLabels(built)).toEqual(['Jira tickets', 'GitHub pull requests'])
+    expect(built.problems.map(({ source }) => source)).toEqual(['agenda', 'github', 'jiraComments'])
+  })
+})
+
+describe('problemLines', () => {
+  it('says why a source could not be read, and that a slow one did not answer', () => {
+    expect(
+      problemLines([
+        { source: 'github', label: 'GitHub notifications', reason: 'failed', message: 'Sign in with `gh auth login`.' },
+        { source: 'jiraTickets', label: 'Jira tickets', reason: 'timed-out', message: 'did not answer in 20 s' },
+        { source: 'jiraComments', label: 'Jira comments', reason: 'failed', message: 'Jira is limiting requests: try again in a minute' }
+      ])
+    ).toEqual([
+      'GitHub notifications could not be read: Sign in with `gh auth login`.',
+      'Jira tickets did not answer in 20 s.',
+      'Jira comments could not be read: Jira is limiting requests: try again in a minute.'
+    ])
+  })
+})
+
+describe('createGeneration', () => {
+  it('drops what was started for an earlier briefing', () => {
+    const generation = createGeneration()
+    const first = generation.next()
+    expect(generation.current()).toBe(first)
+    expect(generation.isCurrent(first)).toBe(true)
+    const second = generation.next()
+    expect(generation.current()).toBe(second)
+    expect(generation.isCurrent(first)).toBe(false)
+    expect(generation.isCurrent(second)).toBe(true)
+  })
 })
 
 describe('fetchSources', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const quiet: Record<string, unknown> = {
+    [SOURCE_CHANNELS.agenda]: { allDay: [], timed: [] },
+    [SOURCE_CHANNELS.unread]: { source: 'gh', notifications: [] },
+    [SOURCE_CHANNELS.pullRequests]: { source: 'gh', toReview: [], mine: [] },
+    [SOURCE_CHANNELS.jiraComments]: { source: 'api', comments: [] },
+    [SOURCE_CHANNELS.jiraTickets]: { source: 'api', tickets: [] },
+    [ASSISTANT_CHANNELS.triage]: {},
+    [PLANNER_CHANNELS.placements]: {}
+  }
+
+  it('reports a source that failed, with its message cleaned, apart from one that is not connected', async () => {
+    const invoke: Invoke = (channel) => {
+      if (channel === SOURCE_CHANNELS.unread) {
+        return Promise.reject(
+          new Error("Error invoking remote method 'plugin:github:unread': Error: The GitHub CLI could not list your unread notifications (HTTP 401). Sign in with `gh auth login`.")
+        )
+      }
+      if (channel === SOURCE_CHANNELS.jiraComments) return Promise.resolve({ source: 'none' })
+      return Promise.resolve(quiet[channel])
+    }
+    const read = await fetchSources(invoke)
+    expect(read.github).toEqual({ source: 'none' })
+    expect(read.problems).toEqual([
+      {
+        source: 'github',
+        label: 'GitHub notifications',
+        reason: 'failed',
+        message: 'The GitHub CLI could not list your unread notifications (HTTP 401). Sign in with `gh auth login`.'
+      }
+    ])
+  })
+
+  it('has no problems when every source answers', async () => {
+    vi.useFakeTimers()
+    const read = await fetchSources((channel) => Promise.resolve(quiet[channel]))
+    expect(read.problems).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('goes on without a source that does not answer in time, and leaves no timer behind', async () => {
+    vi.useFakeTimers()
+    const invoke: Invoke = (channel) => (channel === SOURCE_CHANNELS.jiraTickets ? new Promise(() => {}) : Promise.resolve(quiet[channel]))
+    let read: Awaited<ReturnType<typeof fetchSources>> | undefined
+    const pending = fetchSources(invoke).then((sources) => { read = sources })
+    await vi.advanceTimersByTimeAsync(SOURCE_DEADLINE_MS - 1)
+    expect(read).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+    expect(SOURCE_DEADLINE_MS).toBe(20_000)
+    expect(read?.jiraTickets).toEqual({ source: 'none' })
+    expect(read?.github).toEqual(quiet[SOURCE_CHANNELS.unread])
+    expect(read?.problems).toEqual([{ source: 'jiraTickets', label: 'Jira tickets', reason: 'timed-out', message: 'did not answer in 20 s' }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('takes the deadline as a parameter', async () => {
+    const invoke: Invoke = (channel) => (channel === SOURCE_CHANNELS.agenda ? new Promise(() => {}) : Promise.resolve(quiet[channel]))
+    const read = await fetchSources(invoke, 10)
+    expect(read.agenda).toBeUndefined()
+    expect(read.problems).toEqual([{ source: 'agenda', label: 'Google Calendar', reason: 'timed-out', message: 'did not answer in 0.01 s' }])
+  })
+
+  it('ignores what a source answers after its deadline', async () => {
+    let late: (value: unknown) => void = () => {}
+    const invoke: Invoke = (channel) => (channel === SOURCE_CHANNELS.unread ? new Promise((resolve) => { late = resolve }) : Promise.resolve(quiet[channel]))
+    const read = await fetchSources(invoke, 10)
+    late(quiet[SOURCE_CHANNELS.unread])
+    expect(read.github).toEqual({ source: 'none' })
+    expect(read.problems.map(({ reason }) => reason)).toEqual(['timed-out'])
+  })
+
   it('reads every source in parallel and treats a failing one as not connected', async () => {
     const answers: Record<string, unknown> = {
       [SOURCE_CHANNELS.agenda]: { allDay: [], timed: [] },
