@@ -5,21 +5,35 @@ import {
   type DesktopMainRegister,
   type DesktopTimers
 } from '@nuxtbuilder/kit/main'
-import { GH_ARGS, GH_REPOSITORIES_ARGS, GH_USER_ARGS, findInstalledGh, ghGraphqlArgs, runProgram, type RunProgram } from './gh'
+import {
+  GH_ARGS,
+  GH_REPOSITORIES_ARGS,
+  GH_UNREAD_ARGS,
+  GH_USER_ARGS,
+  findInstalledGh,
+  ghApiArgs,
+  ghGraphqlArgs,
+  runProgram,
+  type RunProgram
+} from './gh'
 import {
   GITHUB_CHANNELS,
+  MAX_UNREAD_COMMENTS,
   accountFrom,
   isPullRequestUrl,
   notificationSettingsProblem,
   parseNotificationSettings,
   pullRequestsFrom,
   repositoriesFrom,
+  unreadCommentFrom,
+  unreadEntriesFrom,
   watchedPullRequestsFrom,
   watchedPullRequestsQuery,
   watchedSearches,
   type GithubAccount,
   type GithubNotificationSettings,
   type GithubNotificationState,
+  type GithubUnreadList,
   type PullRequest,
   type PullRequestList,
   type RepositoryList
@@ -90,6 +104,26 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
     handle(GITHUB_CHANNELS.pullRequests, async (): Promise<PullRequestList> => {
       const answer = await ghJson(GH_ARGS, 'list your pull requests')
       return answer === undefined ? { source: 'none' } : { source: 'gh', ...pullRequestsFrom(answer) }
+    })
+
+    handle(GITHUB_CHANNELS.unread, async (): Promise<GithubUnreadList> => {
+      const answer = await ghJson(GH_UNREAD_ARGS, 'list your unread notifications')
+      if (answer === undefined) return { source: 'none' }
+      const entries = unreadEntriesFrom(answer)
+      // The latest comment text of the newest notifications that are about a comment; one that
+      // cannot be read only loses its `comment`.
+      const notifications = await Promise.all(
+        entries.map(async ({ unread, commentPath }, index) => {
+          if (commentPath === undefined || index >= MAX_UNREAD_COMMENTS) return unread
+          try {
+            const comment = unreadCommentFrom(await ghJson(ghApiArgs(commentPath), 'read a comment'))
+            return comment === undefined ? unread : { ...unread, comment }
+          } catch {
+            return unread
+          }
+        })
+      )
+      return { source: 'gh', notifications }
     })
 
     handle(GITHUB_CHANNELS.open, async (_event, url) => {

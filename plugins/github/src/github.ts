@@ -14,7 +14,12 @@ export const GITHUB_CHANNELS = {
   /** Answers the `GithubNotificationState`. */
   notificationSettings: 'plugin:github:notification-settings',
   /** Saves `GithubNotificationSettings`; answers the `GithubNotificationState`. */
-  setNotificationSettings: 'plugin:github:set-notification-settings'
+  setNotificationSettings: 'plugin:github:set-notification-settings',
+  /**
+   * Answers the `GithubUnreadList`: GitHub's unread notifications, newest first, or
+   * `{ source: 'none' }` when the GitHub CLI is not installed. Takes no argument.
+   */
+  unread: 'plugin:github:unread'
 } as const
 
 export type GithubChannel = (typeof GITHUB_CHANNELS)[keyof typeof GITHUB_CHANNELS]
@@ -187,8 +192,119 @@ export function lanes({ toReview, mine }: PullRequests): Lanes {
   }
 }
 
-// The account, the repositories it can see, and the new pull request notifications
-// (Settings → Integrations and Settings → Notifications).
+// The unread notifications (the `plugin:github:unread` channel), then the account, the
+// repositories it can see, and the new pull request notifications (Settings → Integrations and
+// Settings → Notifications).
+
+/** The latest comment of an unread notification that is about a comment. */
+export interface GithubUnreadComment {
+  /** The author's login; `ghost` for a deleted account. */
+  author: string
+  /** At most `MAX_COMMENT_CHARS` characters. */
+  body: string
+  /** The comment's github.com page. */
+  url: string
+}
+
+/** One of GitHub's own unread notifications (the thread is unread on github.com). */
+export interface GithubUnread {
+  /** The notification thread's id. */
+  id: string
+  /** Why it reached the user: `review_requested`, `mention`, `comment`, `author`, ... */
+  reason: string
+  /** The subject's type: `PullRequest`, `Issue`, `Commit`, ... */
+  type: string
+  /** `owner/name`. */
+  repo: string
+  title: string
+  /** The subject's github.com page; the repository's page when the subject has none. */
+  url: string
+  /** ISO 8601. */
+  updatedAt: string
+  /** Present when the notification is about a comment and it could be read. */
+  comment?: GithubUnreadComment
+}
+
+/** What the unread channel answers: the notifications, or `none` when `gh` is not installed. */
+export type GithubUnreadList = { source: 'gh'; notifications: GithubUnread[] } | { source: 'none' }
+
+/** The most unread notifications listed. */
+export const MAX_UNREAD = 50
+
+/** The latest comment is read for at most this many of the newest notifications. */
+export const MAX_UNREAD_COMMENTS = 20
+
+/** The most characters of a comment kept. */
+export const MAX_COMMENT_CHARS = 2000
+
+const API_URL = /^https:\/\/api\.github\.com\/(repos\/[\w.-]+\/[\w.-]+\/[\w./-]+)$/
+
+/** The path of a `https://api.github.com/repos/...` URL, to give `gh api`; `undefined` for any other URL. */
+export function apiPathFrom(url: unknown): string | undefined {
+  const path = typeof url === 'string' ? API_URL.exec(url)?.[1] : undefined
+  return path === undefined || path.split('/').includes('..') ? undefined : path
+}
+
+const SUBJECT_API_URL = /^https:\/\/api\.github\.com\/repos\/([\w.-]+\/[\w.-]+)\/(\w+)\/([\w.-]+)$/
+const SUBJECT_PAGES: Record<string, string> = { pulls: 'pull', issues: 'issues', commits: 'commit' }
+
+/** The github.com page of a subject's API URL inside `repo`; `undefined` when it has none (a release, a check suite). */
+function subjectPage(repo: string, apiUrl: unknown): string | undefined {
+  const match = typeof apiUrl === 'string' ? SUBJECT_API_URL.exec(apiUrl) : null
+  const page = match === null ? undefined : SUBJECT_PAGES[match[2]!]
+  if (match === null || page === undefined || match[1] !== repo) return undefined
+  return `https://github.com/${repo}/${page}/${match[3]}`
+}
+
+/** An unread notification, and the API path of its latest comment when it is about a comment. */
+export interface UnreadEntry {
+  unread: GithubUnread
+  commentPath?: string
+}
+
+function unreadEntryFrom(value: unknown): UnreadEntry | undefined {
+  const node = object(value)
+  const { id, reason, unread, updated_at: updatedAt } = node
+  const subject = object(node.subject)
+  const repository = object(node.repository)
+  const repo = string(repository.full_name)
+  const title = string(subject.title)
+  const type = string(subject.type)
+  if (typeof id !== 'string' || typeof reason !== 'string' || typeof updatedAt !== 'string') return undefined
+  if (!isRepositoryName(repo) || title === undefined || type === undefined || unread === false) return undefined
+  const commentPath = subject.latest_comment_url === subject.url ? undefined : apiPathFrom(subject.latest_comment_url)
+  return {
+    unread: {
+      id,
+      reason,
+      type,
+      repo,
+      title,
+      url: subjectPage(repo, subject.url) ?? string(repository.html_url) ?? `https://github.com/${repo}`,
+      updatedAt
+    },
+    ...(commentPath === undefined ? {} : { commentPath })
+  }
+}
+
+/** The unread notifications in `gh api notifications`' answer, malformed ones skipped, newest first, at most `MAX_UNREAD`. */
+export function unreadEntriesFrom(answer: unknown): UnreadEntry[] {
+  if (!Array.isArray(answer)) return []
+  const time = ({ unread }: UnreadEntry) => Date.parse(unread.updatedAt) || 0
+  return answer
+    .flatMap((value) => unreadEntryFrom(value) ?? [])
+    .sort((a, b) => time(b) - time(a))
+    .slice(0, MAX_UNREAD)
+}
+
+/** The comment in `gh api`'s answer for a comment URL; `undefined` when it is unreadable. */
+export function unreadCommentFrom(answer: unknown): GithubUnreadComment | undefined {
+  const comment = object(answer)
+  const body = string(comment.body)
+  const url = string(comment.html_url)
+  if (body === undefined || url === undefined) return undefined
+  return { author: string(object(comment.user).login) ?? 'ghost', body: body.slice(0, MAX_COMMENT_CHARS), url }
+}
 
 /** Who the GitHub CLI is signed in as; `none` when the CLI is not installed. */
 export type GithubAccount =

@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
-import { PULL_REQUESTS_QUERY, REPOSITORIES_QUERY } from './github'
+import { MAX_UNREAD, PULL_REQUESTS_QUERY, REPOSITORIES_QUERY } from './github'
 
 /** Runs `file` with `args` and resolves with its standard output; rejects with its error output. */
 export type RunProgram = (file: string, args: string[]) => Promise<string>
@@ -24,6 +24,12 @@ export const GH_USER_ARGS: readonly string[] = ['api', 'user']
 
 /** The repositories the account can see. */
 export const GH_REPOSITORIES_ARGS: readonly string[] = ['api', 'graphql', '-f', `query=${REPOSITORIES_QUERY}`]
+
+/** The unread notifications, GitHub's default for the list; a plain read, nothing is marked read. */
+export const GH_UNREAD_ARGS: readonly string[] = ['api', `notifications?per_page=${MAX_UNREAD}`]
+
+/** A read of one REST `path`, such as a comment's. */
+export const ghApiArgs = (path: string): string[] => ['api', path]
 
 /** A query for `gh api graphql`. */
 export const ghGraphqlArgs = (query: string): string[] => ['api', 'graphql', '-f', `query=${query}`]

@@ -21,6 +21,16 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
   it stores only the notification settings and the pull requests the check has seen. `gh` is looked up in `PATH` and in the Homebrew and MacPorts folders
   (`/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`), since an app started from the Finder
   does not get the shell's `PATH`.
+- **Unread notifications** (`plugin:github:unread`): GitHub's own unread state, from one
+  `gh api notifications?per_page=50` (unread only, the API's default), newest first. Each item has
+  the thread `id`, `reason` (`review_requested`, `mention`, `comment`, ...), subject `type`
+  (`PullRequest`, `Issue`, ...), `repo`, `title`, the github.com `url` of the subject (the
+  repository's page when the subject has none, such as a release) and `updatedAt`. When the
+  notification is about a comment (its latest comment differs from its subject), `comment` holds
+  `{ author, body, url }` with the body cut to 2000 characters, read with `gh api` for the first 20
+  items only; a comment that cannot be read only loses its `comment`. It is read-only: nothing is
+  marked read on GitHub, so snoozing or discarding an item is up to the caller. It takes no
+  argument, and answers `{ source: 'gh', notifications }`, or `{ source: 'none' }` without `gh`.
 - **Settings → Integrations → GitHub**: the account `gh` is signed in as (`gh api user`), or how
   to sign in (`gh auth login`) and a "Check again" button.
 - **Settings → Notifications → GitHub**: a "New GitHub pull requests" switch (off by default) and
@@ -39,6 +49,7 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
 | Channel | Answers |
 | --- | --- |
 | `plugin:github:pull-requests` | `{ source: 'gh', toReview, mine }`, or `{ source: 'none' }` when `gh` is not installed |
+| `plugin:github:unread` | `{ source: 'gh', notifications: [{ id, reason, type, repo, title, url, updatedAt, comment?: { author, body, url } }] }`, newest first, at most 50, or `{ source: 'none' }` when `gh` is not installed |
 | `plugin:github:open` | opens a `https://github.com/<owner>/<repo>/pull/<number>` URL; refuses anything else |
 | `plugin:github:account` | `{ status: 'signed-in', login }`, `{ status: 'signed-out', reason }`, or `{ status: 'none' }` without `gh` |
 | `plugin:github:repositories` | `{ source: 'gh', repositories: [{ name, description }] }`, or `{ source: 'none' }` |
@@ -47,5 +58,5 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
 
 ## Tests
 
-`pnpm --filter @nuxtbuilder/plugin-github test`: the parser and grouping, the `gh` lookup, and the
-main module against a fake `gh` runner.
+`pnpm --filter @nuxtbuilder/plugin-github test`: the parser and grouping, the unread notification
+parser, the `gh` lookup, and the main module against a fake `gh` runner.
