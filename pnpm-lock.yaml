@@ -453,6 +453,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      '@nuxtbuilder/plugin-planner':
+        specifier: workspace:*
+        version: link:../planner
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1

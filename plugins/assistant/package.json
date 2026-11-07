@@ -7,7 +7,10 @@
   "exports": {
     ".": "./src/module.ts",
     "./inbox": "./src/inbox.ts",
-    "./triage": "./src/triage.ts"
+    "./triage": "./src/triage.ts",
+    "./briefing": "./src/briefing.ts",
+    "./plan": "./src/plan.ts",
+    "./followup": "./src/followup.ts"
   },
   "files": [
     "src"
@@ -18,7 +21,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nuxtbuilder/kit": "workspace:*"
+    "@nuxtbuilder/kit": "workspace:*",
+    "@nuxtbuilder/plugin-planner": "workspace:*"
   },
   "peerDependencies": {
     "nuxt": "^4.1.0"

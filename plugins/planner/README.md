@@ -37,6 +37,11 @@ Plans Jira tickets and GitHub pull requests on the free time of the day.
 | `plugin:planner:placements` | the placements of today on: `{ [spot key]: { start, end, tasks } }` |
 | `plugin:planner:save` | stores the placements sent, all of them, and answers with what it stored (malformed spots and tasks, extra tasks and days already over dropped) |
 
+## Modules for other plugins
+
+- `@nuxtbuilder/plugin-planner/planner`: the channels and the pure placement rules (`place`,
+  `refusal`, `capacity`, `spotKey`...), so another plugin checks a placement as the planner does.
+
 ## Tests
 
 `pnpm --filter @nuxtbuilder/plugin-planner test`: the placement rules (capacity, refusals, the slot
