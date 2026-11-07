@@ -11,6 +11,8 @@ export const JIRA_CHANNELS = {
   disconnect: 'plugin:jira:disconnect',
   /** Answers the `JiraTicketList`. */
   tickets: 'plugin:jira:tickets',
+  /** Answers the `JiraCommentsResult`. */
+  comments: 'plugin:jira:comments',
   /** Opens the ticket of the key it is given in the default browser. */
   open: 'plugin:jira:open',
   /** Answers the `JiraNotificationState`. */
@@ -55,8 +57,51 @@ export interface JiraTicket {
  */
 export type JiraTicketList = { source: 'api' | 'cli'; tickets: JiraTicket[] } | { source: 'none' }
 
+/**
+ * A comment by someone else on one of the user's open tickets. Jira Cloud has no unread state,
+ * so these are the recent ones.
+ */
+export interface JiraComment {
+  id: string
+  ticketKey: string
+  ticketSummary: string
+  /** The author's display name. */
+  author: string
+  /** The comment as plain text, at most `COMMENT_BODY_MAX` characters. */
+  body: string
+  /** When the comment was created, as an ISO date. */
+  created: string
+  /** The comment on its ticket's page: `<site>/browse/<KEY>?focusedCommentId=<id>`. */
+  url: string
+}
+
+/**
+ * The recent comments by others on the user's open tickets, newest first, from the Jira API.
+ * The Atlassian CLI (`cli`) reads tickets only, so it answers no comments; `none` when there is
+ * no token and the CLI is not installed.
+ */
+export type JiraCommentsResult = { source: 'api'; comments: JiraComment[] } | { source: 'cli' | 'none'; comments: [] }
+
 /** The tickets listed: assigned to the user and not done, the most recently updated first. */
 export const OPEN_TICKETS_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+
+/** How many days back a comment, or the update of its ticket, still counts as recent. */
+export const COMMENT_WINDOW_DAYS = 7
+
+/** The open tickets assigned to the user that were updated within `COMMENT_WINDOW_DAYS`. */
+export const RECENT_OPEN_TICKETS_JQL = `assignee = currentUser() AND statusCategory != Done AND updated >= -${COMMENT_WINDOW_DAYS}d ORDER BY updated DESC`
+
+/** The most tickets whose comments are read. */
+export const MAX_COMMENT_TICKETS = 20
+
+/** The most comments read per ticket, the newest. */
+export const COMMENTS_PER_TICKET = 20
+
+/** The most comments answered. */
+export const MAX_COMMENTS = 50
+
+/** The longest comment body answered, in characters. */
+export const COMMENT_BODY_MAX = 2000
 
 /** The issue fields a search asks for (Jira answers only ids without them). */
 export const TICKET_FIELDS = ['summary', 'status', 'priority', 'issuetype', 'updated'] as const
@@ -158,6 +203,105 @@ function ticketFrom(value: unknown): JiraTicket | undefined {
 /** The tickets of a Jira search answer (REST or Atlassian CLI), skipping malformed issues. */
 export const ticketsFrom = (answer: unknown): JiraTicket[] =>
   issuesOf(answer).flatMap((issue) => ticketFrom(issue) ?? [])
+
+/** The account id of a `/rest/api/3/myself` answer. */
+export function accountIdFrom(answer: unknown): string | undefined {
+  const id = text(record(answer)?.accountId)
+  return id === undefined || id === '' ? undefined : id
+}
+
+/** Nodes whose text runs on within their parent's line. */
+const INLINE_NODES = new Set(['text', 'hardBreak', 'mention', 'emoji', 'inlineCard', 'status', 'date'])
+
+function adfNodeText(node: unknown, depth: number): string {
+  const value = record(node)
+  if (!value || depth > 50) return ''
+  const attrs = record(value.attrs)
+  switch (value.type) {
+    case 'text':
+      return text(value.text) ?? ''
+    case 'hardBreak':
+      return '\n'
+    case 'mention':
+      return text(attrs?.text) ?? '@'
+    case 'emoji':
+      return text(attrs?.text) ?? text(attrs?.shortName) ?? ''
+    case 'inlineCard':
+      return text(attrs?.url) ?? ''
+    case 'status':
+      return text(attrs?.text) ?? ''
+    case 'bulletList':
+    case 'orderedList': {
+      const items = Array.isArray(value.content) ? value.content : []
+      return items
+        .map((item, index) => {
+          const marker = value.type === 'orderedList' ? `${index + 1}. ` : '- '
+          const [first = '', ...rest] = adfNodeText(item, depth + 1).split('\n')
+          return [marker + first, ...rest.map((line) => (line === '' ? line : `  ${line}`))].join('\n')
+        })
+        .join('\n')
+    }
+  }
+  // Paragraphs, list items and unknown nodes: their content, inline runs side by side, blocks on lines.
+  const children = Array.isArray(value.content) ? value.content : []
+  const textBlock = value.type === 'paragraph' || value.type === 'heading' || value.type === 'codeBlock'
+  const inline = textBlock || children.every((child) => INLINE_NODES.has(String(record(child)?.type)))
+  return children.map((child) => adfNodeText(child, depth + 1)).join(inline ? '' : '\n')
+}
+
+/**
+ * The plain text of an Atlassian Document Format body: paragraphs and list items on their own lines,
+ * mentions as their `@name`, and the content of nodes it does not know. A plain string is returned
+ * as it is; anything else is empty.
+ */
+export function adfToText(body: unknown): string {
+  if (typeof body === 'string') return body
+  return adfNodeText(body, 0)
+}
+
+export interface CommentSelection {
+  /** The origin comment links point to. */
+  site: string
+  /** The current user's account id: their own comments are left out. */
+  accountId: string
+  ticket: Pick<JiraTicket, 'key' | 'summary'>
+  /** The current time in milliseconds. */
+  now: number
+}
+
+/**
+ * The comments of a `/rest/api/3/issue/{key}/comment` answer that others wrote within
+ * `COMMENT_WINDOW_DAYS` of `now`, skipping malformed ones. Order is the answer's.
+ */
+export function commentsFrom(answer: unknown, { site, accountId, ticket, now }: CommentSelection): JiraComment[] {
+  const comments = record(answer)?.comments
+  const since = now - COMMENT_WINDOW_DAYS * 24 * 3_600_000
+  return (Array.isArray(comments) ? comments : []).flatMap((value) => {
+    const comment = record(value)
+    const id = text(comment?.id)
+    if (!comment || id === undefined || id === '') return []
+    const author = record(comment.author)
+    if (text(author?.accountId) === accountId) return []
+    // Jira writes dates as `2026-11-05T10:22:33.123+0100`.
+    const created = Date.parse(text(comment.created) ?? '')
+    if (Number.isNaN(created) || created < since) return []
+    return [
+      {
+        id,
+        ticketKey: ticket.key,
+        ticketSummary: ticket.summary,
+        author: text(author?.displayName) || 'Unknown',
+        body: adfToText(comment.body).trim().slice(0, COMMENT_BODY_MAX),
+        created: new Date(created).toISOString(),
+        url: `${browseUrl(site, ticket.key)}?focusedCommentId=${encodeURIComponent(id)}`
+      }
+    ]
+  })
+}
+
+/** The newest `MAX_COMMENTS` of `comments`, newest first. */
+export const latestComments = (comments: readonly JiraComment[]): JiraComment[] =>
+  [...comments].sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).slice(0, MAX_COMMENTS)
 
 /** The site of a search answer: the https origin of the first issue's `self` link. */
 export function siteFromIssues(answer: unknown): string | undefined {

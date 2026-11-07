@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { createJiraMain, type JiraMainDependencies } from './main'
-import { MAX_TICKETS, OPEN_TICKETS_JQL } from './jira'
+import { MAX_TICKETS, OPEN_TICKETS_JQL, RECENT_OPEN_TICKETS_JQL } from './jira'
 
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/' } }
 const SITE = 'https://acme.atlassian.net'
@@ -48,7 +48,10 @@ const onBoard = (key: string, statusId: string, updated: string) => ({
  * A Jira site that accepts `TOKEN` for `EMAIL` and lists `keys` (or `issues`), with the IND board
  * when `board` is set; every request is recorded.
  */
-function fakeJira(keys = ['IND-1', 'IND-2'], { issues, board = false }: { issues?: unknown[]; board?: boolean } = {}) {
+function fakeJira(
+  keys = ['IND-1', 'IND-2'],
+  { issues, board = false, comments = {} }: { issues?: unknown[]; board?: boolean; comments?: Record<string, Response | unknown> } = {}
+) {
   const requests: Array<{ url: string; init: RequestInit }> = []
   const fetch = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = String(input)
@@ -56,6 +59,11 @@ function fakeJira(keys = ['IND-1', 'IND-2'], { issues, board = false }: { issues
     const headers = new Headers(init.headers)
     if (headers.get('authorization') !== AUTHORIZATION) return json({ errorMessages: ['nope'] }, 401)
     if (url === `${SITE}/rest/api/3/myself`) return json({ accountId: 'a1', emailAddress: EMAIL })
+    const commented = /\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment\?/.exec(url)?.[1]
+    if (commented !== undefined && commented in comments) {
+      const answer = comments[commented]
+      return answer instanceof Response ? answer.clone() : json({ comments: answer })
+    }
     if (url === `${SITE}/rest/api/3/search/jql`) return json({ issues: issues ?? keys.map((key) => issue(key)), isLast: true })
     if (board && url === `${SITE}/rest/agile/1.0/board?projectKeyOrId=IND`) return json(IND_BOARD.boards)
     if (board && url === `${SITE}/rest/agile/1.0/board/9/configuration`) return json(IND_BOARD.configuration)
@@ -306,6 +314,134 @@ describe('jira tickets channel, without an API token', () => {
   it('explains an Atlassian CLI answer that is not JSON', async () => {
     const { call } = await setup({ acli: { find: async () => '/usr/local/bin/acli', run: async () => 'Key Summary\nIND-1 x' } })
     await expect(call('plugin:jira:tickets')).rejects.toThrow('The Atlassian CLI did not answer JSON.')
+  })
+})
+
+const recent = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace('Z', '+0000')
+
+const jiraComment = (id: string, hoursAgo: number, accountId = 'b2', author = 'Ana Pérez') => ({
+  id,
+  author: { accountId, displayName: author },
+  body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `Comment ${id}` }] }] },
+  created: recent(hoursAgo)
+})
+
+describe('jira comments channel, with an API token', () => {
+  it('searches the recent open tickets, then reads each one\'s comments, newest first', async () => {
+    const jira = fakeJira(['IND-1', 'IND-2'], {
+      comments: {
+        'IND-1': [jiraComment('11', 30), jiraComment('12', 2)],
+        'IND-2': [jiraComment('21', 10)]
+      }
+    })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:comments')) as { source: string; comments: Array<Record<string, unknown>> }
+
+    expect(answer.source).toBe('api')
+    expect(answer.comments.map((comment) => comment.id)).toEqual(['12', '21', '11'])
+    expect(answer.comments[0]).toEqual({
+      id: '12',
+      ticketKey: 'IND-1',
+      ticketSummary: 'Summary of IND-1',
+      author: 'Ana Pérez',
+      body: 'Comment 12',
+      created: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+      url: `${SITE}/browse/IND-1?focusedCommentId=12`
+    })
+    const search = jira.requests.find((request) => request.url === `${SITE}/rest/api/3/search/jql`)!
+    expect(JSON.parse(String(search.init.body)).jql).toBe(RECENT_OPEN_TICKETS_JQL)
+    const reads = jira.requests.filter((request) => request.url.includes('/comment?'))
+    expect(reads.map((request) => request.url).sort()).toEqual([
+      `${SITE}/rest/api/3/issue/IND-1/comment?orderBy=-created&maxResults=20`,
+      `${SITE}/rest/api/3/issue/IND-2/comment?orderBy=-created&maxResults=20`
+    ])
+    for (const read of reads) {
+      expect(read.init.redirect).toBe('manual')
+      expect(new Headers(read.init.headers).get('authorization')).toBe(AUTHORIZATION)
+    }
+  })
+
+  it('leaves out the user\'s own comments and the ones older than 7 days', async () => {
+    const jira = fakeJira(['IND-1'], {
+      comments: { 'IND-1': [jiraComment('1', 1, 'a1', 'Me'), jiraComment('2', 24 * 8), jiraComment('3', 5)] }
+    })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:comments')) as { comments: Array<{ id: string }> }
+    expect(answer.comments.map((comment) => comment.id)).toEqual(['3'])
+  })
+
+  it('skips a ticket whose comments cannot be read, and keeps the others', async () => {
+    const jira = fakeJira(['IND-1', 'IND-2'], {
+      comments: { 'IND-1': json({ errorMessages: ['x'] }, 500), 'IND-2': [jiraComment('21', 3)] }
+    })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:comments')) as { comments: Array<{ id: string }> }
+    expect(answer.comments.map((comment) => comment.id)).toEqual(['21'])
+  })
+
+  it('reads the comments of at most 20 tickets and answers at most 50 comments', async () => {
+    const keys = Array.from({ length: 30 }, (_, index) => `IND-${index + 1}`)
+    const comments = Object.fromEntries(
+      keys.map((key, index) => [key, [jiraComment(`${index}a`, index + 1), jiraComment(`${index}b`, index + 1.5), jiraComment(`${index}c`, index + 1.75)]])
+    )
+    const jira = fakeJira(keys, { comments })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    const answer = (await call('plugin:jira:comments')) as { comments: unknown[] }
+    expect(jira.requests.filter((request) => request.url.includes('/comment?'))).toHaveLength(20)
+    expect(answer.comments).toHaveLength(50)
+  })
+
+  it('explains a failing search like the tickets channel does', async () => {
+    const jira = fakeJira()
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+    jira.mock.mockResolvedValueOnce(json({ errorMessages: ['x'] }, 429))
+
+    await expect(call('plugin:jira:comments')).rejects.toThrow('Jira is limiting requests: try again in a minute.')
+  })
+
+  it('never answers the token', async () => {
+    const jira = fakeJira(['IND-1'], { comments: { 'IND-1': [jiraComment('1', 1)] } })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+
+    expect(JSON.stringify(await call('plugin:jira:comments'))).not.toContain(TOKEN)
+  })
+
+  it('never writes to Jira', async () => {
+    const jira = fakeJira(['IND-1'], { comments: { 'IND-1': [jiraComment('1', 1)] } })
+    const { call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+    jira.requests.length = 0
+
+    await call('plugin:jira:comments')
+    const writes = jira.requests.filter((request) => !['GET', undefined].includes(request.init.method))
+    expect(writes.map((request) => request.url)).toEqual([`${SITE}/rest/api/3/search/jql`])
+  })
+})
+
+describe('jira comments channel, without an API token', () => {
+  it('answers the CLI source with no comments when the Atlassian CLI is installed', async () => {
+    const run = vi.fn(async () => '[]')
+    const jira = fakeJira()
+    const { call } = await setup({ fetch: jira.fetch, acli: { find: async () => '/opt/homebrew/bin/acli', run } })
+
+    expect(await call('plugin:jira:comments')).toEqual({ source: 'cli', comments: [] })
+    expect(jira.requests).toEqual([])
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('answers no source and no comments with neither a token nor the CLI', async () => {
+    const { call } = await setup()
+    expect(await call('plugin:jira:comments')).toEqual({ source: 'none', comments: [] })
   })
 })
 
