@@ -177,6 +177,12 @@ importers:
       '@nuxtbuilder/electron':
         specifier: workspace:*
         version: link:../../packages/electron
+      '@nuxtbuilder/plugin-ai-chat':
+        specifier: workspace:*
+        version: link:../../plugins/ai-chat
+      '@nuxtbuilder/plugin-assistant':
+        specifier: workspace:*
+        version: link:../../plugins/assistant
       '@nuxtbuilder/plugin-github':
         specifier: workspace:*
         version: link:../../plugins/github
@@ -453,6 +459,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      '@nuxtbuilder/plugin-google-calendar':
+        specifier: workspace:*
+        version: link:../google-calendar
       '@nuxtbuilder/plugin-planner':
         specifier: workspace:*
         version: link:../planner

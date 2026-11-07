@@ -28,7 +28,12 @@ export default defineNuxtConfig({
     // Home's GitHub pull requests: from the GitHub CLI (`gh auth login`).
     '@nuxtbuilder/plugin-github',
     // Home's plan: Jira tickets and pull requests dragged onto the free time of the hour grid.
-    '@nuxtbuilder/plugin-planner'
+    '@nuxtbuilder/plugin-planner',
+    // Claude through the user's own Anthropic API key (Settings → General) or Claude Code login:
+    // the assistant asks it for the briefing. Its agent program is packaged by the plugin's hook.
+    '@nuxtbuilder/plugin-ai-chat',
+    // Home's day assistant: a briefing of the day, the unread inbox and a plan for the planner.
+    '@nuxtbuilder/plugin-assistant'
   ],
 
   devtools: {
@@ -45,6 +50,11 @@ export default defineNuxtConfig({
   },
 
   compatibilityDate: '2026-06-30',
+
+  // Only the sign-in for the day assistant: indaface has no chat page.
+  aiChat: {
+    page: false
+  },
 
   // Read by the Electron host at build time (see the root README).
   desktop: {

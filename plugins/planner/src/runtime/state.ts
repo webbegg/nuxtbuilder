@@ -77,6 +77,16 @@ async function save(next: Placements): Promise<void> {
 
 export const unplace = (key: string, taskId: string) => save(remove(placements.value, key, taskId))
 
+/**
+ * Shows `next`, placements already saved through `PLANNER_CHANNELS.save` by someone else (such as
+ * a day plan applied from Home), without saving them again; a read still under way does not
+ * replace them.
+ */
+export function adopt(next: Placements): void {
+  changed = true
+  placements.value = parsePlacements(next)
+}
+
 const press = {
   at: undefined as { x: number, y: number } | undefined,
   read: undefined as (() => PlannerTask | undefined) | undefined,

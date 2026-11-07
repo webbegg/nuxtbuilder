@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/module.ts",
-    "./planner": "./src/planner.ts"
+    "./planner": "./src/planner.ts",
+    "./state": "./src/runtime/state.ts"
   },
   "files": [
     "src"

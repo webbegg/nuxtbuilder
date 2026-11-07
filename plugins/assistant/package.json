@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@nuxtbuilder/kit": "workspace:*",
+    "@nuxtbuilder/plugin-google-calendar": "workspace:*",
     "@nuxtbuilder/plugin-planner": "workspace:*"
   },
   "peerDependencies": {
