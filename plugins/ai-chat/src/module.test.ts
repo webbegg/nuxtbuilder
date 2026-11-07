@@ -55,6 +55,13 @@ describe('ai-chat plugin module', () => {
     expect(exists(pages[0]!.file)).toBe(true)
   })
 
+  it('adds no chat page with `page: false`, keeping the Settings section', async () => {
+    await aiChat({ page: false }, nuxt)
+
+    expect(kit.extendPages).not.toHaveBeenCalled()
+    expect(await collect('desktop:general-settings-sections')).toHaveLength(1)
+  })
+
   it('adds a Settings → General section backed by a component file that exists', async () => {
     await aiChat({}, nuxt)
 
@@ -65,7 +72,7 @@ describe('ai-chat plugin module', () => {
     expect(exists(sections[0]!.component)).toBe(true)
   })
 
-  it('contributes a main module that exists, with the API key, chat, history, link, approval, mention and branch channels', async () => {
+  it('contributes a main module that exists, with the API key, chat, ask, history, link, approval, mention and branch channels', async () => {
     await aiChat({}, nuxt)
 
     expect(await collect('desktop:main-contributions')).toEqual([
@@ -79,6 +86,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:send',
           'plugin:ai-chat:stop',
           'plugin:ai-chat:event',
+          'plugin:ai-chat:ask',
           'plugin:ai-chat:chats',
           'plugin:ai-chat:open-chat',
           'plugin:ai-chat:delete-chat',
@@ -96,7 +104,9 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:create-branch',
           'plugin:ai-chat:set-branch-mode',
           'plugin:ai-chat:diff'
-        ]
+        ],
+        // The plugin's options, with their defaults, as the main module gets them.
+        options: { page: true }
       }
     ])
   })

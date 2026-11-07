@@ -66,8 +66,20 @@ The plugin is a workspace package (nothing is published yet). In an app that ext
 3. Run the app. The plugin adds the page `/ai-chat` and the "Anthropic API key" section of
    Settings → General. Until a key is set, the chat uses the user's Claude Code login.
 
-The plugin has no options. Each user brings their own Anthropic API key, or uses their Claude Code
+The plugin has one option, below. Each user brings their own Anthropic API key, or uses their Claude Code
 login (sign in with `claude` in a terminal). See [The API key](#the-api-key) for how it is kept.
+
+### Options
+
+`aiChat.page` (default `true`): whether the app gets the chat page, `/ai-chat`. An app that only
+needs the sign-in for other plugins' answers (`plugin:ai-chat:ask`, see
+[Answers for other plugins](#answers-for-other-plugins)) sets it to `false`; the Settings section
+and every channel stay.
+
+```ts
+// nuxt.config.ts
+aiChat: { page: false }
+```
 
 ## Chatting
 
@@ -113,6 +125,21 @@ or the API could not be reached (the agent's retries got no answer, or it could 
 page shows it as a part of the reply, so the prompt stays usable.
 
 `createAiChatMain({ query })` builds the main module on any `query`: the tests pass a fake one.
+
+### Answers for other plugins
+
+`plugin:ai-chat:ask` (`AskRequest`: `{ system, prompt, session?, schema? }`, from `ask.ts`) runs
+one answer on the same sign-in as a chat, for another plugin's page (such as a day briefing). It
+resolves with `{ text, session, structured? }` once the answer is done; nothing is pushed and no
+chat is saved. It runs with the given system prompt, no tools (`tools: []`), no Claude settings
+(`settingSources: []`), in its own empty folder, `<dataDirectory>/ask`. With no tools, text it is
+given from other services can change what Claude says, never make it act. `session` resumes the
+session of an earlier answer, so a follow-up keeps its context. `schema` is passed as
+`outputFormat: { type: 'json_schema', schema }`, and the matching output comes back as
+`structured`. A failed answer rejects with why, the key replaced. Stopping the app stops every
+answer ("The answer was stopped."). An answer has 3 minutes (`ASK_DEADLINE_MS`, in `ask.ts`; the
+engine's `askDeadlineMs` overrides it): past that, the agent is aborted and the call rejects with
+"Claude took too long to answer. Try again.", so a hung agent never leaves the page waiting.
 
 ### The agent program
 
