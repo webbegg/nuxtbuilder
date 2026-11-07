@@ -9,6 +9,7 @@ import {
   type SendRequest
 } from './chat'
 import { createChatHistory } from './chat-history'
+import { ASK_CHANNELS, askRequestProblem, type AskRequest } from './ask'
 import { createChatEngine, type AgentQuery } from './engine'
 import { HISTORY_CHANNELS } from './history'
 import { agentProgramPath, withAgentProgram } from './agent-program'
@@ -128,6 +129,12 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       accepted(settings, modelSettingsProblem(listed, settings), 'send the message')
       return engine.send(chatId, prompt, images, modelOptions(listed, settings))
     })
+
+    // One-off answers for other plugins' pages (see `ask.ts`): no tools, so the text it is
+    // given (messages from other services, say) can make Claude say things, never do them.
+    handle(ASK_CHANNELS.ask, (_event, request) =>
+      engine.ask(accepted<AskRequest>(request, askRequestProblem(request), 'answer'))
+    )
 
     /** `chatId`, checked to be a chat id, or an error saying `action` is refused. */
     const checkedChatId = (chatId: unknown, action: string): string =>

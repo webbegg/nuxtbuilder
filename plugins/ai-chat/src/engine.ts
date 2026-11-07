@@ -1,6 +1,7 @@
 // The chat engine: runs each turn of a chat through the Claude Agent SDK and pushes the
 // turn's events to the chat page.
 import { mkdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import type {
   Options,
   Query,
@@ -11,6 +12,7 @@ import type {
 import { createTranslator, type AgentMessage, type ChatEvent, type TurnStatus } from './events'
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
+import { ASK_DEADLINE_MS, type AskRequest, type AskResult } from './ask'
 import type { ModelOptions } from './models'
 import { createTurnErrorExplainer } from './turn-errors'
 import { chatFolder, claudeConfigFolder } from './paths'
@@ -93,6 +95,8 @@ export interface ChatEngineDependencies {
   links: ChatLinks
   /** The approvals and questions the turns of linked chats wait on. */
   approvals: PendingApprovals
+  /** How long `ask` waits for an answer, in milliseconds; 3 minutes when unset. */
+  askDeadlineMs?: number
 }
 
 /** The folder linked to each chat, by chat id. */
@@ -118,7 +122,8 @@ export function createChatEngine({
   readApiKey,
   sessions,
   links,
-  approvals
+  approvals,
+  askDeadlineMs = ASK_DEADLINE_MS
 }: ChatEngineDependencies) {
   /** Where the SDK keeps its local copy of each transcript (`CLAUDE_CONFIG_DIR`). */
   const configDirectory = claudeConfigFolder(dataDirectory)
@@ -301,16 +306,88 @@ export function createChatEngine({
     await session.ended
   }
 
-  /** Stops every running turn, denying every pending approval. */
+  /** The running answers of `ask`, stopped with the app. */
+  const asking = new Set<AbortController>()
+
+  /**
+   * Runs one answer to `prompt` under the `system` prompt, with no tools and no Claude
+   * settings, in a folder of its own; resolves with its text and session, and the output
+   * matching `schema`, if given. `session` resumes an earlier answer. Rejects with the reason
+   * it failed, without the key, or when the agent has not answered within the deadline.
+   */
+  async function ask({ system, prompt, session, schema }: AskRequest): Promise<AskResult> {
+    const apiKey = await readApiKey()
+    const errors = createTurnErrorExplainer(apiKey === undefined ? 'claude-code' : 'api-key')
+    // The errors already explained, so the catch below passes them on as they are.
+    const failures = new WeakSet<Error>()
+    const failure = (text: string) => {
+      const explained = errors.explain(text)
+      const error = new Error(apiKey ? redact(explained, apiKey) : explained)
+      failures.add(error)
+      return error
+    }
+    const cwd = join(dataDirectory, 'ask')
+    await mkdir(cwd, { recursive: true })
+    await mkdir(configDirectory, { recursive: true })
+    const controller = new AbortController()
+    asking.add(controller)
+    // A hung agent would leave the page waiting for ever: abort it at the deadline.
+    let timedOut = false
+    const deadline = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, askDeadlineMs)
+    try {
+      for await (const message of query({
+        prompt,
+        options: {
+          cwd,
+          tools: [],
+          settingSources: [],
+          systemPrompt: system,
+          env: agentEnvironment(apiKey, configDirectory),
+          abortController: controller,
+          ...(session === undefined ? {} : { resume: session }),
+          ...(schema === undefined ? {} : { outputFormat: { type: 'json_schema', schema } })
+        }
+      })) {
+        errors.observe(message)
+        if (message.type !== 'result') continue
+        if (message.subtype !== 'success' || message.is_error) {
+          const reasons = 'errors' in message ? message.errors : []
+          throw failure(reasons.join('\n') || 'Claude could not answer.')
+        }
+        return {
+          text: message.result,
+          session: message.session_id,
+          ...(message.structured_output === undefined ? {} : { structured: message.structured_output })
+        }
+      }
+      throw failure('Claude ended without an answer.')
+    } catch (error) {
+      // Only the message travels: the agent's own error may repeat the key, which `failure` redacts.
+      // eslint-disable-next-line preserve-caught-error
+      if (timedOut) throw new Error('Claude took too long to answer. Try again.')
+      // eslint-disable-next-line preserve-caught-error
+      if (controller.signal.aborted) throw new Error('The answer was stopped.')
+      throw error instanceof Error && failures.has(error) ? error : failure(errorMessage(error))
+    } finally {
+      clearTimeout(deadline)
+      asking.delete(controller)
+    }
+  }
+
+  /** Stops every running turn and answer, denying every pending approval. */
   function stopAll(): void {
     approvals.denyAll()
     for (const session of chats.values()) session.turn?.abort()
+    for (const controller of asking) controller.abort()
   }
 
   /** Whether a turn of `chatId` is running. */
   const isRunning = (chatId: string): boolean => chats.get(chatId)?.turn !== undefined
 
-  return { send, stop, end, stopAll, isRunning }
+  return { send, ask, stop, end, stopAll, isRunning }
 }
 
 /** `text` with every occurrence of `secret` replaced. */

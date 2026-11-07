@@ -38,6 +38,11 @@ One message from the user and everything Claude does in answer to it, until it c
 stopped or fails. A chat runs one turn at a time.
 _Avoid_: Run, request, exchange
 
+**Answer**:
+One prompt another plugin asks Claude, under its own system prompt and with no tools, outside
+any chat; a follow-up answer can resume its session.
+_Avoid_: Completion, one-shot chat, turn (a chat's)
+
 **Transcript**:
 The saved record of a chat's agent sessions, from which a chat is reopened and resumed.
 _Avoid_: Log, history (the list of saved chats)
