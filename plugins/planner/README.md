@@ -41,6 +41,9 @@ Plans Jira tickets and GitHub pull requests on the free time of the day.
 
 - `@nuxtbuilder/plugin-planner/planner`: the channels and the pure placement rules (`place`,
   `refusal`, `capacity`, `spotKey`...), so another plugin checks a placement as the planner does.
+- `@nuxtbuilder/plugin-planner/state`: the renderer state `<PlannerOverlay>` shows. `adopt(placements)`
+  shows placements someone else already saved on `plugin:planner:save` (such as a day plan applied
+  from Home), without saving them again.
 
 ## Tests
 

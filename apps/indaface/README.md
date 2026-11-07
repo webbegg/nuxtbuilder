@@ -7,7 +7,7 @@ hello example plugin.
 | File | Role |
 | --- | --- |
 | `nuxt.config.ts` | `extends: ['@nuxtbuilder/core']`; feature plugins go in `modules`; the `desktop` section turns open at login on by default |
-| `app/pages/index.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) shows the greeting and date in its bar, then the day dashboard (Now / Next, day at a glance, hour grid of today or tomorrow), `<GoogleCalendarAgenda>` from the google-calendar plugin, with `<WorkPanel>` in place of the day at a glance |
+| `app/pages/index.vue` | The app's own content; a same-named file overrides the layer's. Home (`index.vue`) shows the greeting and date in its bar, then the day dashboard (Now / Next, day at a glance, hour grid of today or tomorrow), `<GoogleCalendarAgenda>` from the google-calendar plugin, with `<WorkPanel>` in place of the day at a glance, and the day assistant card `<AssistantBriefing>` above it |
 | `app/components/WorkPanel.vue`, `WorkPanelTabs.vue` | Home's glance card: the words "Jira" and "GitHub" switch between `<JiraTickets>` and `<GithubPullRequests>` (a dot on "GitHub" marks pull requests that need you); on wide windows it fills the left column and scrolls its list |
 | `electron.vite.config.ts` | `defineDesktopConfig()` from `@nuxtbuilder/electron/vite` |
 | `electron-builder.yml`, `build/` | The app's identity (`appId: com.indaface.app`) over the framework's base packaging config, and its icons |
@@ -26,7 +26,14 @@ Electron IPC handlers as one unit. Adding one takes a `devDependency` and a `mod
 [Writing a plugin](../../docs/writing-a-plugin.md). Indaface adds
 [`google-calendar`](../../plugins/google-calendar/README.md), its meeting alerts and the Home day dashboard,
 [`jira`](../../plugins/jira/README.md), the Jira tickets assigned to you, and
-[`github`](../../plugins/github/README.md), your pull requests from the GitHub CLI.
+[`github`](../../plugins/github/README.md), your pull requests from the GitHub CLI,
+[`planner`](../../plugins/planner/README.md), your tickets and pull requests placed on the day's free time,
+[`ai-chat`](../../plugins/ai-chat/README.md), Claude with your own Anthropic API key (Settings → General) or
+Claude Code login, and [`assistant`](../../plugins/assistant/README.md), Home's day assistant: a briefing
+of your calendar and unread GitHub and Jira items, snooze and discard, and a plan you can apply to the
+planner. Nothing is sent to Claude until you press *Brief my day*. `ai-chat` ships the Claude Agent SDK's
+program with the packaged app (its packaging hook), as in the quickstart; installing the app's
+dependencies on the build machine's platform is enough.
 
 ## Development
 
