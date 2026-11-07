@@ -3,7 +3,9 @@
 A day assistant: a briefing of the calendar and the unread GitHub and Jira items, a plan for the free
 time, and snooze and discard for the items. Terms are defined in the [glossary](GLOSSARY.md).
 
-This first part holds the unread inbox and what the user snoozed or discarded, kept on this machine.
+It holds the unread inbox and what the user snoozed or discarded, kept on this machine, and the
+pure modules that build the briefing's prompt, check its answer and the day plan against the
+planner's rules, and build a follow-up.
 
 ## Inbox and triage
 
@@ -22,6 +24,22 @@ This first part holds the unread inbox and what the user snoozed or discarded, k
   cannot be read (permissions, disk error) makes every channel reject with "The snoozed and
   discarded items could not be read (<code>). Nothing was changed.", and nothing is written.
 
+## Briefing, plan and follow-up
+
+- `briefing` (`/briefing`): `briefingPrompt` turns the day (meetings, free spots with their ids,
+  visible inbox items, candidate tasks) into the text Claude briefs from, inside a `<data>` block the
+  system prompt tells it not to obey; `BRIEFING_SCHEMA` is the JSON schema of the answer; `briefingFrom`
+  validates it (`{ summary, highlights, plan }`, malformed entries dropped); `briefingRequest` is the
+  `ask` request.
+- `plan` (`/plan`): `validatePlan` checks each proposed placement against the free spots, the tasks
+  and the planner's rules (a spot holds one task plus one per whole hour; a task once per spot),
+  after the placements accepted before it, and says why the others were dropped (`unknown-task`,
+  `unknown-spot`, `already-here`, `full`); `applyPlan` adds the accepted ones to the planner's
+  placements, keeping everything already there. Save the result with `plugin:planner:save`, which
+  replaces all placements.
+- `followup` (`/followup`): `followupRequest(session, question)` builds the `ask` request that
+  resumes the briefing's session.
+
 ## Channels
 
 | Channel | Takes | Answers |
@@ -35,5 +53,6 @@ Every argument is validated; a malformed one rejects and stores nothing.
 
 ## Tests
 
-`pnpm --filter @nuxtbuilder/plugin-assistant test`: the inbox merge, the triage rules, and the main
-module against a temporary data folder.
+`pnpm --filter @nuxtbuilder/plugin-assistant test`: the inbox merge, the triage rules, the briefing
+prompt and output check, the plan validation and merge, the follow-up request, and the main module
+against a temporary data folder.
