@@ -1,6 +1,6 @@
 // The Jira Cloud REST API, with Basic auth (account email and API token). Main process only.
 // Redirects are not followed, so the credentials only ever reach the site the user entered.
-import { MAX_TICKETS, OPEN_TICKETS_JQL, TICKET_FIELDS } from './jira'
+import { COMMENTS_PER_TICKET, MAX_TICKETS, OPEN_TICKETS_JQL, TICKET_FIELDS } from './jira'
 
 export interface JiraCredentials {
   /** An origin from `normalizeSite`, such as `https://acme.atlassian.net`. */
@@ -56,9 +56,13 @@ async function request(
   }
 }
 
+/** The raw answer describing the user the credentials belong to; rejects with the reason when Jira refuses them. */
+export const myself = (fetch: typeof globalThis.fetch, credentials: JiraCredentials) =>
+  request(fetch, credentials, '/rest/api/3/myself')
+
 /** Resolves when Jira accepts the credentials; rejects with the reason otherwise. */
 export const checkCredentials = async (fetch: typeof globalThis.fetch, credentials: JiraCredentials) => {
-  await request(fetch, credentials, '/rest/api/3/myself')
+  await myself(fetch, credentials)
 }
 
 /** The raw answer of a search for `jql`, at most `MAX_TICKETS` issues. */
@@ -71,6 +75,14 @@ export const searchTickets = (fetch: typeof globalThis.fetch, credentials: JiraC
 /** The raw search answer for the open tickets assigned to the user. */
 export const searchOpenTickets = (fetch: typeof globalThis.fetch, credentials: JiraCredentials) =>
   searchTickets(fetch, credentials, OPEN_TICKETS_JQL)
+
+/** The raw answer with the newest comments of ticket `key`, at most `COMMENTS_PER_TICKET`. */
+export const listComments = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, key: string) =>
+  request(
+    fetch,
+    credentials,
+    `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=${COMMENTS_PER_TICKET}`
+  )
 
 /** The raw answer listing the boards of a project. */
 export const listBoards = (fetch: typeof globalThis.fetch, credentials: JiraCredentials, project: string) =>

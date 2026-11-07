@@ -10,18 +10,25 @@ import {
   boardConfiguration,
   checkCredentials,
   listBoards,
+  listComments,
+  myself,
   searchOpenTickets,
   searchTickets,
   type JiraCredentials
 } from './api'
 import {
   JIRA_CHANNELS,
+  MAX_COMMENT_TICKETS,
   OPEN_TICKETS_JQL,
+  RECENT_OPEN_TICKETS_JQL,
+  accountIdFrom,
   boardColumnsFrom,
   boardIdFrom,
   browseUrl,
+  commentsFrom,
   connectProblem,
   isTicketKey,
+  latestComments,
   newTicketsJql,
   normalizeSite,
   notificationSettingsProblem,
@@ -30,6 +37,7 @@ import {
   projectOf,
   siteFromIssues,
   ticketsFrom,
+  type JiraCommentsResult,
   type JiraConnectRequest,
   type JiraConnection,
   type JiraNotificationSettings,
@@ -185,6 +193,28 @@ export const createJiraMain = ({
       const current = await credentials()
       if (!current) return cliTickets()
       return { source: 'api', tickets: await ordered(current, ticketsFrom(await searchOpenTickets(fetch, current))) }
+    })
+
+    // Jira Cloud has no unread state: the comments by others on the user's recently updated open
+    // tickets. Reads only; nothing is ever written to Jira. The CLI reads tickets only.
+    handle(JIRA_CHANNELS.comments, async (): Promise<JiraCommentsResult> => {
+      const current = await credentials()
+      if (!current) return { source: (await acli.find()) === undefined ? 'none' : 'cli', comments: [] }
+      const accountId = accountIdFrom(await myself(fetch, current))
+      if (accountId === undefined) throw new Error('Jira did not say which account the API token belongs to.')
+      const tickets = ticketsFrom(await searchTickets(fetch, current, RECENT_OPEN_TICKETS_JQL)).slice(0, MAX_COMMENT_TICKETS)
+      const now = Date.now()
+      const perTicket = await Promise.all(
+        tickets.map(async (ticket) => {
+          try {
+            return commentsFrom(await listComments(fetch, current, ticket.key), { site: current.site, accountId, ticket, now })
+          } catch {
+            // One ticket's comments failing leaves only that ticket out.
+            return []
+          }
+        })
+      )
+      return { source: 'api', comments: latestComments(perTicket.flat()) }
     })
 
     handle(JIRA_CHANNELS.open, async (_event, key) => {

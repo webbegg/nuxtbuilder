@@ -26,6 +26,17 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
   changing the scope only records the tickets already there, so it notifies nothing. Seen ticket
   keys (at most 500) are kept in `storage`.
 
+- **Recent comments** (`plugin:jira:comments`, for a day assistant): Jira Cloud has no unread API,
+  so it answers the comments by others from the last 7 days on your open assigned tickets that were
+  updated in the last 7 days (`… AND updated >= -7d`, at most 20 tickets, then
+  `/rest/api/3/issue/{key}/comment?orderBy=-created&maxResults=20` for each). Your own comments
+  (matched by the `accountId` of `/rest/api/3/myself`) are left out. Newest first, at most 50, each
+  `{ id, ticketKey, ticketSummary, author, body, created, url }`: `body` is the ADF turned into plain
+  text (at most 2000 characters), `created` an ISO date and `url` `<site>/browse/<KEY>?focusedCommentId=<id>`.
+  A ticket whose comments cannot be read is skipped; the others are still answered. It needs the API
+  token: the Atlassian CLI lists tickets only, so it answers `{ source: 'cli', comments: [] }`. Read
+  only: nothing is ever written to Jira.
+
 ## Channels
 
 | Channel | Answers |
@@ -34,6 +45,7 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
 | `plugin:jira:connect` | checks `{ site, email, token }` with Jira, stores it, answers the connection |
 | `plugin:jira:disconnect` | removes the token, site and email, answers the connection |
 | `plugin:jira:tickets` | `{ source: 'api' \| 'cli', tickets }`, or `{ source: 'none' }` with no token and no CLI |
+| `plugin:jira:comments` | `{ source: 'api', comments }`, or `{ source: 'cli' \| 'none', comments: [] }` without a token |
 | `plugin:jira:open` | opens a ticket key on the connected site (or the site the CLI listed it from) |
 | `plugin:jira:notification-settings` | `{ newTickets, scope, available }`; `available` when a token or the CLI can check |
 | `plugin:jira:set-notification-settings` | saves `{ newTickets, scope }`, answers as above |
