@@ -24,6 +24,7 @@ describe('ui defaults', () => {
       'dropdownMenu',
       'inputMenu',
       'modal',
+      'navigationMenu',
       'popover',
       'select',
       'selectMenu',
@@ -42,14 +43,25 @@ describe('ui defaults', () => {
     expect((UI_DEFAULTS as Slots).skeleton?.base).toContain('animate-skeleton')
   })
 
+  it('keeps every color transition Nuxt UI buttons had', () => {
+    // `transition-colors` covers these; the press scale must not drop any of them.
+    const base = slotClass(UI_DEFAULTS as Slots, 'button', 'base')
+    for (const property of ['color', 'background-color', 'border-color', 'outline-color', 'text-decoration-color', 'fill', 'stroke']) {
+      expect(base, property).toMatch(new RegExp(`transition-\\[(?:[^\\]]*,)?${property}(,|\\])`))
+    }
+  })
+
   it('is what app.config.ts declares', async () => {
     vi.stubGlobal('defineAppConfig', (config: unknown) => config)
-    const module = await import('../app.config')
-    const ui = (module.default as unknown as { ui: Record<string, unknown> }).ui
-    for (const [component, value] of Object.entries(UI_DEFAULTS)) {
-      expect(ui[component], component).toEqual(value)
+    try {
+      const module = await import('../app.config')
+      const ui = (module.default as unknown as { ui: Record<string, unknown> }).ui
+      for (const [component, value] of Object.entries(UI_DEFAULTS)) {
+        expect(ui[component], component).toEqual(value)
+      }
+    } finally {
+      vi.unstubAllGlobals()
     }
-    vi.unstubAllGlobals()
   })
 
   it.each(THEME_IDS)('keeps the defaults under the %s theme', (theme) => {

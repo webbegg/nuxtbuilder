@@ -18,6 +18,7 @@ export const FLOATING_SURFACES = {
   inputMenu: ['content'],
   tooltip: ['content'],
   toast: ['root'],
+  navigationMenu: ['viewport'],
   modal: ['overlay', 'content'],
   slideover: ['overlay', 'content'],
   drawer: ['overlay', 'content']
@@ -31,10 +32,11 @@ const GLASS = 'no-drag bg-default/85 backdrop-blur-xl backdrop-saturate-150 shad
 
 export const UI_DEFAULTS = {
   // A short press-in, the motion physical buttons have. Not on disabled buttons, and only when
-  // the system allows motion.
+  // the system allows motion. The transition list is `transition-colors`' plus the scale, since
+  // it replaces it.
   button: {
     slots: {
-      base: 'transition-[color,background-color,border-color,box-shadow,scale] motion-safe:not-disabled:not-aria-disabled:active:scale-[0.97]'
+      base: 'transition-[color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to,box-shadow,scale] motion-safe:not-disabled:not-aria-disabled:active:scale-[0.97]'
     }
   },
   popover: { slots: { content: GLASS } },
@@ -45,6 +47,7 @@ export const UI_DEFAULTS = {
   inputMenu: { slots: { content: GLASS } },
   tooltip: { slots: { content: 'no-drag' } },
   toast: { slots: { root: 'no-drag' } },
+  navigationMenu: { slots: { viewport: 'no-drag' } },
   modal: {
     slots: {
       overlay: 'no-drag backdrop-blur-[2px]',

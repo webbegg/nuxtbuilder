@@ -62,12 +62,12 @@
     --app-shadow-dialog: 0 24px 64px -24px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
 
-  /* Honour the system's reduced-motion setting everywhere: animations and transitions end at
-     once, on their final frame. */
+  /* Honour the system's reduced-motion setting everywhere: transitions (hover, press, panels)
+     end at once. Animations are left alone: a loading spinner or an indeterminate progress bar
+     is the only sign that something is under way; looping decorations opt out with
+     `motion-reduce:` themselves (the skeleton does). */
   @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
