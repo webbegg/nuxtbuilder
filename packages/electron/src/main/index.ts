@@ -35,6 +35,7 @@ import {
   MAIN_WINDOW_SIZE
 } from './main-window'
 import { createWindowStateStore, initialWindowBounds, type WindowStateStore } from './window-state'
+import { buildApplicationMenu, MENU_ACTION_CHANNEL, type MenuAction } from './app-menu'
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
@@ -108,6 +109,15 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
   })
 
   window.loadURL(nuxtUrl)
+}
+
+function sendMenuAction(action: MenuAction): void {
+  const window = mainWindow
+  if (!window || window.isDestroyed()) return
+  const send = (): void => window.webContents.send(MENU_ACTION_CHANNEL, action)
+  // A window created for this command has no page yet; the preload keeps what arrives early.
+  if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
+  else send()
 }
 
 function focusMainWindow(): boolean {
@@ -365,6 +375,18 @@ app.whenReady().then(async () => {
       filePath: join(app.getPath('userData'), 'login-item.json'),
       fs
     }),
+    setApplicationMenu: ({ openSettings }) =>
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate(
+          buildApplicationMenu({
+            platform: process.platform,
+            appName: app.getName(),
+            isDev: is.dev,
+            openSettings
+          })
+        )
+      ),
+    sendMenuAction,
     focusMainWindow,
     singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
     dock: {

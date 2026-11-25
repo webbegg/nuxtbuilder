@@ -13,6 +13,7 @@ import {
 } from './nuxt-server'
 import type { RegisteredPlugins } from './plugin-contributions'
 import { buildTrayMenu, type TrayHandle, type TrayOptions } from './tray-menu'
+import type { MenuAction } from './app-menu'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
 
@@ -59,6 +60,10 @@ export interface StartupDeps {
   loginItem: LoginItem
   /** Remembers that the app config's open-at-login default was applied (first run only). */
   loginItemDefault: LoginItemDefaultMarker
+  /** Installs the application menu (`buildApplicationMenu`) with the host's handlers. */
+  setApplicationMenu: (handlers: { openSettings: () => void }) => void
+  /** Sends the main window a menu command; one still loading gets it once its page loaded. */
+  sendMenuAction: (action: MenuAction) => void
   /** Shows and focuses the main window; `false` when there is none to show. */
   focusMainWindow: () => boolean
   /** One running copy per app (Electron's single-instance lock). */
@@ -248,6 +253,14 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     if (usesDock) deps.dock.show()
     if (!deps.focusMainWindow()) deps.createWindow(nuxtUrl, nativeAppearance.current())
   }
+
+  // Settings… brings the main window up (creating it for a tray app) with Settings open.
+  deps.setApplicationMenu({
+    openSettings: () => {
+      openMainWindow()
+      deps.sendMenuAction('open-settings')
+    }
+  })
 
   // Closing the main window keeps the app running in the tray, without its Dock icon.
   if (usesDock) deps.onMainWindowClosed(() => deps.dock.hide())

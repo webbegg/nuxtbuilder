@@ -476,6 +476,21 @@ Settings › Appearance (theme and color mode) is stored by the main process in
 - In a plain browser (`nuxt dev` without Electron) the same settings are kept in `localStorage`
   under `nuxt-desktop:appearance`.
 
+### Application menu
+
+`startMain` installs the application menu (`buildApplicationMenu`, `src/main/app-menu.ts`):
+
+- macOS: the app menu (About, Settings…, Services, Hide, Hide Others, Show All, Quit), then File,
+  Edit, View and Window. Windows and Linux: File (Settings…, Quit), Edit, View, Window.
+- Settings… (`CmdOrCtrl+,`) shows the main window, creating it for a tray app, and sends it
+  `open-settings` on `desktop:menu-action`. The page receives it through the receive-only
+  `window.desktop.onMenuAction`; a command that arrives while the window is still loading waits
+  for the first listener. `@nuxtbuilder/core` opens the Settings modal on it.
+- Edit and Window are Electron's role menus, which also give text fields their copy, paste and
+  undo shortcuts on macOS. View has full screen, plus reload and the developer tools in dev.
+- No zoom: the native window buttons do not follow the page zoom, so the title bar would no
+  longer line up with them.
+
 ### Window size and position
 
 The main window reopens where the user left it: `window-state.json` in the same `userData`

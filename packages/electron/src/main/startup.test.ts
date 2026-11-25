@@ -210,6 +210,8 @@ function setup(options: SetupOptions = {}): Ctx {
         return lockGranted
       })
     },
+    setApplicationMenu: vi.fn(() => calls.push('applicationMenu')),
+    sendMenuAction: vi.fn((action: string) => calls.push(`menuAction:${action}`)),
     dock: {
       hide: vi.fn(() => calls.push('dock.hide')),
       show: vi.fn(() => calls.push('dock.show'))
@@ -495,6 +497,7 @@ describe('startup: ordering', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'applicationMenu',
       'app.on:second-instance',
       'app.on:window-all-closed',
       'createWindow',
@@ -577,6 +580,7 @@ describe('startup: started at login', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'applicationMenu',
       'app.on:second-instance',
       'app.on:window-all-closed',
       'app.on:activate'
@@ -851,6 +855,38 @@ describe('startup: tray', () => {
     ctx.resolveNuxt.resolve(ctx.nuxt)
     await done
     expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: application menu', () => {
+  const openSettings = (ctx: Ctx): void =>
+    vi.mocked(ctx.deps.setApplicationMenu).mock.calls[0]![0].openSettings()
+
+  it('sets the menu once the plugins started', async () => {
+    const ctx = await started()
+    expect(ctx.deps.setApplicationMenu).toHaveBeenCalledOnce()
+  })
+
+  it('Settings… shows the main window, then asks it to open Settings', async () => {
+    const ctx = await started({ mainWindowOpen: true })
+    openSettings(ctx)
+    expect(ctx.calls.slice(-2)).toEqual(['focusMainWindow', 'menuAction:open-settings'])
+  })
+
+  it('Settings… creates the main window when there is none (tray app)', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    openSettings(ctx)
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+    expect(ctx.calls.at(-1)).toBe('menuAction:open-settings')
+  })
+
+  it('sets no menu when the startup fails', async () => {
+    const ctx = setup()
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.reject(new Error('boom'))
+    await done
+    expect(ctx.deps.setApplicationMenu).not.toHaveBeenCalled()
   })
 })
 
