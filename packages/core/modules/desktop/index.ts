@@ -3,6 +3,7 @@ import { basename, join, resolve } from 'node:path'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { IconUsageScanner } from '@nuxt/icon/utils'
 import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import { checkProtocolScheme } from '@nuxtbuilder/kit/shared'
 import { assertUniqueNavItems, assertValidContributions } from './contributions'
 import {
   renderAppConfig,
@@ -37,6 +38,9 @@ const ELECTRON_FILES = new Set([
 export default defineNuxtModule<DesktopAppConfig>({
   meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
   setup(options, nuxt) {
+    // A wrong scheme fails the build, not the packaged app's deep links.
+    if (options.protocol !== undefined) checkProtocolScheme(options.protocol)
+
     // Collected lazily (after every module has been installed and registered its
     // hook), so module order does not matter. Memoized so `modules:done` and the
     // three templates share one collection and one validation.

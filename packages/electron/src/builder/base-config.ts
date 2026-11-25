@@ -122,10 +122,24 @@ async function pluginResources(
   return resources
 }
 
+/**
+ * The app's deep-link scheme (`desktop.protocol`), from the app config `nuxt prepare` writes;
+ * `undefined` when it sets none. Checked when the app built.
+ */
+async function readProtocol(projectDir: string): Promise<string | undefined> {
+  const file = join(generatedDir(projectDir), 'app-config.mjs')
+  if (!existsSync(file)) return undefined
+  const { default: config } = (await import(pathToFileURL(file).href)) as {
+    default: { protocol?: string }
+  }
+  return config.protocol
+}
+
 export default async function baseConfig({
   projectDir
 }: BuilderConfigRequest): Promise<BaseBuilderConfig> {
   const packagedFiles = readPackagedFiles(projectDir)
+  const protocol = await readProtocol(projectDir)
   const resources = await pluginResources(projectDir, {
     platform: process.platform,
     arch: process.arch
@@ -167,6 +181,9 @@ export default async function baseConfig({
     dmg: { artifactName: '${productName}-${version}.${ext}' },
     linux: { target: ['AppImage'], maintainer: 'electronjs.org', category: 'Utility' },
     appImage: { artifactName: '${productName}-${version}.${ext}' },
-    npmRebuild: false
+    npmRebuild: false,
+    // The system opens the app's deep links with it: the Info.plist URL types on macOS, the
+    // registry on Windows (NSIS), the desktop file's MIME type on Linux.
+    ...(protocol !== undefined && { protocols: [{ name: protocol, schemes: [protocol] }] })
   }
 }

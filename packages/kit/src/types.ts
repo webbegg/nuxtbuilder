@@ -114,6 +114,14 @@ export interface DesktopAppConfig {
     /** Tooltip shown when hovering the tray icon. */
     tooltip?: string
   }
+  /**
+   * The URL scheme of the app's deep links, such as `'acme-notes'`: `acme-notes://<page path>`
+   * opens that page of the app, `acme-notes://settings[/<section>]` opens Settings. A link only
+   * shows a page: its query and fragment are dropped. Packaging registers the scheme with the
+   * system. Lowercase letters, digits, `+`, `-` and `.`, starting with a letter; not a scheme the
+   * system or the web owns (`checkProtocolScheme`). No deep links when left out.
+   */
+  protocol?: string
   /** Registering the app to open when the user logs in. */
   openAtLogin?: {
     /**
