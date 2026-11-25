@@ -51,7 +51,11 @@ export default defineDesktopPlugin<AiChatOptions>({
 
   setup(options, _nuxt, ctx) {
     // The chat page, /ai-chat. Without a key it asks for one and links to Settings.
-    if (options.page !== false) ctx.addPage('', './runtime/pages/chat.vue')
+    if (options.page !== false) {
+      ctx.addPage('', './runtime/pages/chat.vue')
+      // Its entry in the app's sidebar (when the app turns it on) and in the ⌘K palette.
+      ctx.addNavItem({ label: 'Chat', icon: 'i-lucide-message-circle' })
+    }
 
     // The API key in Settings → General: whether one is set, with Set, Replace and Remove.
     ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')

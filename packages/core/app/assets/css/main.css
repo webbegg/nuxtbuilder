@@ -106,6 +106,22 @@
   }
 }
 
+/* Next to the sidebar shell's sidebar (shown from `lg` up), the traffic lights sit over the
+   sidebar instead: the navbar keeps Nuxt UI's own start padding. Below `lg` the sidebar is a
+   slideover and the navbar is at the window's edge again. */
+@utility app-navbar-beside-sidebar {
+  @media (width >= 64rem) {
+    :root[data-desktop-platform="darwin"] &.app-navbar {
+      padding-inline-start: 1.5rem;
+    }
+  }
+}
+
+/* The sidebar shell's header row: on macOS the traffic lights sit at its start. */
+:root[data-desktop-platform="darwin"] [data-shell="sidebar"] [data-slot="header"].drag-region {
+  padding-inline-start: 5rem;
+}
+
 /* Minimal scrollbars for every native scroller: thin, and the thumb shows only while the element
    scrolls (`data-scrolling`, set by plugins/scroll-activity.client.ts), like <AppScrollArea>.
    Only the -webkit- pseudo-elements: setting `scrollbar-width` or `scrollbar-color` would make

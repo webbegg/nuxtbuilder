@@ -48,6 +48,11 @@ _Avoid_: Plugin config, plugin settings (settings are what the user changes at r
 A page a plugin adds with `ctx.addPage`, under its `/<id>/` prefix.
 _Avoid_: Plugin route, plugin view
 
+**Nav item**:
+A link to one of the plugin's pages, added with `ctx.addNavItem`: an entry in the app's sidebar
+(when the app turns the sidebar shell on) and a "Go to" command in the command palette.
+_Avoid_: Menu item (the application menu is the host's), sidebar link, route entry
+
 **Alert page**:
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.

@@ -4,6 +4,26 @@ The Nuxt layer of NuxtBuilder: the app shell, appearance settings, window chrome
 framework module that collects plugin contributions. See the [repository README](../../README.md)
 for how an app extends it.
 
+## Shell
+
+Every page renders in the shell (`AppShell`), unless it sets `definePageMeta({ shell: false })`.
+
+- **Navbar shell** (default): each page's `AppNavbar` holds Home and the Settings cog.
+- **Sidebar shell** (opt-in): set it in the app's `app.config.ts`:
+
+  ```ts
+  export default defineAppConfig({ shell: { sidebar: true } })
+  ```
+
+  A sidebar holds the search, Home, the plugins' nav items (`ctx.addNavItem`, in plugin order) and
+  Settings. It is resizable (double-click the handle to reset) and collapsible to an icon rail; its
+  width and state persist in `localStorage` (`nuxtbuilder-shell-sidebar-main`). Below `lg` (1024px)
+  it becomes a slideover opened by the navbar's toggle. On macOS the window buttons sit over the
+  sidebar's header, so the navbar drops its 5rem start padding beside it, and the collapsed rail is
+  5rem wide.
+- **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with "Go to" (Home and
+  every nav item), the Settings sections, and the color modes (saved like Settings › Appearance).
+
 ## Composables
 
 The layer auto-imports these in every app and plugin page or component.

@@ -11,12 +11,19 @@ import {
 import {
   registerGeneralSettingsSection,
   registerMainContribution,
+  registerNavItem,
   registerTailwindSource,
   resolveMainContribution
 } from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
 import { isPluginPagePath } from './shared'
-import { PLUGIN_SETTINGS_SECTIONS, type DesktopPluginMain, type DesktopPluginMeta, type PluginSettingsSectionId } from './types'
+import {
+  PLUGIN_SETTINGS_SECTIONS,
+  type DesktopNavItemInput,
+  type DesktopPluginMain,
+  type DesktopPluginMeta,
+  type PluginSettingsSectionId
+} from './types'
 
 type ModuleDef<TOptions extends ModuleOptions> = ModuleDefinition<TOptions, Partial<TOptions>, false>
 
@@ -60,6 +67,13 @@ export interface DesktopPluginContext extends PluginNamespace {
    * same prefix and checks, rendered without the app shell.
    */
   addAlertPage(path: string, file: string): string
+  /**
+   * Adds an entry to the app's sidebar, shown when the app turns the sidebar shell on
+   * (`appConfig.shell.sidebar`), and a "Go to" command to the command palette. `to` is a
+   * page of the plugin, relative to `pagePrefix` like `addPage` (default: `/<id>`); a path
+   * outside it, or an empty label, throws. Can be called more than once; entries keep call order.
+   */
+  addNavItem(item: DesktopNavItemInput): void
 }
 
 export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
@@ -95,7 +109,8 @@ function createContext(
   }
   const resolvePath = (path: string): string => (isAbsolute(path) ? path : resolve(path))
 
-  const addPluginPage = (path: string, file: string, meta?: { shell: false }): string => {
+  /** A page path of the plugin, relative to `pagePrefix` or absolute; throws outside it. */
+  const resolvePagePath = (path: string): { full: string; segments: string[] } => {
     const root = `/${id}`
     let full: string | undefined
     if (typeof path === 'string') {
@@ -112,6 +127,11 @@ function createContext(
         `Plugin "${id}": page path ${JSON.stringify(path)} must live under "${pagePrefix}".`
       )
     }
+    return { full, segments }
+  }
+
+  const addPluginPage = (path: string, file: string, meta?: { shell: false }): string => {
+    const { full, segments } = resolvePagePath(path)
     if (typeof file !== 'string' || file === '') {
       throw new Error(`Plugin "${id}": page "${full}" needs a component path.`)
     }
@@ -159,7 +179,18 @@ function createContext(
       registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component), section })
     },
     addPage: (path, file) => addPluginPage(path, file),
-    addAlertPage: (path, file) => addPluginPage(path, file, { shell: false })
+    addAlertPage: (path, file) => addPluginPage(path, file, { shell: false }),
+    addNavItem(item) {
+      const { label, icon, to = '' } = item ?? ({} as Partial<typeof item>)
+      if (typeof label !== 'string' || label.trim() === '') {
+        throw new Error(`Plugin "${id}": a nav item needs a label.`)
+      }
+      if (icon !== undefined && (typeof icon !== 'string' || icon === '')) {
+        throw new Error(`Plugin "${id}": nav item "${label}" has an icon that is not an icon name.`)
+      }
+      const { full } = resolvePagePath(to)
+      registerNavItem(nuxt, { id, label: label.trim(), ...(icon && { icon }), to: full })
+    }
   }
 }
 

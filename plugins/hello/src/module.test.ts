@@ -66,6 +66,15 @@ describe('hello plugin module', () => {
     expect(exists(pages[0]!.file)).toBe(true)
   })
 
+  it('adds a Hello nav item linking to /hello', async () => {
+    await hello({}, nuxt)
+
+    const call = hook.mock.calls.find(([name]) => name === 'desktop:nav-items')!
+    const items: unknown[] = []
+    await call[1](items)
+    expect(items).toEqual([{ id: 'hello', label: 'Hello', icon: 'i-lucide-hand', to: '/hello' }])
+  })
+
   it('auto-imports its composables from a directory with files in it', async () => {
     await hello({}, nuxt)
 

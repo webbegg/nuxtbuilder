@@ -1,4 +1,4 @@
-import type { DesktopMainContribution } from '@nuxtbuilder/kit'
+import type { DesktopMainContribution, DesktopNavItem } from '@nuxtbuilder/kit'
 
 function describeValue(value: unknown): string {
   return JSON.stringify(value) ?? String(value)
@@ -78,6 +78,23 @@ function assertSerializableOptions(id: string, options: unknown): void {
   }
   for (const [key, value] of Object.entries(options)) {
     if (value !== undefined) visit(value, key, [options])
+  }
+}
+
+/**
+ * Two nav items linking to the same page would show two entries that light up together: only
+ * the collector sees every plugin's items, so it rejects that, naming both.
+ */
+export function assertUniqueNavItems(items: readonly DesktopNavItem[]): void {
+  const byPath = new Map<string, DesktopNavItem>()
+  for (const item of items) {
+    const previous = byPath.get(item.to)
+    if (previous) {
+      throw new Error(
+        `Two nav items link to "${item.to}": "${previous.label}" (plugin "${previous.id}") and "${item.label}" (plugin "${item.id}").`
+      )
+    }
+    byPath.set(item.to, item)
   }
 }
 

@@ -11,6 +11,8 @@ export type { PluginNamespace } from './namespace'
 export type {
   DesktopAppConfig,
   DesktopMainContribution,
+  DesktopNavItem,
+  DesktopNavItemInput,
   DesktopPluginMain,
   DesktopPluginMeta,
   DesktopPluginOptionValues,

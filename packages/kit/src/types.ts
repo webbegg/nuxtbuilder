@@ -57,6 +57,29 @@ export interface DesktopSettingsSection {
   section?: PluginSettingsSectionId
 }
 
+/** What a plugin passes to `ctx.addNavItem`. */
+export interface DesktopNavItemInput {
+  /** The entry's text, also the command palette's "Go to" command. */
+  label: string
+  /** An Iconify icon name, such as `i-lucide-notebook`. */
+  icon?: string
+  /** A page of the plugin, relative to its page prefix or absolute; `/<id>` when absent. */
+  to?: string
+}
+
+/**
+ * A sidebar entry a plugin contributes, collected through the `desktop:nav-items` Nuxt hook.
+ * Entries render after the built-in Home entry, in plugin order.
+ */
+export interface DesktopNavItem {
+  /** Id of the contributing plugin. */
+  id: string
+  label: string
+  icon?: string
+  /** Absolute path of a page of the plugin. */
+  to: string
+}
+
 /** The `meta` option of `defineDesktopPlugin`. */
 export interface DesktopPluginMeta {
   /** Lowercase kebab-case id, e.g. `my-notes`. Drives every namespace. */

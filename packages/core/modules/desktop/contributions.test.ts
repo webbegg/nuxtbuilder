@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
-import { assertValidContributions } from './contributions'
+import { assertUniqueNavItems, assertValidContributions } from './contributions'
 
 const notes: DesktopMainContribution = {
   id: 'notes',
@@ -110,5 +110,21 @@ describe('assertValidContributions: plugin options', () => {
     expect(() => assertValidContributions([withOptions(options)])).toThrow(
       /Plugin "notes": options must be a plain object/
     )
+  })
+})
+
+describe('assertUniqueNavItems', () => {
+  it('accepts items linking to different pages', () => {
+    expect(() => assertUniqueNavItems([
+      { id: 'notes', label: 'Notes', to: '/notes' },
+      { id: 'notes', label: 'Archive', to: '/notes/archive' }
+    ])).not.toThrow()
+  })
+
+  it('rejects two items linking to the same page, naming both', () => {
+    expect(() => assertUniqueNavItems([
+      { id: 'notes', label: 'Notes', to: '/notes' },
+      { id: 'notes', label: 'All notes', to: '/notes' }
+    ])).toThrow(/"\/notes".*"Notes".*"All notes".*"notes"/)
   })
 })

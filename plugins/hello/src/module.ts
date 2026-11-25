@@ -31,6 +31,8 @@ export default defineDesktopPlugin({
     // Pages live under /hello: '' is /hello itself. `ctx.addAlertPage` adds a page for the
     // alert window, without the app shell.
     ctx.addPage('', './runtime/pages/hello.vue')
+    // Its entry in the app's sidebar (when the app turns it on) and in the ⌘K palette.
+    ctx.addNavItem({ label: 'Hello', icon: 'i-lucide-hand' })
 
     // The kit has no wrapper for composables: plain `nuxt/kit` calls are fine.
     addImportsDir(ctx.resolve('./runtime/composables'))
