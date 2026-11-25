@@ -13,7 +13,7 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
-import { HISTORY_CHANNELS, deleteConfirmation, type ChatSummary, type SavedChat } from '../../history'
+import { HISTORY_CHANNELS, createChatDeleter, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
 import { finalReplyText } from '../../reply'
@@ -190,18 +190,11 @@ async function openChat(id: string): Promise<void> {
 }
 
 /** Deletes chat `id`, once the user confirms it when deleting it loses work. */
-async function deleteChat(id: string): Promise<void> {
-  const chat = chats.value.find(entry => entry.id === id)
-  const confirmation = chat && deleteConfirmation(chat)
-  const confirmed = !confirmation || await confirm({
-    ...confirmation,
-    confirmLabel: 'Delete the chat',
-    cancelLabel: 'Keep the chat',
-    color: 'error',
-    icon: 'i-lucide-trash-2'
-  })
-  if (confirmed) await removeChat(id)
-}
+const deleteChat = createChatDeleter({
+  find: id => chats.value.find(entry => entry.id === id),
+  confirm,
+  remove: removeChat
+})
 
 async function removeChat(id: string): Promise<void> {
   if (!(await invokeOrToast('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return

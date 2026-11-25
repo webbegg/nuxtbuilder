@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { chatTitle, deleteConfirmation, transcriptTurns } from './history'
+import { describe, expect, it, vi } from 'vitest'
+import { chatTitle, createChatDeleter, deleteConfirmation, transcriptTurns, type ChatSummary } from './history'
 
 describe('chat title', () => {
   it("is the chat's first message", () => {
@@ -192,5 +192,69 @@ describe('deleting a chat', () => {
     const confirmation = deleteConfirmation({ ...chat, worktree: true })
     expect(confirmation?.title).toBe('Delete "Fix the build"?')
     expect(confirmation?.description).toMatch(/uncommitted changes in its worktree are discarded/)
+  })
+})
+
+describe('createChatDeleter', () => {
+  const plain: ChatSummary = { id: 'a', title: 'Plain', createdAt: 1, updatedAt: 1 }
+  const worktree: ChatSummary = { id: 'b', title: 'In a worktree', createdAt: 1, updatedAt: 1, worktree: true }
+
+  function deleter(chats: ChatSummary[], answer: () => Promise<boolean>) {
+    const confirm = vi.fn(answer)
+    const remove = vi.fn<(id: string) => Promise<void>>(async () => {})
+    const remove_ = createChatDeleter({ find: id => chats.find(chat => chat.id === id), confirm, remove })
+    return { remove_, confirm, remove }
+  }
+
+  it('deletes a chat that loses nothing without asking', async () => {
+    const { remove_, confirm, remove } = deleter([plain], async () => true)
+    await remove_('a')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(remove).toHaveBeenCalledWith('a')
+  })
+
+  it('asks before deleting a chat in a worktree, as a destructive action', async () => {
+    const { remove_, confirm, remove } = deleter([worktree], async () => false)
+    await remove_('b')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Delete "In a worktree"?',
+      confirmLabel: 'Delete the chat',
+      cancelLabel: 'Keep the chat',
+      color: 'error'
+    }))
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('asks once when delete is pressed again while it asks', async () => {
+    let answer!: (value: boolean) => void
+    const { remove_, confirm, remove } = deleter([worktree], () => new Promise(resolve => (answer = resolve)))
+
+    const first = remove_('b')
+    const second = remove_('b')
+    answer(true)
+    await Promise.all([first, second])
+
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledOnce()
+  })
+
+  it('does not delete a chat that went away while it asked', async () => {
+    const chats = [worktree]
+    let answer!: (value: boolean) => void
+    const { remove_, remove } = deleter(chats, () => new Promise(resolve => (answer = resolve)))
+
+    const pending = remove_('b')
+    chats.length = 0
+    answer(true)
+    await pending
+
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('can delete the chat again once the first attempt is over', async () => {
+    const { remove_, remove } = deleter([plain], async () => true)
+    await remove_('a')
+    await remove_('a')
+    expect(remove).toHaveBeenCalledTimes(2)
   })
 })

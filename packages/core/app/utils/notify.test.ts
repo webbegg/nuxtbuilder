@@ -35,13 +35,26 @@ describe('errorToast', () => {
     expect(toast.actions![0]).toMatchObject({ label: 'Copy error', icon: 'i-lucide-copy' })
 
     toast.actions![0]!.onClick!()
-    expect(copy).toHaveBeenCalledWith('Could not save the plan: Disk full')
+    await vi.waitFor(() => expect(copy).toHaveBeenCalledWith('Could not save the plan: Disk full'))
   })
 
   it('has no description and nothing to copy without a cause', () => {
-    const toast = errorToast('Could not save the plan', undefined, vi.fn())
-    expect(toast.description).toBeUndefined()
-    expect(toast.actions).toBeUndefined()
+    for (const cause of [undefined, null]) {
+      const toast = errorToast('Could not save the plan', cause, vi.fn())
+      expect(toast.description).toBeUndefined()
+      expect(toast.actions).toBeUndefined()
+    }
+  })
+
+  it('does not throw when copying fails, at once or later', async () => {
+    const throwing = errorToast('Failed', new Error('x'), () => {
+      throw new TypeError('navigator.clipboard is undefined')
+    })
+    const rejecting = errorToast('Failed', new Error('x'), () => Promise.reject(new Error('denied')))
+
+    expect(() => throwing.actions![0]!.onClick()).not.toThrow()
+    expect(() => rejecting.actions![0]!.onClick()).not.toThrow()
+    await new Promise(resolve => setTimeout(resolve, 0))
   })
 })
 

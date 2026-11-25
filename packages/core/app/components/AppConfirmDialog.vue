@@ -3,17 +3,22 @@
 // not answered yet. Closing it any other way (Escape, a click outside) answers "no".
 const queue = useConfirmQueue()
 const request = shallowRef(queue.current())
-// Each question is a dialog of its own: one queued behind another reopens, focus included.
+// A question queued behind the answered one gets a dialog of its own, focus included. The last
+// one keeps its dialog, so that it closes with its animation.
 const asked = ref(0)
 const unsubscribe = queue.subscribe(() => {
-  request.value = queue.current()
-  asked.value++
+  const next = queue.current()
+  if (request.value !== undefined && next !== undefined) asked.value++
+  request.value = next
 })
 onScopeDispose(unsubscribe)
 
+// Answers only the question this dialog shows: a late close event cannot answer the next one.
+const answer = (confirmed: boolean): void => queue.answer(confirmed, request.value)
+
 const open = computed({
   get: () => request.value !== undefined,
-  set: value => value || queue.answer(false)
+  set: value => value || answer(false)
 })
 
 // Enter answers the focused button: "confirm" for a plain question, "cancel" when confirming
@@ -48,14 +53,14 @@ const content = {
         color="neutral"
         variant="ghost"
         data-test="app-confirm-cancel"
-        @click="queue.answer(false)"
+        @click="answer(false)"
       />
       <UButton
         :label="request?.confirmLabel"
         :color="request?.color"
         :icon="request?.icon"
         data-test="app-confirm-button"
-        @click="queue.answer(true)"
+        @click="answer(true)"
       />
     </template>
   </UModal>

@@ -46,6 +46,47 @@ export function deleteConfirmation(chat: ChatSummary): DeleteConfirmation | unde
   }
 }
 
+/** What `createChatDeleter` needs from the page. */
+export interface ChatDeleterDeps {
+  /** The saved chat `id`, if it is still there. */
+  find(id: string): ChatSummary | undefined
+  /** Asks the user, resolving whether they confirmed: core's `useConfirm()`. */
+  confirm(options: DeleteConfirmation & {
+    confirmLabel: string
+    cancelLabel: string
+    color: 'error'
+    icon: string
+  }): Promise<boolean>
+  /** Deletes chat `id`. */
+  remove(id: string): Promise<void>
+}
+
+/**
+ * Deletes a chat, asking first when deleting it loses work (`deleteConfirmation`). Pressing
+ * delete again while it asks does nothing, and a chat that went away meanwhile is left alone.
+ */
+export function createChatDeleter({ find, confirm, remove }: ChatDeleterDeps): (id: string) => Promise<void> {
+  const deleting = new Set<string>()
+  return async (id) => {
+    if (deleting.has(id)) return
+    deleting.add(id)
+    try {
+      const chat = find(id)
+      const confirmation = chat && deleteConfirmation(chat)
+      const confirmed = !confirmation || await confirm({
+        ...confirmation,
+        confirmLabel: 'Delete the chat',
+        cancelLabel: 'Keep the chat',
+        color: 'error',
+        icon: 'i-lucide-trash-2'
+      })
+      if (confirmed && find(id)) await remove(id)
+    } finally {
+      deleting.delete(id)
+    }
+  }
+}
+
 /**
  * What `open` answers: the chat and its turns, rebuilt from its saved transcript, and the
  * folder linked to it, if any.

@@ -33,7 +33,7 @@ export function errorToast(
   cause: unknown,
   copy: (text: string) => Promise<void>
 ): NotifyToast {
-  if (cause === undefined) return { title, color: 'error', icon: 'i-lucide-circle-alert' }
+  if (cause === undefined || cause === null) return { title, color: 'error', icon: 'i-lucide-circle-alert' }
   const description = readableError(cause)
   return {
     title,
@@ -46,7 +46,10 @@ export function errorToast(
         icon: 'i-lucide-copy',
         color: 'neutral',
         variant: 'outline',
-        onClick: () => void copy(`${title}: ${description}`).catch(() => {})
+        // `copy` reports its own outcome; a failure, even a synchronous one, stops here.
+        onClick: () => void Promise.resolve()
+          .then(() => copy(`${title}: ${description}`))
+          .catch(() => {})
       }
     ]
   }

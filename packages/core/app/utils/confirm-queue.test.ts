@@ -65,6 +65,21 @@ describe('createConfirmQueue', () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
+  it('ignores an answer meant for a question that is no longer shown', async () => {
+    const queue = createConfirmQueue()
+    const first = queue.ask({ title: 'First?' })
+    const second = queue.ask({ title: 'Second?' })
+    const shownFirst = queue.current()!
+
+    queue.answer(true, shownFirst)
+    queue.answer(false, shownFirst)
+
+    await expect(first).resolves.toBe(true)
+    expect(queue.current()?.title).toBe('Second?')
+    queue.answer(true, queue.current())
+    await expect(second).resolves.toBe(true)
+  })
+
   it('ignores an answer when nothing is asked', () => {
     const queue = createConfirmQueue()
     expect(() => queue.answer(true)).not.toThrow()

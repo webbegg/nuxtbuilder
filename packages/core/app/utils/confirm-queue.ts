@@ -21,8 +21,11 @@ export interface ConfirmQueue {
   ask(options: ConfirmOptions): Promise<boolean>
   /** The question being shown, if any: the oldest one not answered yet. */
   current(): ConfirmRequest | undefined
-  /** Answers the shown question. Nothing happens when none is shown. */
-  answer(confirmed: boolean): void
+  /**
+   * Answers the shown question. Nothing happens when none is shown, or when `request` is given
+   * and is no longer the shown one: a late close event of a dialog cannot answer the next.
+   */
+  answer(confirmed: boolean, request?: ConfirmRequest): void
   /** Calls `listener` each time the shown question changes, until the returned function runs. */
   subscribe(listener: () => void): () => void
 }
@@ -55,9 +58,10 @@ export function createConfirmQueue(): ConfirmQueue {
       })
     },
     current: () => pending[0]?.request,
-    answer(confirmed) {
-      const shown = pending.shift()
-      if (!shown) return
+    answer(confirmed, request) {
+      const shown = pending[0]
+      if (!shown || (request !== undefined && request !== shown.request)) return
+      pending.shift()
       shown.resolve(confirmed)
       changed()
     },
