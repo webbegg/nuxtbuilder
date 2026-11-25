@@ -504,9 +504,10 @@ directory holds its last normal bounds and whether it was maximized
 - It is written 500 ms after the window stops moving or resizing, and at once when it closes
   (synchronously, so a quit cannot cut the write short). Writes go through a `.tmp` file and a rename.
 - A minimized window is never saved: macOS and Windows report bogus bounds for it.
-- Saved bounds are used only when they fit on a connected display's work area (1 px tolerance for
-  edge-snapped windows); otherwise, such as after unplugging a monitor, the window opens at the
-  default 1200×800, centered. A maximized window is maximized again right before its first show.
+- Saved bounds are used only when the window's title bar can be grabbed: enough of its top strip
+  (100×20 px) lies on a connected display's work area. A window may span two displays or sit a few
+  pixels past an edge (Windows snapped windows). Otherwise, such as after unplugging a monitor, the
+  window opens at the default 1200×800, centered. A maximized window is maximized again right before its first show.
 - A missing or invalid file means the default size. Deleting it resets the window.
 
 Tests: `pnpm test` (vitest) in this package.

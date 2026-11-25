@@ -20,8 +20,11 @@ export interface WindowState {
 }
 
 const FILE_VERSION = 1
-/** Edge-snapped windows can sit a pixel past the display edge. */
-const EDGE_TOLERANCE = 1
+/** The top strip of the window that must be on a display: the title bar, where it is dragged. */
+const TITLE_BAR_HEIGHT = 40
+/** How much of that strip must be visible to grab it. */
+const GRAB_WIDTH = 100
+const GRAB_HEIGHT = 20
 const DEFAULT_DEBOUNCE_MS = 500
 
 function isPlainObject(raw: unknown): raw is Record<string, unknown> {
@@ -45,19 +48,23 @@ export function parseWindowState(raw: unknown): WindowState | undefined {
   return { bounds: { x, y, width, height }, maximized: raw.maximized === true }
 }
 
-function fitsIn(bounds: Rect, area: Rect): boolean {
-  return (
-    bounds.x >= area.x - EDGE_TOLERANCE &&
-    bounds.y >= area.y - EDGE_TOLERANCE &&
-    bounds.x + bounds.width <= area.x + area.width + EDGE_TOLERANCE &&
-    bounds.y + bounds.height <= area.y + area.height + EDGE_TOLERANCE
-  )
+/**
+ * Whether the window's title bar can be grabbed on `area`: enough of its top strip lies on the
+ * display. A window may span displays or sit a few pixels past an edge (Windows counts its
+ * invisible resize border, about 7 px, in the bounds of a snapped window).
+ */
+function titleBarOn(bounds: Rect, area: Rect): boolean {
+  const top = Math.min(bounds.height, TITLE_BAR_HEIGHT)
+  const width = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x)
+  const height = Math.min(bounds.y + top, area.y + area.height) - Math.max(bounds.y, area.y)
+  return width >= Math.min(GRAB_WIDTH, bounds.width) && height >= Math.min(GRAB_HEIGHT, top)
 }
 
 /**
- * Where the main window opens: the saved bounds when they fit on one of the connected
- * displays' work areas, otherwise the default size (Electron centers it). A display that was
- * unplugged must not leave the window off screen. The maximized state is kept either way.
+ * Where the main window opens: the saved bounds when its title bar can be grabbed on one of
+ * the connected displays' work areas, otherwise the default size (Electron centers it). A
+ * display that was unplugged must not leave the window out of reach. The maximized state is
+ * kept either way.
  */
 export function initialWindowBounds(
   saved: WindowState | undefined,
@@ -66,7 +73,7 @@ export function initialWindowBounds(
   minimum: Size
 ): { bounds: Rect | Size; maximized: boolean } {
   if (!saved) return { bounds: { ...fallback }, maximized: false }
-  if (!workAreas.some((area) => fitsIn(saved.bounds, area))) {
+  if (!workAreas.some((area) => titleBarOn(saved.bounds, area))) {
     return { bounds: { ...fallback }, maximized: saved.maximized }
   }
   return {

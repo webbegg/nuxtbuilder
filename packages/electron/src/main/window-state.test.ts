@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createWindowStateStore,
   initialWindowBounds,
@@ -13,6 +13,10 @@ const SCREEN: Rect = { x: 0, y: 25, width: 1440, height: 875 }
 const SECOND: Rect = { x: 1440, y: 0, width: 1920, height: 1080 }
 const FALLBACK = { width: 1200, height: 800 }
 const MINIMUM = { width: 800, height: 600 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('parseWindowState', () => {
   it('reads bounds and the maximized flag', () => {
@@ -57,6 +61,25 @@ describe('initialWindowBounds', () => {
   it('tolerates a window snapped one pixel past the edge', () => {
     const saved = { bounds: { x: -1, y: 24, width: 1442, height: 877 }, maximized: false }
     expect(initialWindowBounds(saved, [SCREEN], FALLBACK, MINIMUM).bounds).toEqual(saved.bounds)
+  })
+
+  it('restores a window that spans two displays', () => {
+    const saved = { bounds: { x: 1000, y: 100, width: 1000, height: 700 }, maximized: false }
+    expect(initialWindowBounds(saved, [SCREEN, SECOND], FALLBACK, MINIMUM).bounds).toEqual(
+      saved.bounds
+    )
+  })
+
+  it('restores a Windows snapped window, whose invisible border sits 7 px past the edge', () => {
+    const saved = { bounds: { x: -7, y: 25, width: 900, height: 882 }, maximized: false }
+    expect(initialWindowBounds(saved, [SCREEN], FALLBACK, MINIMUM).bounds).toEqual(saved.bounds)
+  })
+
+  it('falls back when the title bar could not be reached: above the screen or barely on it', () => {
+    const above = { bounds: { x: 100, y: -600, width: 1000, height: 700 }, maximized: false }
+    const edge = { bounds: { x: 1400, y: 100, width: 1000, height: 700 }, maximized: false }
+    expect(initialWindowBounds(above, [SCREEN], FALLBACK, MINIMUM).bounds).toEqual(FALLBACK)
+    expect(initialWindowBounds(edge, [SCREEN], FALLBACK, MINIMUM).bounds).toEqual(FALLBACK)
   })
 
   it('falls back to the default size, keeping maximized, when the display is gone', () => {
@@ -156,7 +179,6 @@ describe('createWindowStateStore', () => {
       bounds: { x: 50, y: 60, width: 1000, height: 700 },
       maximized: false
     })
-    vi.useRealTimers()
   })
 
   it('saves at once when the window closes', () => {
@@ -173,7 +195,6 @@ describe('createWindowStateStore', () => {
     expect(memory.saved()).toMatchObject({ maximized: true })
     vi.runAllTimers()
     expect(memory.fs.writeFileSync).toHaveBeenCalledOnce()
-    vi.useRealTimers()
   })
 
   it('keeps the last good state while the window is minimized', () => {
@@ -192,7 +213,6 @@ describe('createWindowStateStore', () => {
     emit('close')
 
     expect(memory.saved()?.bounds).toEqual({ x: 0, y: 25, width: 1200, height: 800 })
-    vi.useRealTimers()
   })
 
   it('never throws when the write fails', () => {
