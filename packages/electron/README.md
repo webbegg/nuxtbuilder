@@ -248,10 +248,12 @@ The section is typed (`DesktopAppConfig` from `@nuxtbuilder/kit`), written to
 
 ### Background mode and tray
 
+Every app runs once: `startMain` takes Electron's single-instance lock before anything else. A
+second launch quits at once, and the running copy gets `second-instance` and shows (or creates)
+its main window. Two copies would each start a server and the plugins over the same stored data.
+
 With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
 
-- It takes Electron's single-instance lock before anything else. A second launch quits at once,
-  and the running copy gets `second-instance` and shows (or creates) its main window.
 - On macOS it hides the Dock icon (`app.dock.hide()`) and shows it only while the main window is
   open (`app.dock.show()` when Open or a second launch brings the window up, then `app.focus`),
   so the window is a regular one in Cmd+Tab. Closing the main window hides the icon again; the
