@@ -19,6 +19,7 @@ import {
 import { join } from 'path'
 import { homedir } from 'node:os'
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
@@ -27,7 +28,13 @@ import { createAppearanceStore, type Appearance } from './appearance-store'
 import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
 import { createLoginItemHandlers } from './login-item-ipc'
 import { createNotifications } from './notifications'
-import { attachWindowGuards, buildMainWindowOptions } from './main-window'
+import {
+  attachWindowGuards,
+  buildMainWindowOptions,
+  MAIN_WINDOW_MIN_SIZE,
+  MAIN_WINDOW_SIZE
+} from './main-window'
+import { createWindowStateStore, initialWindowBounds, type WindowStateStore } from './window-state'
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
@@ -53,7 +60,21 @@ let mainWindow: BrowserWindow | undefined
 // Called when the main window closes (startup hides the Dock icon of a background app).
 const mainWindowClosedListeners: Array<() => void> = []
 
+// The main window's size, position and maximized state, kept across launches.
+let windowState: WindowStateStore | undefined
+
 function createWindow(nuxtUrl: string, appearance: Appearance): void {
+  windowState ??= createWindowStateStore({
+    filePath: join(app.getPath('userData'), 'window-state.json'),
+    fs: fsSync
+  })
+  const initial = initialWindowBounds(
+    windowState.load(),
+    screen.getAllDisplays().map((display) => display.workArea),
+    MAIN_WINDOW_SIZE,
+    MAIN_WINDOW_MIN_SIZE
+  )
+
   // Create the browser window.
   const window = new BrowserWindow(
     buildMainWindowOptions({
@@ -61,9 +82,11 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
       dark: nativeTheme.shouldUseDarkColors,
       theme: appearance.theme,
       icon,
-      preloadPath: join(__dirname, '../preload/index.cjs')
+      preloadPath: join(__dirname, '../preload/index.cjs'),
+      bounds: initial.bounds
     })
   )
+  windowState.track(window)
 
   mainWindow = window
   window.on('closed', () => {
@@ -73,6 +96,9 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
   })
 
   window.on('ready-to-show', () => {
+    // Right before the first show: maximize() also shows the window, so calling it earlier
+    // would reveal it before the page painted.
+    if (initial.maximized) window.maximize()
     window.show()
   })
 
