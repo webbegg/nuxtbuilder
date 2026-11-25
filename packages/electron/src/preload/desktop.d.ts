@@ -66,6 +66,12 @@ interface DesktopApi {
    */
   onPush(channel: string, listener: (data: unknown) => void): () => void
   /**
+   * Calls `listener` with each application-menu command for the page (Settings… is
+   * `open-settings`), including the ones sent before anything subscribed, which go to the
+   * first listener only. Returns the unsubscribe function.
+   */
+  onMenuAction(listener: (action: 'open-settings') => void): () => void
+  /**
    * The absolute path of a `File` the user dropped onto the page or picked with a file input,
    * or `''` for a `File` built in the page. Electron removed `File.path`; this is its
    * replacement (`webUtils.getPathForFile`), resolved in the preload without IPC.

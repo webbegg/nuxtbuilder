@@ -210,6 +210,8 @@ function setup(options: SetupOptions = {}): Ctx {
         return lockGranted
       })
     },
+    setApplicationMenu: vi.fn(() => calls.push('applicationMenu')),
+    sendMenuAction: vi.fn((action: string) => calls.push(`menuAction:${action}`)),
     dock: {
       hide: vi.fn(() => calls.push('dock.hide')),
       show: vi.fn(() => calls.push('dock.show'))
@@ -296,7 +298,7 @@ describe('startup: loading', () => {
     const ctx = setup()
     const done = startMain(ctx.deps)
     // Neither promise has settled yet, yet both were started.
-    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'store.load', 'resolveNuxt'])
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'requestLock', 'store.load', 'resolveNuxt'])
     ctx.load.resolve(STORED)
     ctx.resolveNuxt.resolve(ctx.nuxt)
     await done
@@ -487,6 +489,7 @@ describe('startup: ordering', () => {
     const ctx = await started()
     expect(ctx.calls).toEqual([
       `setAppId:${APP_ID}`,
+      'requestLock',
       'store.load',
       'resolveNuxt',
       'app.on:before-quit',
@@ -494,6 +497,8 @@ describe('startup: ordering', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'applicationMenu',
+      'app.on:second-instance',
       'app.on:window-all-closed',
       'createWindow',
       'app.on:activate'
@@ -567,6 +572,7 @@ describe('startup: started at login', () => {
     const ctx = await started({ startedAtLogin: true })
     expect(ctx.calls).toEqual([
       `setAppId:${APP_ID}`,
+      'requestLock',
       'store.load',
       'resolveNuxt',
       'app.on:before-quit',
@@ -574,6 +580,8 @@ describe('startup: started at login', () => {
       'csp',
       'themeSource=dark',
       'nativeTheme.on:updated',
+      'applicationMenu',
+      'app.on:second-instance',
       'app.on:window-all-closed',
       'app.on:activate'
     ])
@@ -850,10 +858,65 @@ describe('startup: tray', () => {
   })
 })
 
-describe('startup: single instance', () => {
-  it('without background mode, does not take the single-instance lock', async () => {
+describe('startup: application menu', () => {
+  const openSettings = (ctx: Ctx): void =>
+    vi.mocked(ctx.deps.setApplicationMenu).mock.calls[0]![0].openSettings()
+
+  it('sets the menu once the plugins started', async () => {
     const ctx = await started()
-    expect(ctx.deps.singleInstance.requestLock).not.toHaveBeenCalled()
+    expect(ctx.deps.setApplicationMenu).toHaveBeenCalledOnce()
+  })
+
+  it('Settings… shows the main window, then asks it to open Settings', async () => {
+    const ctx = await started({ mainWindowOpen: true })
+    openSettings(ctx)
+    expect(ctx.calls.slice(-2)).toEqual(['focusMainWindow', 'menuAction:open-settings'])
+  })
+
+  it('Settings… creates the main window when there is none (tray app)', async () => {
+    const ctx = await started({ desktop: BACKGROUND, mainWindowOpen: false })
+    openSettings(ctx)
+    expect(ctx.deps.createWindow).toHaveBeenCalledExactlyOnceWith(URL_, STORED)
+    expect(ctx.calls.at(-1)).toBe('menuAction:open-settings')
+  })
+
+  it('sets no menu when the startup fails', async () => {
+    const ctx = setup()
+    const done = startMain(ctx.deps)
+    ctx.load.resolve(STORED)
+    ctx.resolveNuxt.reject(new Error('boom'))
+    await done
+    expect(ctx.deps.setApplicationMenu).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup: single instance', () => {
+  it('without background mode, takes the lock before starting the server too', async () => {
+    // Two windowed copies would each start a server and the plugins over the same data.
+    const ctx = await started()
+    expect(ctx.deps.singleInstance.requestLock).toHaveBeenCalledOnce()
+    expect(ctx.calls.indexOf('requestLock')).toBeLessThan(ctx.calls.indexOf('resolveNuxt'))
+  })
+
+  it('without background mode, a second launch quits at once', async () => {
+    const ctx = setup({ lockGranted: false })
+    await startMain(ctx.deps)
+    expect(ctx.deps.app.quit).toHaveBeenCalledOnce()
+    expect(ctx.calls).toEqual([`setAppId:${APP_ID}`, 'requestLock'])
+  })
+
+  it('without background mode, another launch shows the existing main window', async () => {
+    const ctx = await started({ mainWindowOpen: true })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+  })
+
+  it('without background mode, another launch reopens a closed main window (macOS)', async () => {
+    const ctx = await started({ platform: 'darwin', mainWindowOpen: false })
+    ;(ctx.listeners['app:second-instance'] as () => void)()
+    expect(ctx.deps.createWindow).toHaveBeenCalledTimes(2)
+    expect(ctx.calls).not.toContain('dock.show')
   })
 
   it('in background mode, takes the lock before starting the server', async () => {
