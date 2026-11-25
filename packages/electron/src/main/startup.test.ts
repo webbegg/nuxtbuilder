@@ -1174,6 +1174,24 @@ describe('startup: badge', () => {
   })
 })
 
+describe('startup: badge set while plugins register and start', () => {
+  it('shows a count set in register or in a start hook', async () => {
+    const ctx = await started({
+      plugins: [
+        plugin('a', ({ badge }) => badge.set(2)),
+        plugin('b', ({ badge, onStart }) => onStart(() => badge.set(1)))
+      ]
+    })
+
+    expect(ctx.calls.filter((call) => call.startsWith('badge:')).at(-1)).toBe('badge:3')
+  })
+
+  it('shows nothing at start when no plugin set a count', async () => {
+    const ctx = await started({ plugins: [plugin('a', () => {})] })
+    expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([])
+  })
+})
+
 describe('startup: plugin tray items', () => {
   /** Starts in background mode with plugins that hand out their tray. */
   async function withTrays(

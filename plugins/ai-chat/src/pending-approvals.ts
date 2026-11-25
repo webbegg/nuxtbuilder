@@ -39,14 +39,23 @@ export function createPendingApprovals({
 } = {}) {
   const pending = new Map<string, Pending>()
 
+  // Never in the way of a request: one the listener fails on still waits and settles.
+  const reportCount = (): void => {
+    try {
+      onCountChange(pending.size)
+    } catch {
+      // Only the count is out of date until the next change.
+    }
+  }
+
   /** Settles `requestId` with `result`; does nothing once it has settled. */
   function settle(requestId: string, result: PermissionResult): void {
     const request = pending.get(requestId)
     if (!request) return
     pending.delete(requestId)
-    onCountChange(pending.size)
     request.release()
     request.resolve(result)
+    reportCount()
     try {
       request.emit({ type: 'approval-resolved', requestId, allow: result.behavior === 'allow' })
     } catch {
@@ -92,7 +101,7 @@ export function createPendingApprovals({
             emit,
             release: () => signal.removeEventListener('abort', onAbort)
           })
-          onCountChange(pending.size)
+          reportCount()
           try {
             if (questions) {
               emit({ type: 'question-request', requestId, toolUseId: toolUseID, questions })

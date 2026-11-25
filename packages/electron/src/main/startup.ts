@@ -221,6 +221,13 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     return
   }
 
+  // The plugins' total count on the app icon, re-shown whenever a plugin changes its own: from
+  // here, so a count set in a start hook shows, and once now for one set while registering.
+  const registeredPlugins = plugins
+  const showBadge = (): void => deps.setBadgeCount(registeredPlugins.badgeCount())
+  registeredPlugins.onBadgeChange(showBadge)
+  if (registeredPlugins.badgeCount() > 0) showBadge()
+
   try {
     // Every plugin registered: the host is ready, so plugins may begin their work.
     await plugins.start()
@@ -281,9 +288,6 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     renderTray()
     registered.onTrayChange(renderTray)
   }
-
-  // The plugins' total count on the app icon, re-shown whenever a plugin changes its own.
-  registered.onBadgeChange(() => deps.setBadgeCount(registered.badgeCount()))
 
   // Another launch of the app: bring up the running copy's main window instead.
   app.on('second-instance', openMainWindow)
