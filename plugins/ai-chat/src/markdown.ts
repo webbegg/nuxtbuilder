@@ -101,28 +101,52 @@ export function sanitizeHighlightedHtml(html: string): string {
   return purify().sanitize(html, { FORBID_TAGS })
 }
 
+/**
+ * Renders one text's markdown as blocks, one per top-level element, each sanitized on its own:
+ * a block's HTML never combines with another's.
+ */
 export function renderMarkdown(text: string): MarkdownBlock[] {
-  const tokens = marked.lexer(text)
-  const blocks: MarkdownBlock[] = []
-  let prose: Token[] = []
+  return createMarkdownRenderer()(text)
+}
 
-  const flushProse = () => {
-    if (prose.length === 0) return
-    const list = Object.assign(prose, { links: tokens.links }) as TokensList
-    blocks.push({ kind: 'html', html: sanitizeHtml(marked.parser(list)) })
-    prose = []
-  }
+/**
+ * `renderMarkdown` for a text that changes, such as a streamed reply: a block whose source is
+ * unchanged keeps its HTML, so each update parses and sanitizes only the blocks that changed (the
+ * last one, as a reply streams). It remembers only the blocks of the last text it rendered, and
+ * renders every block again when the text's link definitions change, since they apply anywhere.
+ */
+export function createMarkdownRenderer(
+  sanitize: (html: string) => string = sanitizeHtml
+): (text: string) => MarkdownBlock[] {
+  let rendered = new Map<string, string>()
+  let renderedLinks = ''
 
-  for (const token of tokens) {
-    if (token.type === 'code') {
-      flushProse()
-      // The info string's first word is the language: "ts title=a.ts" → "ts".
-      const lang = (token.lang as string | undefined)?.trim().split(/\s+/)[0]?.toLowerCase()
-      blocks.push({ kind: 'code', code: token.text as string, ...(lang ? { lang } : {}) })
-    } else if (token.type !== 'space') {
-      prose.push(token)
+  return (text) => {
+    const tokens = marked.lexer(text)
+    const links = JSON.stringify(tokens.links)
+    const previous = links === renderedLinks ? rendered : new Map<string, string>()
+    rendered = new Map()
+    renderedLinks = links
+
+    const html = (token: Token): string => {
+      const known = rendered.get(token.raw) ?? previous.get(token.raw)
+      if (known !== undefined) return known
+      return sanitize(marked.parser(Object.assign([token], { links: tokens.links }) as TokensList))
     }
+
+    const blocks: MarkdownBlock[] = []
+    for (const token of tokens) {
+      if (token.type === 'code') {
+        // The info string's first word is the language: "ts title=a.ts" → "ts".
+        const lang = (token.lang as string | undefined)?.trim().split(/\s+/)[0]?.toLowerCase()
+        blocks.push({ kind: 'code', code: token.text as string, ...(lang ? { lang } : {}) })
+      } else if (token.type !== 'space') {
+        const block = html(token)
+        rendered.set(token.raw, block)
+        // A link definition renders nothing.
+        if (block !== '') blocks.push({ kind: 'html', html: block })
+      }
+    }
+    return blocks
   }
-  flushProse()
-  return blocks
 }
