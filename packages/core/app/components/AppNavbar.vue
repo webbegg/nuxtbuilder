@@ -5,19 +5,23 @@ defineProps<{
 
 const route = useRoute()
 const settings = useSettings()
+const appConfig = useAppConfig()
+// With the sidebar shell the sidebar holds Home and Settings; the navbar shows the sidebar
+// toggle instead, below `lg` only (where the sidebar becomes a slideover).
+const sidebar = computed(() => appConfig.shell?.sidebar === true)
 </script>
 
 <template>
-  <!-- Height comes from --ui-header-height (4rem = 64px), matching the native title bar overlay.
-       No sidebar toggle: the shell has no sidebar. -->
+  <!-- Height comes from --ui-header-height (4rem = 64px), matching the native title bar overlay. -->
   <UDashboardNavbar
     :title="title"
-    :toggle="false"
+    :toggle="sidebar"
     class="drag-region app-navbar"
+    :class="{ 'app-navbar-beside-sidebar': sidebar }"
   >
     <template #leading>
       <UButton
-        v-if="route.path !== '/'"
+        v-if="!sidebar && route.path !== '/'"
         to="/"
         icon="i-lucide-house"
         color="neutral"
@@ -29,6 +33,7 @@ const settings = useSettings()
     <template #right>
       <slot name="right" />
       <UButton
+        v-if="!sidebar"
         icon="i-lucide-settings"
         color="neutral"
         variant="ghost"
