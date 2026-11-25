@@ -13,10 +13,9 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
 import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
-import { HISTORY_CHANNELS, deleteConfirmation, type ChatSummary, type DeleteConfirmation, type SavedChat } from '../../history'
+import { HISTORY_CHANNELS, createChatDeleter, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
-import ChatDeleteConfirm from '../components/ChatDeleteConfirm.vue'
 import { finalReplyText } from '../../reply'
 import ChatCopyButton from '../components/ChatCopyButton.vue'
 import ChatMarkdown from '../components/ChatMarkdown.vue'
@@ -67,8 +66,12 @@ const state = ref<ApiKeyState>()
 // The chat runs with the API key or, when none is set, with the user's Claude Code login.
 const ready = computed(() => state.value === 'set' || state.value === 'missing')
 const error = ref<string>()
+// Until the API key settings are read: a placeholder once that takes a moment, not a blank page.
+const loading = useDelayedLoading(() => state.value === undefined && error.value === undefined)
 
 const toast = useToast()
+const notify = useNotify()
+const confirm = useConfirm()
 
 // Each open chat keeps its own conversation: a chat that is still replying keeps streaming
 // while another one is shown.
@@ -186,22 +189,12 @@ async function openChat(id: string): Promise<void> {
   chatId.value = id
 }
 
-// The chat waiting for the user to confirm its deletion, and what they are asked.
-const pendingDelete = ref<{ id: string, confirmation: DeleteConfirmation }>()
-
 /** Deletes chat `id`, once the user confirms it when deleting it loses work. */
-function deleteChat(id: string): void {
-  const chat = chats.value.find(entry => entry.id === id)
-  const confirmation = chat && deleteConfirmation(chat)
-  if (confirmation) pendingDelete.value = { id, confirmation }
-  else void removeChat(id)
-}
-
-function confirmDelete(): void {
-  const pending = pendingDelete.value
-  pendingDelete.value = undefined
-  if (pending) void removeChat(pending.id)
-}
+const deleteChat = createChatDeleter({
+  find: id => chats.value.find(entry => entry.id === id),
+  confirm,
+  remove: removeChat
+})
 
 async function removeChat(id: string): Promise<void> {
   if (!(await invokeOrToast('Cannot delete the chat', HISTORY_CHANNELS.delete, id))) return
@@ -269,7 +262,7 @@ function onFilesPicked(event: Event): void {
 
 /** Toasts why `failure` happened. */
 function failed(failure: string, cause: unknown): void {
-  toast.add({ title: failure, description: errorMessage(cause), color: 'error', icon: 'i-lucide-circle-alert' })
+  notify.error(failure, cause)
 }
 
 /** Asks the main module to pick a folder for the shown chat (it opens the folder picker). */
@@ -467,11 +460,6 @@ async function addDroppedReferences(files: File[]): Promise<void> {
             @open="openChat"
             @delete="deleteChat"
           />
-          <ChatDeleteConfirm
-            :confirmation="pendingDelete?.confirmation"
-            @confirm="confirmDelete"
-            @cancel="pendingDelete = undefined"
-          />
         </template>
       </AppNavbar>
     </template>
@@ -492,6 +480,18 @@ async function addDroppedReferences(files: File[]): Promise<void> {
         title="Open the desktop app to chat"
         description="The chat runs in the desktop app only."
       />
+
+      <UContainer
+        v-else-if="!ready && loading"
+        class="flex flex-1 flex-col items-center justify-center gap-3"
+        aria-busy="true"
+        data-test="ai-chat-loading"
+      >
+        <span class="sr-only">Loading the chat…</span>
+        <USkeleton class="size-10 rounded-full" />
+        <USkeleton class="h-4 w-40" />
+        <USkeleton class="h-3 w-72 max-w-full" />
+      </UContainer>
 
       <UContainer
         v-else-if="ready"

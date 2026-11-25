@@ -20,5 +20,6 @@ const sidebar = computed(() => appConfig.shell?.sidebar === true)
       <AppCommandPalette />
     </UDashboardGroup>
     <SettingsModal />
+    <AppConfirmDialog />
   </UApp>
 </template>
