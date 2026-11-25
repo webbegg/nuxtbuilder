@@ -1,5 +1,5 @@
 import { posix } from 'node:path'
-import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -101,6 +101,34 @@ export function renderSettingsSectionTypes(): string {
     '',
     'declare const sections: readonly PluginSettingsSection[]',
     'export default sections',
+    ''
+  ].join('\n')
+}
+
+/**
+ * `nav-items.mjs`: the nav items plugins add (`ctx.addNavItem`), data only, in contribution
+ * order. Read by the sidebar and the command palette.
+ */
+export function renderNavItems(list: readonly DesktopNavItem[]): string {
+  return `${HEADER}\nexport default Object.freeze(${JSON.stringify(list)})\n`
+}
+
+/** `nav-items.d.ts`: the typing of `nav-items.mjs`. */
+export function renderNavItemTypes(): string {
+  return [
+    HEADER,
+    'export interface PluginNavItem {',
+    '  /** Id of the contributing plugin. */',
+    '  id: string',
+    '  label: string',
+    '  /** An Iconify icon name. */',
+    '  icon?: string',
+    '  /** Absolute path of a page of the plugin. */',
+    '  to: string',
+    '}',
+    '',
+    'declare const items: readonly PluginNavItem[]',
+    'export default items',
     ''
   ].join('\n')
 }

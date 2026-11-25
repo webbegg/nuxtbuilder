@@ -33,6 +33,12 @@ const sectionsPlugin = (id: string, ...components: string[]) => (_options: unkno
   })
 }
 
+const navPlugin = (id: string, ...labels: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:nav-items', (items) => {
+    items.push(...labels.map(label => ({ id, label, to: `/${id}` })))
+  })
+}
+
 async function generate(...plugins: Array<ReturnType<typeof plugin>>): Promise<(name: string) => Promise<string>> {
   return generateWith({}, ...plugins)
 }
@@ -93,6 +99,15 @@ describe('desktop collector module', () => {
     expect(await read('channels.d.ts')).toContain('export type DesktopChannel = never')
     expect(await read('sources.css')).not.toContain('@source')
     expect(await read('settings-sections.mjs')).toContain('export default []')
+    expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
+  }, 60_000)
+
+  it('lists the nav items plugins add, in plugin order', async () => {
+    const read = await generate(navPlugin('calendar', 'Agenda'), navPlugin('notes', 'Notes'))
+    const items = await read('nav-items.mjs')
+    expect(items.indexOf('"label":"Agenda"')).toBeGreaterThan(0)
+    expect(items.indexOf('"label":"Notes"')).toBeGreaterThan(items.indexOf('"label":"Agenda"'))
+    expect(await read('nav-items.d.ts')).toContain('declare const items: readonly PluginNavItem[]')
   }, 60_000)
 
   it('lists the Settings sections plugins contribute, in plugin order', async () => {

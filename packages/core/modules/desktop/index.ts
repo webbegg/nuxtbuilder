@@ -2,12 +2,14 @@ import { copyFile, mkdir } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { IconUsageScanner } from '@nuxt/icon/utils'
-import type { DesktopAppConfig, DesktopMainContribution, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
 import { assertValidContributions } from './contributions'
 import {
   renderAppConfig,
   renderChannels,
   renderChannelTypes,
+  renderNavItems,
+  renderNavItemTypes,
   renderSettingsSections,
   renderSettingsSectionTypes,
   renderMainContributions,
@@ -19,8 +21,8 @@ import {
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
 // module renders the files the Electron build imports into `.nuxt/desktop/`. It
 // also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`)
-// and the sections plugins add to Settings (`desktop:general-settings-sections`),
-// and hands the app's own `desktop` config section to the Electron host.
+// the sections plugins add to Settings (`desktop:general-settings-sections`) and their
+// nav items (`desktop:nav-items`), and hands the app's own `desktop` config section to the Electron host.
 /**
  * The generated files the Electron side reads: the main and preload builds import the `.mjs`
  * files (`@nuxtbuilder/electron/vite`), and packaging reads `packaged-files.json`.
@@ -60,6 +62,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       const sections: DesktopSettingsSection[] = []
       await nuxt.callHook('desktop:general-settings-sections', sections)
       return sections
+    })()
+
+    // Same lazy, memoized collection for the nav items plugins add.
+    let collectedNavItems: Promise<DesktopNavItem[]> | undefined
+    const collectNavItems = () => collectedNavItems ??= (async () => {
+      const items: DesktopNavItem[] = []
+      await nuxt.callHook('desktop:nav-items', items)
+      return items
     })()
 
     // @nuxt/icon scans the layers only, and plugins are modules, so the icons their pages use
@@ -140,6 +150,19 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/settings-sections.d.ts',
       write: true,
       getContents: () => renderSettingsSectionTypes()
+    })
+
+    // Imported by the sidebar and the command palette (`#build/desktop/nav-items`).
+    addTemplate({
+      filename: 'desktop/nav-items.mjs',
+      write: true,
+      getContents: async () => renderNavItems(await collectNavItems())
+    })
+
+    addTemplate({
+      filename: 'desktop/nav-items.d.ts',
+      write: true,
+      getContents: () => renderNavItemTypes()
     })
 
     // Imported by core's `main.css` (`#build/desktop/sources.css`), like Nuxt UI's `ui.css`.
