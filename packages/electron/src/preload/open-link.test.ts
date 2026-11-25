@@ -41,9 +41,10 @@ describe('createOnOpenLink', () => {
     ])
   })
 
-  it('keeps the links that arrive before the page listens, for its first listener', () => {
+  it('keeps the last link that arrives before the page listens, for its first listener', () => {
     const { ipc, send } = fakeIpc()
     const onOpenLink = createOnOpenLink(ipc)
+    send({ kind: 'page', path: '/hello' })
     send({ kind: 'page', path: '/planner' })
 
     const first = vi.fn()
@@ -51,7 +52,7 @@ describe('createOnOpenLink', () => {
     onOpenLink(first)
     onOpenLink(second)
 
-    expect(first).toHaveBeenCalledWith({ kind: 'page', path: '/planner' })
+    expect(first.mock.calls).toEqual([[{ kind: 'page', path: '/planner' }]])
     expect(second).not.toHaveBeenCalled()
   })
 

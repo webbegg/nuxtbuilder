@@ -266,8 +266,12 @@ Any web page or app can make the user open a link, so a link carries nothing els
   segment, a user, a port, or anything over 2048 characters refuses the whole link.
 - The query and the fragment are dropped.
 - The preload (`onOpenLink`) checks each link's shape again.
-- The page opens it only when the app has that page in its shell (`router.resolve`). An unknown
-  page, an alert page or an unknown Settings section shows nothing more than the shell does.
+- The page opens it only when it names a static page of the shell (`shellPagePath`). A route with
+  params (`/chat/:id`, a catch-all) would let a link choose the record the page opens, so it shows
+  nothing, as do an alert page and an unknown page. An unknown Settings section opens Settings at
+  its first section.
+- A launch with several links opens the window once, at the last one. On Windows the scheme is
+  registered with `--` before the link, so a link cannot pass a switch to Chromium.
 
 Links arrive in three ways:
 - macOS sends `open-url`, also before the app is ready when a link launched it. `index.ts` keeps

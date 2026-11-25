@@ -26,14 +26,19 @@ export function parseDeepLink(url: string, scheme: string): DeepLink | undefined
   if (rest === '') return { kind: 'page', path: '/' }
   const segments = rest.split('/')
   if (!segments.every((segment) => SEGMENT.test(segment))) return undefined
-  if (segments[0] !== 'settings') return { kind: 'page', path: `/${segments.join('/')}` }
+  // Settings in any case, as the app's routes match any case; its section ids are lowercase.
+  if (segments[0]!.toLowerCase() !== 'settings') {
+    return { kind: 'page', path: `/${segments.join('/')}` }
+  }
   if (segments.length > 2) return undefined
-  return segments[1] === undefined
-    ? { kind: 'settings' }
-    : { kind: 'settings', section: segments[1] }
+  const section = segments[1]?.toLowerCase()
+  return section === undefined ? { kind: 'settings' } : { kind: 'settings', section }
 }
 
-/** The valid links of `scheme` among a launch's arguments (Windows and Linux pass them there). */
+/**
+ * The valid links of `scheme` among a launch's arguments (Windows and Linux pass them there).
+ * A launch opens only its last one: see `startMain`.
+ */
 export function deepLinksIn(argv: readonly string[] | undefined, scheme: string): DeepLink[] {
   return (argv ?? []).flatMap((arg) => {
     const link = parseDeepLink(arg, scheme)

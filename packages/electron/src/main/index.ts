@@ -128,12 +128,13 @@ function sendMenuAction(action: MenuAction): void {
 
 // macOS delivers deep links as `open-url`, also before the app is ready when a link launched
 // it: they wait here until startup listens (see `deepLinks` in startup.ts).
+// Only the last few: a launch opens only its last link.
 const earlyOpenUrls: string[] = []
 let openUrlListener: ((url: string) => void) | undefined
 app.on('open-url', (event, url) => {
   event.preventDefault()
   if (openUrlListener) openUrlListener(url)
-  else earlyOpenUrls.push(url)
+  else earlyOpenUrls.splice(0, Math.max(0, earlyOpenUrls.length - 9), url)
 })
 
 function focusMainWindow(): boolean {
@@ -411,7 +412,12 @@ app.whenReady().then(async () => {
       show: () => void app.dock?.show().then(() => app.focus({ steal: true }))
     },
     deepLinks: {
-      register: (scheme) => void app.setAsDefaultProtocolClient(scheme),
+      // On Windows the system runs the app with the link as an argument: `--` ends the switches
+      // first, so a link cannot pass one to Chromium (the CVE-2018-1000006 kind).
+      register: (scheme) =>
+        void (process.platform === 'win32'
+          ? app.setAsDefaultProtocolClient(scheme, process.execPath, ['--'])
+          : app.setAsDefaultProtocolClient(scheme)),
       launchArgs: process.argv,
       takeOpenUrls: () => earlyOpenUrls.splice(0),
       onOpenUrl: (listener) => void (openUrlListener = listener),

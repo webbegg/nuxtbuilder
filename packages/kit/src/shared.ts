@@ -41,7 +41,7 @@ const RESERVED = new Set([
  * The desktop module checks it when the app builds, and the host when it starts.
  */
 export function checkProtocolScheme(scheme: string): void {
-  if (!/^[a-z][a-z0-9+.-]*$/.test(scheme)) {
+  if (typeof scheme !== 'string' || !/^[a-z][a-z0-9+.-]*$/.test(scheme)) {
     throw new Error(
       `desktop.protocol must be a URL scheme: a lowercase letter, then lowercase letters, digits, ` +
         `"+", "-" or "." (such as "acme-notes"); got ${JSON.stringify(scheme)}.`

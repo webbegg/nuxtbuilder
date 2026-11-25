@@ -17,7 +17,8 @@ sent a message) would let any page make the app do it.
 - A link only shows something the user could open by hand: `<scheme>://<page path>` shows that
   page of the app in the shell, and `<scheme>://settings[/<section>]` opens Settings. The query and
   the fragment are dropped, and the path must be plain segments, checked on the raw text. The
-  preload checks each link's shape again, and the page shows only routes it has.
+  preload checks each link's shape again. The page shows only a static route of the shell: a route
+  with params (`/chat/:id`, a catch-all) would let the link choose a record, so it shows nothing.
 - Plugins get no link handler (`onDeepLink`). A plugin page reached by a link sees only its own
   path. Passing data to plugins (such as `?chat=<id>`) would be a separate decision with its own
   validation contract.

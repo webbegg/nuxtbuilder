@@ -29,8 +29,9 @@ function toOpenLink(value: unknown): OpenLink | undefined {
 
 /**
  * Builds `window.desktop.onOpenLink`: calls `listener` with each deep link the host opens and
- * returns the unsubscribe function. Links that arrive before anything subscribed, such as the
- * link that launched the app, wait for the first listener and go to it alone. Receive-only: it
+ * returns the unsubscribe function. The last link that arrives before anything subscribed, such
+ * as the link that launched the app, waits for the first listener and goes to it alone (each link
+ * replaces the page the one before showed). Receive-only: it
  * adds no channel the page can call, anything but a link the host makes is dropped, and the raw
  * IPC event never reaches the page.
  */
@@ -38,11 +39,11 @@ export function createOnOpenLink(
   ipcRenderer: IpcRendererLike
 ): (listener: (link: OpenLink) => void) => () => void {
   const listeners = new Set<(link: OpenLink) => void>()
-  let pending: OpenLink[] = []
+  let pending: OpenLink | undefined
   ipcRenderer.on(OPEN_LINK_CHANNEL, (_event, value) => {
     const link = toOpenLink(value)
     if (!link) return
-    if (listeners.size === 0) pending.push(link)
+    if (listeners.size === 0) pending = link
     for (const listener of [...listeners]) listener(link)
   })
   return (listener) => {
@@ -50,8 +51,8 @@ export function createOnOpenLink(
     const forward = (link: OpenLink): void => listener(link)
     listeners.add(forward)
     const queued = pending
-    pending = []
-    for (const link of queued) forward(link)
+    pending = undefined
+    if (queued) forward(queued)
     return () => void listeners.delete(forward)
   }
 }

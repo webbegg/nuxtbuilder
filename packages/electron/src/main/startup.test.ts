@@ -1242,6 +1242,20 @@ describe('startup: deep links', () => {
     ])
   })
 
+  it('opens the window once for a launch with several links, at the last one', async () => {
+    const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
+    const before = ctx.calls.length
+    ;(ctx.listeners['app:second-instance'] as (event: unknown, argv: string[]) => void)({}, [
+      '/app',
+      'notes://a',
+      'notes://b'
+    ])
+    expect(ctx.calls.slice(before)).toEqual([
+      'focusMainWindow',
+      'deepLink:{"kind":"page","path":"/b"}'
+    ])
+  })
+
   it('ignores an invalid link, showing nothing', async () => {
     const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
     const before = ctx.calls.length

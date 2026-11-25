@@ -296,10 +296,14 @@ export async function startMain(deps: StartupDeps): Promise<void> {
 
   // Deep links: each valid one brings up the main window and opens its page there. A link
   // that is not one of the app's is ignored: any page or app can make the user open one.
+  // Several at once (a launch with several, or with links macOS delivered meanwhile) open the
+  // window once, at the last one: each would replace the page the one before showed.
   const scheme = deepLinkScheme(deps)
-  const openLink = (link: DeepLink): void => {
+  const openLinks = (links: readonly DeepLink[]): void => {
+    const last = links.at(-1)
+    if (last === undefined) return
     openMainWindow()
-    deps.deepLinks.send(link)
+    deps.deepLinks.send(last)
   }
   if (scheme !== undefined && !deps.isDev) deps.deepLinks.register(scheme)
 
@@ -308,7 +312,7 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   app.on('second-instance', (_event, argv) => {
     const links = scheme === undefined ? [] : deepLinksIn(argv, scheme)
     if (links.length === 0) openMainWindow()
-    for (const link of links) openLink(link)
+    else openLinks(links)
   })
 
   // Electron quits when the last window closes unless someone listens. A background app
@@ -344,8 +348,8 @@ export async function startMain(deps: StartupDeps): Promise<void> {
       ...deepLinksIn(deps.deepLinks.launchArgs, scheme),
       ...deps.deepLinks.takeOpenUrls().flatMap(parse)
     ]
-    for (const link of atLaunch) openLink(link)
-    deps.deepLinks.onOpenUrl((url) => parse(url).forEach(openLink))
+    openLinks(atLaunch)
+    deps.deepLinks.onOpenUrl((url) => openLinks(parse(url)))
   }
 }
 

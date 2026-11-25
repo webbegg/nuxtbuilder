@@ -21,6 +21,14 @@ describe('parseDeepLink', () => {
     })
   })
 
+  it('opens Settings whatever the case of the link', () => {
+    expect(parseDeepLink('notes://Settings', 'notes')).toEqual({ kind: 'settings' })
+    expect(parseDeepLink('notes://SETTINGS/Appearance', 'notes')).toEqual({
+      kind: 'settings',
+      section: 'appearance'
+    })
+  })
+
   it('accepts the scheme in any case, as URLs do', () => {
     expect(parseDeepLink('NOTES://ai-chat', 'notes')).toEqual({ kind: 'page', path: '/ai-chat' })
   })
