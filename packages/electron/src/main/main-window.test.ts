@@ -23,6 +23,14 @@ describe('buildMainWindowOptions', () => {
     })
   })
 
+  it('opens at the given bounds, restored from the last session', () => {
+    const options = buildMainWindowOptions({
+      ...BASE,
+      bounds: { x: 40, y: 60, width: 1000, height: 700 }
+    })
+    expect(options).toMatchObject({ x: 40, y: 60, width: 1000, height: 700, minWidth: 800 })
+  })
+
   it('sets the icon on linux only', () => {
     expect(buildMainWindowOptions(BASE).icon).toBe('/res/icon.png')
     expect(buildMainWindowOptions({ ...BASE, platform: 'win32' })).not.toHaveProperty('icon')

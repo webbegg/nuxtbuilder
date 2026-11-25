@@ -1,9 +1,12 @@
+import { UI_DEFAULTS } from './utils/ui-defaults'
+
 export default defineAppConfig({
   ui: {
     colors: {
       primary: 'green',
       neutral: 'slate'
-    }
+    },
+    ...UI_DEFAULTS
   },
   shell: {
     // `true` turns on the sidebar shell: a resizable, collapsible sidebar with Home, the

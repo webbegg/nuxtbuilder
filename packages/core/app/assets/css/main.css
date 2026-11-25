@@ -24,6 +24,54 @@
   --color-green-800: #016538;
   --color-green-900: #0A5331;
   --color-green-950: #052E16;
+
+  /* Dense metadata, badges and key hints, below Tailwind's 12px `text-xs`. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: 0.875rem;
+
+  /* Decelerating curve for things that slide or pop in (`ease-drawer`). */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* `animate-skeleton`: Nuxt UI's skeleton pulse in four steps per half cycle, so the browser
+     repaints a few times a cycle instead of every frame (see app/utils/ui-defaults.ts). */
+  --animate-skeleton: skeleton 2.4s steps(4) infinite;
+
+  @keyframes skeleton {
+    0%, 100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.5;
+    }
+  }
+}
+
+/* Shadows for floating surfaces (menus, popovers) and dialogs: a long, soft drop that lifts the
+   surface without a hard edge. Dark mode needs a deeper one to read on a dark page. */
+@layer base {
+  :root {
+    --app-shadow-floating: 0 16px 40px -18px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+    --app-shadow-dialog: 0 24px 64px -24px rgb(0 0 0 / 0.45), 0 2px 8px -2px rgb(0 0 0 / 0.08);
+  }
+
+  .dark {
+    --app-shadow-floating: 0 18px 44px -18px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.04);
+    --app-shadow-dialog: 0 24px 64px -24px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+
+  /* Honour the system's reduced-motion setting everywhere: transitions (hover, press, panels)
+     end at once. Animations are left alone: a loading spinner or an indeterminate progress bar
+     is the only sign that something is under way; looping decorations opt out with
+     `motion-reduce:` themselves (the skeleton does). */
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 /* Headings take the theme's serif (see --font-serif above). In `base` so `font-mono`

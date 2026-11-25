@@ -248,10 +248,12 @@ The section is typed (`DesktopAppConfig` from `@nuxtbuilder/kit`), written to
 
 ### Background mode and tray
 
+Every app runs once: `startMain` takes Electron's single-instance lock before anything else. A
+second launch quits at once, and the running copy gets `second-instance` and shows (or creates)
+its main window. Two copies would each start a server and the plugins over the same stored data.
+
 With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
 
-- It takes Electron's single-instance lock before anything else. A second launch quits at once,
-  and the running copy gets `second-instance` and shows (or creates) its main window.
 - On macOS it hides the Dock icon (`app.dock.hide()`) and shows it only while the main window is
   open (`app.dock.show()` when Open or a second launch brings the window up, then `app.focus`),
   so the window is a regular one in Cmd+Tab. Closing the main window hides the icon again; the
@@ -473,6 +475,40 @@ Settings › Appearance (theme and color mode) is stored by the main process in
   `desktop:set-appearance` IPC channels; invalid payloads are rejected without writing.
 - In a plain browser (`nuxt dev` without Electron) the same settings are kept in `localStorage`
   under `nuxt-desktop:appearance`.
+
+### Application menu
+
+`startMain` installs the application menu (`buildApplicationMenu`, `src/main/app-menu.ts`):
+
+- macOS: the app menu (About, Settings…, Services, Hide, Hide Others, Show All, Quit), then File,
+  Edit, View and Window. Windows and Linux: File (Settings…, Quit), Edit, View, Window.
+- Settings… (`CmdOrCtrl+,`) shows the main window, creating it for a tray app, and sends it
+  `open-settings` on `desktop:menu-action`. The page receives it through the receive-only
+  `window.desktop.onMenuAction`; a command that arrives while the window is still loading waits
+  for the first listener. `@nuxtbuilder/core` opens the Settings modal on it.
+- Edit and Window are Electron's role menus, which also give text fields their copy, paste and
+  undo shortcuts on macOS. View has full screen, plus reload and the developer tools in dev.
+- No zoom: the native window buttons do not follow the page zoom, so the title bar would no
+  longer line up with them.
+
+### Window size and position
+
+The main window reopens where the user left it: `window-state.json` in the same `userData`
+directory holds its last normal bounds and whether it was maximized
+(`src/main/window-state.ts`).
+
+```json
+{ "version": 1, "bounds": { "x": 80, "y": 60, "width": 1280, "height": 820 }, "maximized": false }
+```
+
+- It is written 500 ms after the window stops moving or resizing, and at once when it closes
+  (synchronously, so a quit cannot cut the write short). Writes go through a `.tmp` file and a rename.
+- A minimized window is never saved: macOS and Windows report bogus bounds for it.
+- Saved bounds are used only when the window's title bar can be grabbed: enough of its top strip
+  (100×20 px) lies on a connected display's work area. A window may span two displays or sit a few
+  pixels past an edge (Windows snapped windows). Otherwise, such as after unplugging a monitor, the
+  window opens at the default 1200×800, centered. A maximized window is maximized again right before its first show.
+- A missing or invalid file means the default size. Deleting it resets the window.
 
 Tests: `pnpm test` (vitest) in this package.
 

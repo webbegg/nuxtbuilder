@@ -4,6 +4,7 @@ import channels from '#desktop/channels'
 import { createGuardedInvoke } from './channel-allowlist'
 import { createOnAlertData } from './alert-data'
 import { createOnPush } from './push'
+import { createOnMenuAction } from './menu-action'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
 // promise-based API; never hand the raw `ipcRenderer` to the page.
@@ -24,6 +25,8 @@ const desktop: DesktopApi = {
   onAlertData: createOnAlertData(ipcRenderer),
   // Receive-only: pushes on the declared channels of the plugin whose page is shown.
   onPush: createOnPush(channels, ipcRenderer, () => location.pathname),
+  // Receive-only: the application menu's commands for the page, such as Settings….
+  onMenuAction: createOnMenuAction(ipcRenderer),
   // Local only: the path of a `File` the user dropped or picked; no IPC.
   pathForFile: (file) => webUtils.getPathForFile(file)
 }
