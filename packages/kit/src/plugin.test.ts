@@ -314,6 +314,60 @@ describe('plugin context: Settings → General sections', () => {
   })
 })
 
+describe('plugin context: sidebar navigation items', () => {
+  async function navItemsOf(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    const { nuxt, hook } = fakeNuxt()
+    await plugin({}, nuxt)
+    const items: unknown[] = []
+    for (const [name, listener] of hook.mock.calls) {
+      if (name === 'desktop:nav-items') await listener(items)
+    }
+    return items
+  }
+
+  it('links to the plugin root by default, tagged with the plugin id', async () => {
+    expect(await navItemsOf((ctx) => ctx.addNavItem({ label: 'Notes', icon: 'i-lucide-notebook' }))).toEqual([
+      { id: 'my-notes', label: 'Notes', icon: 'i-lucide-notebook', to: '/my-notes' }
+    ])
+  })
+
+  it('links to a page of the plugin, relative to its page prefix or absolute', async () => {
+    const items = await navItemsOf((ctx) => {
+      ctx.addNavItem({ label: 'Archive', to: 'archive' })
+      ctx.addNavItem({ label: 'Tags', to: '/my-notes/tags' })
+    })
+    expect(items).toEqual([
+      { id: 'my-notes', label: 'Archive', to: '/my-notes/archive' },
+      { id: 'my-notes', label: 'Tags', to: '/my-notes/tags' }
+    ])
+  })
+
+  it('contributes nothing when the plugin adds no item', async () => {
+    expect(await navItemsOf(() => {})).toEqual([])
+  })
+
+  it('rejects a link outside the plugin, naming the plugin', async () => {
+    await expect(navItemsOf((ctx) => ctx.addNavItem({ label: 'Home', to: '/' }))).rejects.toThrowError(
+      /"my-notes".*"\/".*"\/my-notes\/"/
+    )
+    await expect(
+      navItemsOf((ctx) => ctx.addNavItem({ label: 'Up', to: '../other' }))
+    ).rejects.toThrowError(/"my-notes"/)
+  })
+
+  it('rejects an empty label, naming the plugin', async () => {
+    await expect(navItemsOf((ctx) => ctx.addNavItem({ label: ' ' }))).rejects.toThrowError(
+      /"my-notes".*label/
+    )
+  })
+})
+
 describe('plugin context: pages and alert pages', () => {
   type Ctx = Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]
 

@@ -2,7 +2,12 @@ import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
-import type { DesktopMainContribution, DesktopPluginMain, DesktopSettingsSection } from './types'
+import type {
+  DesktopMainContribution,
+  DesktopNavItem,
+  DesktopPluginMain,
+  DesktopSettingsSection
+} from './types'
 
 declare module '@nuxt/schema' {
   interface NuxtHooks {
@@ -23,6 +28,11 @@ declare module '@nuxt/schema' {
      * Settings → General; the collector generates the list the page renders.
      */
     'desktop:general-settings-sections': (sections: DesktopSettingsSection[]) => HookResult
+    /**
+     * Called by the framework's collector. Plugins push their sidebar entries; the
+     * collector generates the list the sidebar and the command palette render.
+     */
+    'desktop:nav-items': (items: DesktopNavItem[]) => HookResult
   }
 }
 
@@ -69,6 +79,13 @@ export function registerMainContribution(
 export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
   nuxt.hook('desktop:tailwind-sources', (sources) => {
     sources.push(dir)
+  })
+}
+
+/** Declares a sidebar entry. */
+export function registerNavItem(nuxt: Pick<Nuxt, 'hook'>, item: DesktopNavItem): void {
+  nuxt.hook('desktop:nav-items', (items) => {
+    items.push(item)
   })
 }
 

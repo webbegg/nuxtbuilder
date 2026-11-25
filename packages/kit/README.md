@@ -20,6 +20,7 @@ export default defineDesktopPlugin({
     ctx.addServerRoute('/api/_my-notes/list', './runtime/server/list')
     ctx.addPage('notes', './runtime/pages/notes.vue') // /my-notes/notes
     ctx.addAlertPage('alert', './runtime/pages/alert.vue') // /my-notes/alert, no app shell
+    ctx.addNavItem({ label: 'Notes', icon: 'i-lucide-notebook', to: 'notes' }) // sidebar + ⌘K
   }
 })
 ```
@@ -37,6 +38,12 @@ export default defineDesktopPlugin({
   build. The page is named after its path (`<id>-notes`); `file` is absolute or relative to `meta.url`.
 - `ctx.addAlertPage(path, file)` is `addPage` for the page an alert window shows (`alerts.open`): the
   same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
+- `ctx.addNavItem({ label, icon?, to? })` adds a nav item: an entry in the app's sidebar (shown
+  when the app turns the sidebar shell on, `appConfig.shell.sidebar`) and a "Go to" command in the
+  ⌘K command palette (always). `to` is a page of the plugin, resolved like `addPage` (`''` or absent
+  is `/<id>`); a path outside the prefix, or an empty label, throws. It pushes `{ id, label, icon?, to }`
+  through the `desktop:nav-items` hook; core collects the items into `#build/desktop/nav-items`, after
+  the built-in Home item, in plugin order.
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.
   `main.entry` is absolute or relative to `meta.url`. The plugin pushes
   `{ id, entry, channels }` (plus `options` when there are any) through the
