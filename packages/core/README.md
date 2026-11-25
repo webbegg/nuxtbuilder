@@ -52,3 +52,51 @@ const dismiss = () => run(async () => useDesktop()?.invoke('plugin:my-plugin:dis
 
 An action that must restart when pressed again, such as a sign-in that replaces the one under
 way, does not go through `run`.
+
+### `useConfirm()`
+
+Asks the user to confirm, in a dialog every window renders once (`<AppConfirmDialog>`, with or
+without the shell). It returns a function that resolves `true` when the user confirms and `false`
+when they dismiss it: Cancel, Escape or a click outside. A question asked while another is shown
+waits its turn.
+
+```ts
+const confirm = useConfirm()
+if (await confirm({
+  title: 'Delete the plan?',
+  description: 'Its tasks go with it.',
+  confirmLabel: 'Delete', // default "Confirm"
+  cancelLabel: 'Keep it', // default "Cancel"
+  color: 'error', // default "primary"
+  icon: 'i-lucide-trash-2'
+})) await remove()
+```
+
+Enter answers the focused button: Confirm for a plain question, Cancel when `color` is `error`,
+so a destructive action never happens by accident.
+
+### `useNotify()`
+
+Toasts that look the same everywhere, through Nuxt UI's `useToast()`:
+
+| Call | Toast |
+| --- | --- |
+| `error(title, cause?)` | What failed and why. The why drops the `Error invoking remote method '…': Error:` wrapper of an error from the main process, and a Copy error action copies `title: why`. |
+| `success(title, description?)` | A check mark. |
+| `info(title, description?)` | An info icon. |
+
+### `useDelayedLoading(loading, options?)`
+
+Whether to show a loading state for `loading` (a ref or a getter), without flicker: only once the
+load has run for `delay` (150 ms), and then for at least `minimum` (400 ms). A quick load shows
+nothing at all. Pair it with Nuxt UI's `USkeleton` or `UEmpty`:
+
+```vue
+<script setup lang="ts">
+const showSkeleton = useDelayedLoading(() => plans.value === undefined)
+</script>
+
+<template>
+  <USkeleton v-if="showSkeleton" class="h-4 w-40" />
+</template>
+```

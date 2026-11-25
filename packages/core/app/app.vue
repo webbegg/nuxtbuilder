@@ -15,6 +15,7 @@ const route = useRoute()
 <template>
   <UApp v-if="route.meta.shell === false">
     <NuxtPage />
+    <AppConfirmDialog />
   </UApp>
   <AppShell v-else>
     <NuxtPage />
