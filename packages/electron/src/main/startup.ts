@@ -73,6 +73,8 @@ export interface StartupDeps {
    * the window is in Cmd+Tab; closed, the app lives in the tray only.
    */
   dock: { hide(): void; show(): void }
+  /** Shows a count on the app icon (Electron's `app.setBadgeCount`); 0 takes it off. */
+  setBadgeCount: (count: number) => void
   /** Calls `listener` whenever the main window closes. */
   onMainWindowClosed: (listener: () => void) => void
   /** The host's single system tray, registered in background mode. */
@@ -279,6 +281,9 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     renderTray()
     registered.onTrayChange(renderTray)
   }
+
+  // The plugins' total count on the app icon, re-shown whenever a plugin changes its own.
+  registered.onBadgeChange(() => deps.setBadgeCount(registered.badgeCount()))
 
   // Another launch of the app: bring up the running copy's main window instead.
   app.on('second-instance', openMainWindow)

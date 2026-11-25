@@ -98,6 +98,13 @@ A plugin's lasting sign-in to an OAuth provider, kept by `createOAuthSession` on
 `ctx.signIn`: the stored refresh token, the current access token and the account state.
 _Avoid_: Login, auth, token store
 
+### App icon
+
+**Badge count**:
+A plugin's count on the app icon (`ctx.badge`), such as approvals waiting on the user. The icon
+shows the total of every plugin's count.
+_Avoid_: Unread count, notification count, dock count
+
 ### Tray
 
 **Tray part**:

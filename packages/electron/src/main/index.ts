@@ -394,6 +394,8 @@ app.whenReady().then(async () => {
       // Showing the icon is asynchronous; bring the app forward once it is a regular app again.
       show: () => void app.dock?.show().then(() => app.focus({ steal: true }))
     },
+    // Linux shows it only in a launcher that supports counts; Windows has no app-icon count.
+    setBadgeCount: (count) => void app.setBadgeCount(count),
     onMainWindowClosed: (listener) => mainWindowClosedListeners.push(listener),
     tray: { create: createTray },
     powerMonitor,

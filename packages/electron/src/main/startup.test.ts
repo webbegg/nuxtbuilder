@@ -216,6 +216,7 @@ function setup(options: SetupOptions = {}): Ctx {
       hide: vi.fn(() => calls.push('dock.hide')),
       show: vi.fn(() => calls.push('dock.show'))
     },
+    setBadgeCount: vi.fn((count: number) => calls.push(`badge:${count}`)),
     onMainWindowClosed: vi.fn((listener: Listener) => {
       listeners['mainWindow:closed'] = listener
     }),
@@ -1148,6 +1149,28 @@ describe('startup: plugin clock-change hooks', () => {
     quitNow(ctx)
     await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalled())
     expect(ctx.clock.watching()).toBe(false)
+  })
+})
+
+describe('startup: badge', () => {
+  it("shows the plugins' total count on the app icon, with or without background mode", async () => {
+    for (const desktop of [{}, BACKGROUND]) {
+      const badges: Record<string, DesktopMainContext['badge']> = {}
+      const ctx = await started({
+        desktop,
+        plugins: ['a', 'b'].map((id) => plugin(id, ({ badge }) => void (badges[id] = badge)))
+      })
+
+      badges.a?.set(2)
+      badges.b?.set(1)
+      badges.a?.clear()
+
+      expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([
+        'badge:2',
+        'badge:3',
+        'badge:1'
+      ])
+    }
   })
 })
 

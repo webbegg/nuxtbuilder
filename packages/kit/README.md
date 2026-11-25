@@ -99,6 +99,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `secrets` | `DesktopSecrets`: `get`, `set` and `delete` of string values in the plugin's own namespace, encrypted with the OS keychain. `set` rejects when encryption is unavailable |
 | `storage` | `DesktopStorage`: `get`, `set` and `delete` of plain (unencrypted) JSON values in the plugin's own namespace, for state that is not secret. `get` resolves with a fresh copy |
 | `alerts.open(route, data, options?)` / `alerts.update(data)` / `alerts.close()` | `DesktopAlerts`: the plugin's single alert window (frameless, above full-screen apps, on every workspace, on the display under the cursor, shown without focus). `open` reuses an open alert and throws for a route that is not an app path or is outside the plugin's pages (`/<id>` and below). `options` (`DesktopAlertOptions`) apply when the alert opens (an open alert keeps its mode and size): `{ width, height }` sets the window size in pixels (`DesktopAlertSize`; each dimension left out is the default 420 × 360, the host keeps it within 280–960 wide and 160–800 high, and a dimension that is not a finite number throws); `{ fullscreen: true }` covers the whole display under the cursor, the macOS menu bar included, with a transparent window over a native blur of the desktop (macOS vibrancy, Windows acrylic, none on Linux), so the page paints its own translucent background; a `fullscreen` that is not a boolean, or a width or height given with it, throws. The page receives the data of `open` and every `update` through `window.desktop.onAlertData`, even when it subscribes after the data was sent, and may also read it through a plugin channel (core: `useAlertData` does both) |
+| `badge.set(count)` / `badge.clear()` | `DesktopBadge`: the plugin's own count on the app icon (the macOS Dock badge, or a Linux launcher's count; Windows shows none), such as approvals waiting on the user. The icon shows the total of every plugin's count, and nothing at 0. `checkBadgeCount` is the check behind it: anything but a non-negative integer throws. A background app's Dock icon, and so its badge, shows only while its main window is open. The fake keeps the last count in `badgeCount` |
 | `notify({ title, body?, onClick? })` | `DesktopNotification`: shows an OS notification and returns `true`, or `false` without showing it while the user has turned off Desktop notifications (Settings → Notifications) or the system cannot show them. `onClick` runs in the main process on a click; a failure is logged. `checkDesktopNotification` is the check behind it: an empty `title`, a `body` that is not a string and an `onClick` that is not a function throw. The fake records shown notifications in `notifications` and shows none while `notificationsEnabled` is `false` |
 | `openExternal(url)` | Opens an `http(s)` URL in the system browser; rejects for any other URL |
 | `dataDirectory` | The absolute path of the plugin's own data directory, `<userData>/plugin-data/<plugin id>`, for files it keeps (caches, worktrees...). The host creates it, readable by the user only, before `register` runs and keeps its contents across runs; no other plugin gets the same one |
@@ -107,7 +108,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none), typed `DesktopPluginOptionValues` (`Readonly<Record<string, unknown>>`, exported by `@nuxtbuilder/kit` and `@nuxtbuilder/kit/main`). Check each value's type before using it |
 
 `handle` and the `on*` hooks may only be called while `register` runs; `push`, `tray`, `alerts`,
-`notify`, `openExternal`, `signIn`, `secrets`, `storage`, `dataDirectory`, `pickFolder` and `options` work
+`badge`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`, `dataDirectory`, `pickFolder` and `options` work
 at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
@@ -255,7 +256,7 @@ try {
 A `DesktopMainContext` for a plugin's main-module tests, with no test runner or Electron
 dependency. It works in memory and records the registered `handlers` and `hooks`, the
 `pushed` events in order (`{ channel, data }`, `data` a structured clone, so data that cannot be
-cloned throws as on the host), the last `trayItems`, the open `alert` (with its `size` and `fullscreen` when they were given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
+cloned throws as on the host), the last `trayItems` and `badgeCount`, the open `alert` (with its `size` and `fullscreen` when they were given), `openedUrls`, `secretValues` and `storedValues`; `signIn` rejects
 unless given, `pickFolder` answers from the `folderPicks` queue a test fills (`undefined`, a
 cancel, once it is empty), `dataDirectory` is a path that does not exist unless given
 (`fakeDesktopMainContext({ dataDirectory: tmp })`, such as a folder from `mkdtemp`, to let the

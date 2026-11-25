@@ -70,6 +70,19 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.notifications).toEqual([{ title: 'New ticket', body: 'ABC-1' }])
   })
 
+  it('records the badge count, 0 once cleared, and refuses a count the host would refuse', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(ctx.badgeCount).toBe(0)
+    ctx.badge.set(3)
+    expect(ctx.badgeCount).toBe(3)
+    ctx.badge.clear()
+    expect(ctx.badgeCount).toBe(0)
+
+    expect(() => ctx.badge.set(-1)).toThrow('Badge count must be a non-negative integer')
+    expect(() => ctx.badge.set(1.5)).toThrow('Badge count must be a non-negative integer')
+    expect(ctx.badgeCount).toBe(0)
+  })
+
   it('throws for a notification the host would refuse', () => {
     const ctx = fakeDesktopMainContext()
     expect(() => ctx.notify({ title: '' })).toThrow('Notification title must be a non-empty string')

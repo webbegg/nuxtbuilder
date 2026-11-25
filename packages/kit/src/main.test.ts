@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { checkDesktopNotification, defineDesktopMain } from './main'
+import { checkBadgeCount, checkDesktopNotification, defineDesktopMain } from './main'
 import { fakeDesktopMainContext } from './testing'
 
 describe('defineDesktopMain', () => {
@@ -71,6 +71,18 @@ describe('defineDesktopMain', () => {
     expect(alerts.update).toHaveBeenCalledWith({ greeting: 'hello' })
     expect(ctx.openedUrls).toEqual(['https://example.com'])
     expect(alerts.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('checkBadgeCount', () => {
+  it('accepts 0 and positive integers', () => {
+    for (const count of [0, 1, 99, 1000]) expect(() => checkBadgeCount(count)).not.toThrow()
+  })
+
+  it('refuses anything else', () => {
+    for (const count of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '3', undefined, null]) {
+      expect(() => checkBadgeCount(count)).toThrow('Badge count must be a non-negative integer')
+    }
   })
 })
 
