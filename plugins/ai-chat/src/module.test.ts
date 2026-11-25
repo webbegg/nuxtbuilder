@@ -60,6 +60,15 @@ describe('ai-chat plugin module', () => {
 
     expect(kit.extendPages).not.toHaveBeenCalled()
     expect(await collect('desktop:general-settings-sections')).toHaveLength(1)
+    expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:nav-items')
+  })
+
+  it('adds a Chat nav item linking to the chat page', async () => {
+    await aiChat({}, nuxt)
+
+    expect(await collect('desktop:nav-items')).toEqual([
+      { id: 'ai-chat', label: 'Chat', icon: 'i-lucide-message-circle', to: '/ai-chat' }
+    ])
   })
 
   it('adds a Settings → General section backed by a component file that exists', async () => {

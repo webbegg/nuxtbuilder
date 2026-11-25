@@ -3,7 +3,7 @@ import { basename, join, resolve } from 'node:path'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { IconUsageScanner } from '@nuxt/icon/utils'
 import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
-import { assertValidContributions } from './contributions'
+import { assertUniqueNavItems, assertValidContributions } from './contributions'
 import {
   renderAppConfig,
   renderChannels,
@@ -69,6 +69,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     const collectNavItems = () => collectedNavItems ??= (async () => {
       const items: DesktopNavItem[] = []
       await nuxt.callHook('desktop:nav-items', items)
+      assertUniqueNavItems(items)
       return items
     })()
 
@@ -88,6 +89,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     // makes an invalid contribution (for example a duplicate channel) fail the build.
     nuxt.hook('modules:done', async () => {
       await collect()
+      await collectNavItems()
     })
 
     // The Electron build always reads these from `<rootDir>/.nuxt/desktop`, but `nuxt build` moves

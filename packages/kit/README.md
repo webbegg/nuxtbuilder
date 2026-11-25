@@ -41,7 +41,10 @@ export default defineDesktopPlugin({
 - `ctx.addNavItem({ label, icon?, to? })` adds a nav item: an entry in the app's sidebar (shown
   when the app turns the sidebar shell on, `appConfig.shell.sidebar`) and a "Go to" command in the
   ⌘K command palette (always). `to` is a page of the plugin, resolved like `addPage` (`''` or absent
-  is `/<id>`); a path outside the prefix, or an empty label, throws. It pushes `{ id, label, icon?, to }`
+  is `/<id>`); a path outside the prefix, an empty label or an icon that is not a string throws.
+  The label is trimmed. Two items linking to the same page, from any plugins, fail the build. An
+  item is active on its page and the pages below it, unless another item links below it. The icon
+  name must appear literally in the plugin's files: the client icon bundle is built from a scan. It pushes `{ id, label, icon?, to }`
   through the `desktop:nav-items` hook; core collects the items into `#build/desktop/nav-items`, after
   the built-in Home item, in plugin order.
 - `main.channels` must be `plugin:<id>:<name>` (name `/^[a-z][a-zA-Z0-9-]*$/`), no duplicates.

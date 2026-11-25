@@ -180,12 +180,16 @@ function createContext(
     },
     addPage: (path, file) => addPluginPage(path, file),
     addAlertPage: (path, file) => addPluginPage(path, file, { shell: false }),
-    addNavItem({ label, icon, to = '' }) {
+    addNavItem(item) {
+      const { label, icon, to = '' } = item ?? ({} as Partial<typeof item>)
       if (typeof label !== 'string' || label.trim() === '') {
-        throw new Error(`Plugin "${id}": a sidebar item needs a label.`)
+        throw new Error(`Plugin "${id}": a nav item needs a label.`)
+      }
+      if (icon !== undefined && (typeof icon !== 'string' || icon === '')) {
+        throw new Error(`Plugin "${id}": nav item "${label}" has an icon that is not an icon name.`)
       }
       const { full } = resolvePagePath(to)
-      registerNavItem(nuxt, { id, label, ...(icon && { icon }), to: full })
+      registerNavItem(nuxt, { id, label: label.trim(), ...(icon && { icon }), to: full })
     }
   }
 }

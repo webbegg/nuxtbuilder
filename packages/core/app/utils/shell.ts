@@ -18,11 +18,21 @@ export interface NavItemData {
   to: string
 }
 
-/** The sidebar's entries: Home, then the plugins' nav items in plugin order. */
+/**
+ * The sidebar's entries: Home, then the plugins' nav items in plugin order. An item is active
+ * on its page and the pages below it, unless another item links below it: then it is active on
+ * its own page only, so two entries never light up together.
+ */
 export function shellNavLinks(items: readonly NavItemData[]): ShellNavLink[] {
+  const hasItemBelow = (to: string) => items.some(other => other.to.startsWith(`${to}/`))
   return [
     { label: 'Home', icon: 'i-lucide-house', to: '/', exact: true },
-    ...items.map(({ label, icon, to }) => ({ label, ...(icon && { icon }), to }))
+    ...items.map(({ label, icon, to }) => ({
+      label,
+      ...(icon && { icon }),
+      to,
+      ...(hasItemBelow(to) && { exact: true })
+    }))
   ]
 }
 

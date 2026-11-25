@@ -9,9 +9,14 @@ describe('shellNavLinks', () => {
   it('puts Home first, matched exactly, then the plugin items in order', () => {
     expect(shellNavLinks([notes, archive])).toEqual([
       { label: 'Home', icon: 'i-lucide-house', to: '/', exact: true },
-      { label: 'Notes', icon: 'i-lucide-notebook', to: '/notes' },
+      { label: 'Notes', icon: 'i-lucide-notebook', to: '/notes', exact: true },
       { label: 'Archive', to: '/notes/archive' }
     ])
+  })
+
+  it('matches an item by prefix unless another item lives below it', () => {
+    // /notes stays active on /notes/42 unless /notes/archive has its own entry.
+    expect(shellNavLinks([notes])[1]).toEqual({ label: 'Notes', icon: 'i-lucide-notebook', to: '/notes' })
   })
 })
 

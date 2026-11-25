@@ -366,6 +366,21 @@ describe('plugin context: sidebar navigation items', () => {
       /"my-notes".*label/
     )
   })
+
+  it('rejects a missing item or a non-string icon, naming the plugin', async () => {
+    await expect(
+      navItemsOf((ctx) => ctx.addNavItem(undefined as never))
+    ).rejects.toThrowError(/"my-notes".*label/)
+    await expect(
+      navItemsOf((ctx) => ctx.addNavItem({ label: 'Notes', icon: 42 as never }))
+    ).rejects.toThrowError(/"my-notes".*icon/)
+  })
+
+  it('trims the label', async () => {
+    expect(await navItemsOf((ctx) => ctx.addNavItem({ label: '  Notes ' }))).toEqual([
+      { id: 'my-notes', label: 'Notes', to: '/my-notes' }
+    ])
+  })
 })
 
 describe('plugin context: pages and alert pages', () => {
