@@ -10,6 +10,28 @@ describe('renderMarkdown', () => {
     ])
   })
 
+  // marked ends a raw HTML block at a blank line: split up, the wrapper would lose its content.
+  it('keeps raw HTML that spans blank lines in one block, with what it wraps', () => {
+    const blocks = renderMarkdown('Intro\n\n<details>\n<summary>More</summary>\n\nbody\n\n</details>\n\n```ts\na\n```')
+
+    expect(blocks).toEqual([
+      { kind: 'html', html: expect.stringMatching(/^<p>Intro<\/p>\n<details>\s*<summary>More<\/summary>\s*<p>body<\/p>\s*<\/details>/) },
+      { kind: 'code', code: 'a', lang: 'ts' }
+    ])
+  })
+
+  it('drops a script or style block that spans blank lines with its text', () => {
+    const html = renderMarkdown('<script>\n\nalert(1)\n\n</script>\n\n<style>\n\nbody { display: none }\n\n</style>')
+      .map(block => (block.kind === 'html' ? block.html : ''))
+      .join('')
+
+    expect(html).not.toMatch(/<script|<style|alert|display/)
+  })
+
+  it('renders nothing for a text of link definitions only', () => {
+    expect(renderMarkdown('[d]: https://example.com')).toEqual([])
+  })
+
   it('resolves a reference link whose definition comes later', () => {
     expect(renderMarkdown('See [docs][d].\n\n[d]: https://example.com')).toEqual([
       {
@@ -167,6 +189,13 @@ describe('createMarkdownRenderer', () => {
     const [first] = render('See [docs][d].\n\nMore\n\n[d]: https://example.com')
 
     expect(first).toEqual({ kind: 'html', html: expect.stringContaining('href="https://example.com"') })
+  })
+
+  it('renders the blocks of a text edited in the middle again', () => {
+    const render = createMarkdownRenderer()
+    render('A\n\nB\n\nC')
+
+    expect(render('A\n\nX\n\nC')).toEqual(renderMarkdown('A\n\nX\n\nC'))
   })
 
   it('forgets the blocks the text no longer has', () => {

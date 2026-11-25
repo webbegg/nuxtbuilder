@@ -128,25 +128,35 @@ export function createMarkdownRenderer(
     rendered = new Map()
     renderedLinks = links
 
-    const html = (token: Token): string => {
-      const known = rendered.get(token.raw) ?? previous.get(token.raw)
-      if (known !== undefined) return known
-      return sanitize(marked.parser(Object.assign([token], { links: tokens.links }) as TokensList))
-    }
+    // marked ends a raw HTML block at a blank line, so a wrapper such as `<details>` may close
+    // tokens later: a text with raw HTML keeps each run of prose between code blocks together.
+    const grouped = tokens.some(token => token.type === 'html' && token.block)
 
     const blocks: MarkdownBlock[] = []
+    let prose: Token[] = []
+    const flushProse = (): void => {
+      if (prose.length === 0) return
+      const source = prose.map(token => token.raw).join('')
+      const html = rendered.get(source) ?? previous.get(source)
+        ?? sanitize(marked.parser(Object.assign(prose, { links: tokens.links }) as TokensList))
+      rendered.set(source, html)
+      // A link definition renders nothing.
+      if (html !== '') blocks.push({ kind: 'html', html })
+      prose = []
+    }
+
     for (const token of tokens) {
       if (token.type === 'code') {
+        flushProse()
         // The info string's first word is the language: "ts title=a.ts" → "ts".
         const lang = (token.lang as string | undefined)?.trim().split(/\s+/)[0]?.toLowerCase()
         blocks.push({ kind: 'code', code: token.text as string, ...(lang ? { lang } : {}) })
       } else if (token.type !== 'space') {
-        const block = html(token)
-        rendered.set(token.raw, block)
-        // A link definition renders nothing.
-        if (block !== '') blocks.push({ kind: 'html', html: block })
+        prose.push(token)
+        if (!grouped) flushProse()
       }
     }
+    flushProse()
     return blocks
   }
 }
