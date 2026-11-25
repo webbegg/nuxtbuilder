@@ -29,7 +29,14 @@ interface Pending {
 
 export type PendingApprovals = ReturnType<typeof createPendingApprovals>
 
-export function createPendingApprovals({ newId = randomUUID }: { newId?: () => string } = {}) {
+export function createPendingApprovals({
+  newId = randomUUID,
+  onCountChange = () => {}
+}: {
+  newId?: () => string
+  /** Called with how many requests wait whenever one starts or settles, such as for a badge. */
+  onCountChange?: (count: number) => void
+} = {}) {
   const pending = new Map<string, Pending>()
 
   /** Settles `requestId` with `result`; does nothing once it has settled. */
@@ -37,6 +44,7 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
     const request = pending.get(requestId)
     if (!request) return
     pending.delete(requestId)
+    onCountChange(pending.size)
     request.release()
     request.resolve(result)
     try {
@@ -84,6 +92,7 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
             emit,
             release: () => signal.removeEventListener('abort', onAbort)
           })
+          onCountChange(pending.size)
           try {
             if (questions) {
               emit({ type: 'question-request', requestId, toolUseId: toolUseID, questions })
