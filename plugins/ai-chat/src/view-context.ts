@@ -37,8 +37,9 @@ const randomBoundary = (): string =>
  * app says they see, between two `VIEW-<boundary>` lines and marked as information. A page can
  * show what anyone wrote (an event, an issue...), so the boundary is drawn for each turn
  * (`boundary` is for tests), and never one the context holds: the page cannot end the block.
- * Only a chat with no tools gets it (see the engine), so the text can make Claude say things,
- * never do them.
+ * Only a chat with no folder gets it (see the engine). Its only tools are the app's actions, and
+ * every one that changes something waits for the user's approval, so the text can make Claude
+ * read and propose, never change anything on its own.
  */
 export function contextSystemPrompt(context: string, boundary = randomBoundary()): string {
   let mark = boundary

@@ -1,4 +1,5 @@
-// The approvals and questions a linked chat's turns are waiting on, in the main process: each
+// The approvals and questions a chat's turns are waiting on, in the main process (a linked chat's
+// Claude Code tools, and the app's actions that change something): each
 // tool call the SDK asks about (`canUseTool`) waits here until the user allows or denies it,
 // answers or dismisses the question, or the turn stops. Each settles exactly once.
 import { randomUUID } from 'node:crypto'

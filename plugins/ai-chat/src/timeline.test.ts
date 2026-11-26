@@ -199,6 +199,11 @@ describe('toolLabel', () => {
     expect(toolLabel({ name: 'Mystery', input: {} })).toBe('Mystery')
     expect(toolLabel({ name: 'Mystery', input: null })).toBe('Mystery')
   })
+
+  it('names an app action by its plugin and name, whatever its input', () => {
+    expect(toolLabel({ name: 'mcp__app__tasks__add', input: { description: 'Ship it' } })).toBe('tasks: add')
+    expect(toolLabel({ name: 'mcp__app__google-calendar__agenda', input: {} })).toBe('google-calendar: agenda')
+  })
 })
 
 describe('toolDetail', () => {

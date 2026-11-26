@@ -79,8 +79,16 @@ export function summarizeTools(tools: readonly Pick<ToolCall, 'name'>[]): string
 const inputOf = (tool: ToolLike): Record<string, unknown> =>
   typeof tool.input === 'object' && tool.input !== null ? (tool.input as Record<string, unknown>) : {}
 
-/** The most useful input of a tool call (its command, file, pattern…), or else its name. */
+/** `mcp__app__<plugin id>__<name>`: one of the app's actions (see `app-tools.ts`). */
+const APP_ACTION = /^mcp__app__([a-z0-9-]+)__(.+)$/
+
+/**
+ * The most useful input of a tool call (its command, file, pattern…), or else its name. An app
+ * action reads as `<plugin id>: <name>`: its input holds the action's own fields.
+ */
 export function toolLabel(tool: ToolLike): string {
+  const action = APP_ACTION.exec(tool.name)
+  if (action) return `${action[1]}: ${action[2]}`
   const input = inputOf(tool)
   const label =
     input.command ??

@@ -1,6 +1,6 @@
 // Linking a folder to a chat: the channels and what travels on them, shared by the main
 // module and the chat page, so it stays free of Nuxt, Node and Electron imports. A new chat is
-// unlinked (no tools, no folder); a linked chat runs in its folder with Claude Code's tools,
+// unlinked (no folder, only the app's actions); a linked chat runs in its folder with Claude Code's tools,
 // in the access mode the user picked, and asks before each action that mode doesn't allow.
 import { ACCESS_MODES, isAccessMode, type AccessMode } from './access'
 import { isChatId } from './chat'

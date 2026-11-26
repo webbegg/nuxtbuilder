@@ -23,7 +23,8 @@
     "@nuxtbuilder/kit": "workspace:*",
     "dompurify": "3.4.17",
     "marked": "18.1.2",
-    "shiki": "4.5.0"
+    "shiki": "4.5.0",
+    "zod": "4.6.5"
   },
   "peerDependencies": {
     "nuxt": "^4.1.0"

@@ -549,7 +549,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
           title="Chat with Claude"
           :description="link
             ? `Claude works in ${workingFolderOf(link)} and asks before each action its access mode doesn't allow.`
-            : 'This chat has no tools and no folder: Claude only reads what you write. Link a folder to let it work there.'"
+            : 'This chat has no folder: Claude reads what you write and uses the app\'s actions, asking before any change. Link a folder to let it work there.'"
           class="flex-1"
         />
       </UContainer>

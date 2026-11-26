@@ -23,6 +23,7 @@ import type { ChatLink } from './linking'
 import type { PendingApprovals } from './pending-approvals'
 import { workingFolderOf } from './workspace'
 import { snapshot, turnChanges } from './checkpoint'
+import { APP_SERVER, appToolName, appToolPermission, type AppToolSet } from './app-tools'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -94,8 +95,13 @@ export interface ChatEngineDependencies {
   sessions: ChatSessions
   /** The folder linked to each chat, if any (see `chat-history.ts`). */
   links: ChatLinks
-  /** The approvals and questions the turns of linked chats wait on. */
+  /** The approvals and questions the turns wait on. */
   approvals: PendingApprovals
+  /**
+   * The app's actions as tools for a turn of a chat with no folder (see `app-tools.ts`), or
+   * `undefined` when the app has none; left out when the plugin does not fill the assistant panel.
+   */
+  appTools?: () => AppToolSet | undefined
   /** How long `ask` waits for an answer, in milliseconds; 3 minutes when unset. */
   askDeadlineMs?: number
 }
@@ -127,22 +133,36 @@ export function createChatEngine({
   sessions,
   links,
   approvals,
+  appTools = () => undefined,
   askDeadlineMs = ASK_DEADLINE_MS
 }: ChatEngineDependencies) {
   /** Where the SDK keeps its local copy of each transcript (`CLAUDE_CONFIG_DIR`). */
   const configDirectory = claudeConfigFolder(dataDirectory)
 
   /**
-   * The SDK options of an unlinked chat: no tools, and an empty folder of its own as the
-   * working directory, so it never runs in the app's working directory.
+   * The SDK options of an unlinked chat: none of Claude Code's tools, and an empty folder of its
+   * own as the working directory, so it never runs in the app's working directory. The app's
+   * actions, if any, are its only tools: the read-only ones run, the others wait for the user's
+   * approval through `canUseTool`.
    */
-  async function unlinkedOptions(chatId: string, apiKey: string | undefined): Promise<Options> {
+  async function unlinkedOptions(
+    chatId: string,
+    apiKey: string | undefined,
+    ask: NonNullable<Options['canUseTool']>
+  ): Promise<Options> {
     const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
+    const app = appTools()
     return {
       cwd,
       tools: [],
+      ...(app && {
+        mcpServers: { [APP_SERVER]: app.server },
+        allowedTools: app.actions.filter((action) => action.readOnly).map((action) => appToolName(action.id)),
+        permissionMode: 'default',
+        canUseTool: appToolPermission(app.actions, ask)
+      }),
       env: agentEnvironment(apiKey, configDirectory),
       // Neither the user's nor a folder's Claude settings apply.
       settingSources: [],
@@ -241,13 +261,15 @@ export function createChatEngine({
       apiKey = await readApiKey()
       errors = createTurnErrorExplainer(apiKey === undefined ? 'claude-code' : 'api-key')
       const link = await links.linkOf(chatId)
-      // A linked chat has tools: text a page shows, which others may have written, must not steer them.
+      // A linked chat has tools that run in its access mode, some without asking: text a page
+      // shows, which others may have written, must not steer them.
       if (link && context !== undefined) {
         throw new Error('The page context goes only with a chat that has no folder.')
       }
+      const ask = approvals.canUseTool(chatId, emitEvent)
       const options = link
-        ? await linkedOptions(link, apiKey, approvals.canUseTool(chatId, emitEvent))
-        : await unlinkedOptions(chatId, apiKey)
+        ? await linkedOptions(link, apiKey, ask)
+        : await unlinkedOptions(chatId, apiKey, ask)
       if (controller.signal.aborted) return 'stopped'
 
       // The chat's saved session, so the agent keeps its context.

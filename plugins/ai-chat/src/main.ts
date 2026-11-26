@@ -36,6 +36,8 @@ import { workingFolderOf } from './workspace'
 import { registerMentionChannels } from './mention-channels'
 import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
+import { appToolSet } from './app-tools'
+import { openActions } from './app-actions'
 
 export type { AgentQuery } from './engine'
 
@@ -70,7 +72,7 @@ export interface AiChatMainDependencies {
  * chat's turns through the Claude Agent SDK and pushes their events to the chat page.
  */
 export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStart, onStop, secrets, storage, push, dataDirectory, pickFolder, badge }) => {
+  defineDesktopMain(({ handle, onStart, onStop, secrets, storage, push, dataDirectory, pickFolder, badge, addAction, assistant }) => {
     const readApiKey = () => secrets.get(API_KEY_SECRET)
     // The models the key can use: listed again once the key changes.
     const models = createModelCatalog({ query, dataDirectory, readApiKey })
@@ -98,7 +100,11 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     // Every chat is saved in the plugin's storage (see `chat-history.ts`).
     const history = createChatHistory({ storage, dataDirectory })
 
-    // The approvals and questions the turns of linked chats wait on, counted on the app icon:
+    // As the plugin that fills the assistant panel, it runs the app's actions in a chat with no
+    // folder, and adds its own: showing a page or Settings (ADR 0009).
+    if (assistant) for (const action of openActions(assistant)) addAction(action)
+
+    // The approvals and questions the turns wait on, counted on the app icon:
     // a turn waits on the user there even while the window is in the background.
     const approvals = createPendingApprovals({ onCountChange: (count) => badge.set(count) })
 
@@ -112,6 +118,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       links: history,
       approvals,
       readApiKey,
+      ...(assistant && { appTools: () => appToolSet(assistant) }),
       emit: (chatId, event) => {
         if (event.type === 'files-changed') turnSnapshots.add(chatId, event.from, event.to)
         push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)

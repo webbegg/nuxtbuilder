@@ -1,0 +1,153 @@
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
+import type { DesktopActionInfo, DesktopAssistant } from '@nuxtbuilder/kit/main'
+import {
+  APP_SERVER,
+  appToolDefinitions,
+  appToolName,
+  appToolPermission,
+  appToolResult,
+  appToolSet,
+  MAX_RESULT_LENGTH
+} from './app-tools'
+
+const info = (id: string, extra: Partial<DesktopActionInfo> = {}): DesktopActionInfo => {
+  const [pluginId, name] = id.split('__') as [string, string]
+  return {
+    id,
+    pluginId,
+    name,
+    description: `Does ${name}.`,
+    readOnly: false,
+    input: z.object({ title: z.string() }),
+    ...extra
+  }
+}
+
+const LIST = info('tasks__list', { title: 'List the tasks', readOnly: true, input: z.object({}) })
+const ADD = info('tasks__add', { title: 'Add a task' })
+
+const fakeAssistant = (
+  actions: DesktopActionInfo[],
+  runAction: DesktopAssistant['runAction'] = vi.fn(async () => ({ ok: true }))
+): DesktopAssistant => ({
+  actions: () => actions,
+  runAction,
+  pages: [],
+  settingsSections: [],
+  open: () => true
+})
+
+const OPTIONS = { signal: new AbortController().signal, toolUseID: 'tool-1' } as Parameters<CanUseTool>[2]
+
+describe('appToolName', () => {
+  it('is the action id under the app server', () => {
+    expect(APP_SERVER).toBe('app')
+    expect(appToolName('tasks__add')).toBe('mcp__app__tasks__add')
+  })
+})
+
+describe('appToolResult', () => {
+  it('gives the result to the model as JSON text', () => {
+    expect(appToolResult({ tasks: [{ title: 'Ship' }] })).toEqual({
+      content: [{ type: 'text', text: '{"tasks":[{"title":"Ship"}]}' }]
+    })
+  })
+
+  it('says null for an action that returns nothing', () => {
+    expect(appToolResult(undefined).content[0]!.text).toBe('null')
+  })
+
+  it(`cuts a result longer than ${MAX_RESULT_LENGTH} characters, and says so`, () => {
+    const text = appToolResult({ text: 'x'.repeat(MAX_RESULT_LENGTH * 2) }).content[0]!.text
+    expect(text.length).toBeLessThan(MAX_RESULT_LENGTH + 200)
+    expect(text).toMatch(/cut at 20000 characters/)
+  })
+
+  it('reports a result that is not JSON as a failure', () => {
+    const cyclic: Record<string, unknown> = {}
+    cyclic.self = cyclic
+    expect(appToolResult(cyclic)).toMatchObject({ isError: true })
+  })
+})
+
+describe('appToolDefinitions', () => {
+  it('makes one tool per action, with its id, description, shape and read-only hint', () => {
+    const [list, add] = appToolDefinitions(fakeAssistant([LIST, ADD]), [LIST, ADD])
+    expect(list).toMatchObject({ name: 'tasks__list', annotations: { readOnlyHint: true, title: 'List the tasks' } })
+    expect(list!.description).toContain('Does list.')
+    expect(add!.inputSchema).toBe(ADD.input.shape)
+    expect(add!.annotations).toMatchObject({ readOnlyHint: false })
+  })
+
+  it('runs the action through the host and answers its result', async () => {
+    const runAction = vi.fn(async () => ({ added: 'Ship' }))
+    const [, add] = appToolDefinitions(fakeAssistant([LIST, ADD], runAction), [LIST, ADD])
+    await expect(add!.handler({ title: 'Ship' }, {})).resolves.toEqual({
+      content: [{ type: 'text', text: '{"added":"Ship"}' }]
+    })
+    expect(runAction).toHaveBeenCalledWith('tasks__add', { title: 'Ship' })
+  })
+
+  it('answers a failing action with its message, as a tool error', async () => {
+    const runAction = vi.fn(async () => {
+      throw new Error('The task list is full.')
+    })
+    const [, add] = appToolDefinitions(fakeAssistant([LIST, ADD], runAction), [LIST, ADD])
+    await expect(add!.handler({ title: 'Ship' }, {})).resolves.toEqual({
+      content: [{ type: 'text', text: 'The task list is full.' }],
+      isError: true
+    })
+  })
+})
+
+describe('appToolSet', () => {
+  it('is undefined when the app has no actions', () => {
+    expect(appToolSet(fakeAssistant([]))).toBeUndefined()
+  })
+
+  it('serves the actions on an SDK MCP server named app', () => {
+    const set = appToolSet(fakeAssistant([LIST, ADD]))!
+    expect(set.server).toMatchObject({ type: 'sdk', name: 'app' })
+    expect(set.actions).toEqual([LIST, ADD])
+  })
+})
+
+describe('appToolPermission', () => {
+  it('allows a read-only action without asking', async () => {
+    const ask = vi.fn<CanUseTool>()
+    const permission = appToolPermission([LIST, ADD], ask)
+    await expect(permission('mcp__app__tasks__list', { a: 1 }, OPTIONS)).resolves.toEqual({
+      behavior: 'allow',
+      updatedInput: { a: 1 }
+    })
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('asks the user before an action that changes something, naming it', async () => {
+    const ask = vi.fn<CanUseTool>(async () => ({ behavior: 'deny', message: 'The user denied this action.' }))
+    const permission = appToolPermission([LIST, ADD], ask)
+    await expect(permission('mcp__app__tasks__add', { title: 'Ship' }, OPTIONS)).resolves.toEqual({
+      behavior: 'deny',
+      message: 'The user denied this action.'
+    })
+    expect(ask).toHaveBeenCalledWith('mcp__app__tasks__add', { title: 'Ship' }, {
+      ...OPTIONS,
+      title: 'Claude wants to: Add a task (tasks)'
+    })
+  })
+
+  it('names an action without a title by its name', async () => {
+    const ask = vi.fn<CanUseTool>(async () => ({ behavior: 'allow', updatedInput: {} }))
+    await appToolPermission([info('tasks__clear')], ask)('mcp__app__tasks__clear', {}, OPTIONS)
+    expect(ask.mock.calls[0]![2].title).toBe('Claude wants to: clear (tasks)')
+  })
+
+  it.each(['Bash', 'mcp__app__tasks__missing', 'mcp__other__tasks__list'])('denies %s, which is no action of the app', async (name) => {
+    const ask = vi.fn<CanUseTool>()
+    const result = await appToolPermission([LIST, ADD], ask)(name, {}, OPTIONS)
+    expect(result?.behavior).toBe('deny')
+    expect(ask).not.toHaveBeenCalled()
+  })
+})
