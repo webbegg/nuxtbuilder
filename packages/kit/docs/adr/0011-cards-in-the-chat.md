@@ -1,6 +1,7 @@
 # 11. Claude shows cards in the chat
 
-Date: 2026-11-26. Status: accepted.
+Date: 2026-11-26. Status: superseded by ADR 0012 (A2UI surfaces). The timeline still draws
+the cards of older chats.
 
 ## Context
 

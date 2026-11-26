@@ -212,6 +212,12 @@ const FUNCTIONS: Record<string, { required: string[]; optional: string[] }> = {
   not: { required: ['value'], optional: [] }
 }
 
+/**
+ * A copy of JSON `value`. Not `structuredClone`: the page holds a tool's input in a Vue proxy,
+ * which it cannot copy.
+ */
+export const copyJson = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -321,7 +327,7 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
       if (seen.has(item.id)) return fail(`${itemAt}/id`, `"${item.id}" is twice in this message.`)
       seen.add(item.id)
       if (typeof item.component !== 'string') return fail(`${itemAt}/component`, 'Name the component from the catalog.')
-      components.set(item.id, { component: structuredClone(item) as A2uiComponent, origin: itemAt })
+      components.set(item.id, { component: copyJson(item) as A2uiComponent, origin: itemAt })
     })
   }
 
@@ -351,7 +357,7 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
       for (const key of Object.keys(body)) if (!CREATE_KEYS.includes(key)) fail(`${bodyAt}/${escapeToken(key)}`, `Unknown key "${key}".`)
       if (body.dataModel !== undefined) {
         if (!isRecord(body.dataModel)) fail(`${bodyAt}/dataModel`, 'The data model is an object.')
-        else dataModel = structuredClone(body.dataModel)
+        else dataModel = copyJson(body.dataModel) as DataModel
         dataModelAt = `${bodyAt}/dataModel`
       }
       if (body.components !== undefined) addComponents(body.components, `${bodyAt}/components`)
@@ -373,10 +379,10 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
     dataModelAt = `${bodyAt}/value`
     if (path === '' || path === '/') {
       if (body.value === null) dataModel = {}
-      else if (isRecord(body.value)) dataModel = structuredClone(body.value)
+      else if (isRecord(body.value)) dataModel = copyJson(body.value) as DataModel
       else fail(`${bodyAt}/value`, 'The data model is an object.')
     } else {
-      writePointer(dataModel, path, structuredClone(body.value))
+      writePointer(dataModel, path, copyJson(body.value))
     }
   })
   if (!created) return { errors }
@@ -612,6 +618,13 @@ const ACTION = z.object({
 /** The user's message for `action`: its `userMessage` (else the button's `label`), then the action. */
 export const actionPrompt = (action: A2uiAction, label: string): string =>
   `${action.action.userMessage ?? label}\n\n\`\`\`a2ui-action\n${JSON.stringify(action)}\n\`\`\``
+
+/** The values `action` sent, as the chat shows them under its message: name, then text. */
+export const actionSummary = (action: A2uiAction): Array<[string, string]> =>
+  Object.entries(action.action.context).map(([name, value]) => [
+    name,
+    typeof value === 'string' ? value : JSON.stringify(value)
+  ])
 
 /** The text and action of a message a button sent; `undefined` for any other message. */
 export function actionOfPrompt(prompt: string): { text: string; action: A2uiAction } | undefined {

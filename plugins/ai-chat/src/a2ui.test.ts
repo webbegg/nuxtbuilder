@@ -4,6 +4,7 @@ import {
   actionOf,
   actionOfPrompt,
   actionPrompt,
+  actionSummary,
   childScopes,
   failingChecks,
   readPointer,
@@ -173,6 +174,12 @@ describe('surfaceOf', () => {
     expect(errorsOf(link('javascript:alert(1)'))[0]).toMatch(/^\/messages\/0\/createSurface\/components\/0\/to: /)
   })
 
+  it('takes a batch behind a proxy, as Vue holds the tool input in the page', () => {
+    const reactive = <T extends object>(value: T): T =>
+      new Proxy(value, { get: (target, key) => { const item = Reflect.get(target, key); return typeof item === 'object' && item !== null ? reactive(item) : item } })
+    expect(surfaceOf(reactive({ messages: [create(FORM, { form: { notify: true } })] }))).toHaveProperty('surface')
+  })
+
   it('refuses what is no batch', () => {
     expect(surfaceOf(undefined)).toHaveProperty('errors')
     expect(surfaceOf({ messages: [] })).toHaveProperty('errors')
@@ -275,6 +282,19 @@ describe('actions', () => {
     const prompt = actionPrompt(action, 'Send')
     expect(prompt.startsWith('Sent the leave request\n\n```a2ui-action\n')).toBe(true)
     expect(actionOfPrompt(prompt)).toEqual({ text: 'Sent the leave request', action })
+  })
+
+  it('sums up the values an action sent, as the chat shows them', () => {
+    const action = actionOf({
+      surfaceId: 'leave',
+      button,
+      model: { form: { reason: 'Holiday', notify: true } },
+      at: 0
+    })
+    expect(actionSummary(action)).toEqual([
+      ['reason', 'Holiday'],
+      ['notify', 'true']
+    ])
   })
 
   it('reads no action from an ordinary message or a broken block', () => {

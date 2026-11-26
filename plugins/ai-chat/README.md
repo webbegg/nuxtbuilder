@@ -148,11 +148,16 @@ chat page, gets them as tools (`app-tools.ts`):
 - It also adds `list-commands` (read-only) and `run-command`, for the commands of the page in
   the main window, as in its ⌘K palette (kit ADR 0010). `run-command` shows the approval card,
   like any action that changes something.
-- And `show-card` (read-only), which shows a card in the chat (kit ADR 0011), A2UI-style: Claude
-  builds it from a small catalog (title, then text, fields, a list and buttons) that the chat draws
-  with Nuxt UI, never HTML. A link or a button with `open` goes to an app page or an https page; any
-  other button sends its label as the user's next message. The card shows in place of the tool
-  call and never folds under "Worked for".
+- And `show-ui` (read-only), which shows an A2UI v1.0 surface in the chat (kit ADR 0012).
+  - Claude sends A2UI messages built from our catalog of 21 Nuxt UI components (`a2ui.ts`), never
+    HTML: layout, text, alerts, badges, tables, progress, timelines, form inputs, buttons and links.
+  - The host checks the whole batch first. An invalid one gets A2UI's `VALIDATION_FAILED`
+    errors back, so Claude can fix the call, and nothing is drawn.
+  - Inputs bind to the surface's data model. A button sends an A2UI `action`, with values read
+    from it, as the user's next message: its text, then the action in an `a2ui-action` block.
+  - Links go to an app page or an https page and show their host. The surface shows in place of
+    the tool call and never folds under "Worked for".
+  - Older chats keep the cards of `show-card` (kit ADR 0011), which the timeline still draws.
 - A linked chat gets no app server: its tools work on its folder. `plugin:ai-chat:ask` gets none
   either.
 

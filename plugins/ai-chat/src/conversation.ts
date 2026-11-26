@@ -7,6 +7,7 @@ import type { ChatEvent, StreamedItem, ToolItem, TurnStatus } from './events'
 import type { ApprovalRequestEvent, QuestionRequestEvent } from './approval'
 import type { FilesChangedEvent } from './changes'
 import { buildTimeline, type TimelineRow } from './timeline'
+import { actionOfPrompt, type A2uiAction, type Surface } from './a2ui'
 import type { Card } from './card'
 
 /** One turn: the user's message and what the reply holds so far. */
@@ -46,6 +47,16 @@ export interface FoldData {
 /** The `data-card` part: a card Claude showed (ADR 0011). */
 export interface CardData {
   card: Card
+}
+
+/** The `data-surface` part: an A2UI surface Claude showed (ADR 0012). */
+export interface SurfaceData {
+  surface: Surface
+}
+
+/** The `data-action` part: the A2UI action a button sent, as the user's message (ADR 0012). */
+export interface ActionData {
+  action: A2uiAction
 }
 
 /** A pending approval of a linked chat's turn: the action Claude asks to take. */
@@ -198,6 +209,9 @@ export function createConversation(turns: Turn[] = []): Conversation {
         return { type: 'data-tools', data: { summary: row.summary, tools: row.tools } satisfies ToolsData }
       }
       if (row.type === 'card') return { type: 'data-card', data: { card: row.card } satisfies CardData }
+      if (row.type === 'surface') {
+        return { type: 'data-surface', data: { surface: row.surface } satisfies SurfaceData }
+      }
       return toPart(row.item)
     })
 
@@ -214,12 +228,19 @@ export function createConversation(turns: Turn[] = []): Conversation {
     ]
   }
 
-  /** The user's message: the images as files, the text, unless blank, then the shared page. */
-  const userParts = ({ prompt, images = [], shared }: Turn): UIMessage['parts'] => [
-    ...images.map((url) => ({ type: 'file' as const, mediaType: mediaTypeOf(url), url })),
-    ...(images.length > 0 && prompt.trim() === '' ? [] : [{ type: 'text' as const, text: prompt }]),
-    ...(shared === undefined ? [] : [{ type: 'data-shared' as const, data: shared }])
-  ]
+  /**
+   * The user's message: the images as files, the text, unless blank, then the shared page. A
+   * message a button sent shows its text, then the action it carries.
+   */
+  const userParts = ({ prompt, images = [], shared }: Turn): UIMessage['parts'] => {
+    const sent = actionOfPrompt(prompt)
+    return [
+      ...images.map((url) => ({ type: 'file' as const, mediaType: mediaTypeOf(url), url })),
+      ...(images.length > 0 && prompt.trim() === '' ? [] : [{ type: 'text' as const, text: sent?.text ?? prompt }]),
+      ...(sent ? [{ type: 'data-action' as const, data: { action: sent.action } satisfies ActionData }] : []),
+      ...(shared === undefined ? [] : [{ type: 'data-shared' as const, data: shared }])
+    ]
+  }
 
   return {
     send(prompt, images = [], at = Date.now(), shared) {
