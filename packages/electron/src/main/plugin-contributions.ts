@@ -301,9 +301,13 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         throw new PluginContributionError(`Plugin "${id}" added the action "${action.name}" twice.`)
       }
       // The schema as read now, frozen: `assistant.actions()` hands it to the panel's plugin, which
-      // must not be able to swap the `safeParse` that `runAction` checks input with.
+      // must not be able to swap the `safeParse` that `runAction` checks input with, nor a field of
+      // the shape that Zod checks with (it gets a frozen copy; the field schemas stay shared).
       const { shape, safeParse } = action.input
-      const input = Object.freeze({ shape, safeParse: safeParse.bind(action.input) })
+      const input = Object.freeze({
+        shape: Object.freeze({ ...shape }),
+        safeParse: safeParse.bind(action.input)
+      })
       state.actions.set(action.name, Object.freeze({ ...action, input }))
     }
     const hook =
