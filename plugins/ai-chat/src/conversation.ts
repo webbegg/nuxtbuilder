@@ -14,6 +14,8 @@ export interface Turn {
   prompt: string
   /** The images sent with the prompt, as base64 data URLs. */
   images?: string[]
+  /** The name of the page the message shared (the assistant panel's), if it shared one. */
+  shared?: string
   /** `running` until the turn ends, then how it ended. */
   status: 'running' | TurnStatus
   items: TurnItem[]
@@ -67,10 +69,10 @@ const isPending = (item: TurnItem): item is Extract<TurnItem, { kind: 'approval'
 
 export interface Conversation {
   /**
-   * Starts a turn with the user's `prompt` and attached `images`, sent `at` (now by default);
-   * its events are then `apply`'d to it.
+   * Starts a turn with the user's `prompt` and attached `images`, sent `at` (now by default)
+   * and sharing the page named `shared`, if any; its events are then `apply`'d to it.
    */
-  send(prompt: string, images?: string[], at?: number): void
+  send(prompt: string, images?: string[], at?: number, shared?: string): void
   /** Applies one event of the latest turn. */
   apply(event: ChatEvent): void
   /** The messages to show: per turn, the user's message, then the reply once it has parts. */
@@ -203,18 +205,20 @@ export function createConversation(turns: Turn[] = []): Conversation {
     ]
   }
 
-  /** The user's message: the images as files, then the text, unless blank. */
-  const userParts = ({ prompt, images = [] }: Turn): UIMessage['parts'] => [
+  /** The user's message: the images as files, the text, unless blank, then the shared page. */
+  const userParts = ({ prompt, images = [], shared }: Turn): UIMessage['parts'] => [
     ...images.map((url) => ({ type: 'file' as const, mediaType: mediaTypeOf(url), url })),
-    ...(images.length > 0 && prompt.trim() === '' ? [] : [{ type: 'text' as const, text: prompt }])
+    ...(images.length > 0 && prompt.trim() === '' ? [] : [{ type: 'text' as const, text: prompt }]),
+    ...(shared === undefined ? [] : [{ type: 'data-shared' as const, data: shared }])
   ]
 
   return {
-    send(prompt, images = [], at = Date.now()) {
+    send(prompt, images = [], at = Date.now(), shared) {
       turns.push({
         id: `turn-${turns.length + 1}`,
         prompt,
         images,
+        ...(shared !== undefined && { shared }),
         status: 'running',
         items: [],
         startedAt: at

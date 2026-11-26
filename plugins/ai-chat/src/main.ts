@@ -119,16 +119,17 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     })
 
     handle(CHAT_CHANNELS.send, async (_event, request) => {
-      const { chatId, prompt, images, settings, context } = accepted<SendRequest>(
+      const { chatId, prompt, images, settings, context, contextName } = accepted<SendRequest>(
         request,
         sendRequestProblem(request),
         'send the message'
       )
-      if (settings === undefined) return engine.send(chatId, prompt, images, {}, context)
+      const page = context === undefined ? undefined : { text: context, name: contextName }
+      if (settings === undefined) return engine.send(chatId, prompt, images, {}, page)
       // Only a model and an effort the SDK listed reach it.
       const listed = await models.list()
       accepted(settings, modelSettingsProblem(listed, settings), 'send the message')
-      return engine.send(chatId, prompt, images, modelOptions(listed, settings), context)
+      return engine.send(chatId, prompt, images, modelOptions(listed, settings), page)
     })
 
     // One-off answers for other plugins' pages (see `ask.ts`): no tools, so the text it is

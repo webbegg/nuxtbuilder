@@ -112,6 +112,13 @@ The panel is a compact chat:
     folder, and so no tools, takes a context: a linked chat refuses it before Claude runs. The
     text can make Claude say things, never do them, as with `plugin:ai-chat:ask`.
   - A turn without context has no system prompt of its own, as before.
+  - **What the chat keeps.** A sent message shows "Shared: <name>" below its text, on the panel
+    and on the chat page. The name is the view's title, else the path, at most 200 characters,
+    sent as `SendRequest.contextName`.
+    - The chat index keeps that name with the turn, never the page's text: `{ sessionId, key,
+      name }`, where `key` is 16 hex digits of the prompt's SHA-256.
+    - A reopened chat names its turns by matching those keys in order, within the session it
+      shows.
 
 The page and the panel share their open chats and one subscription to
 `plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sendRequestProblem } from './chat'
-import { contextSystemPrompt, MAX_CONTEXT_LENGTH } from './view-context'
+import { contextSystemPrompt, MAX_CONTEXT_LENGTH, MAX_SHARED_NAME_LENGTH, sharedPageName } from './view-context'
 
 const CHAT = 'chat-1'
 
@@ -44,5 +44,38 @@ describe('sendRequestProblem, for the context', () => {
     ['too long', 'x'.repeat(MAX_CONTEXT_LENGTH + 1), `The page context is too long (at most ${MAX_CONTEXT_LENGTH} characters).`]
   ])('refuses a context that is %s', (_name, context, problem) => {
     expect(sendRequestProblem({ chatId: CHAT, prompt: 'Hi', context })).toBe(problem)
+  })
+
+  // The name is what the chat keeps of the page, shown under the message.
+  it('accepts the name of the shared page with its context', () => {
+    expect(
+      sendRequestProblem({ chatId: CHAT, prompt: 'Hi', context: 'The user is on "/".', contextName: 'Weekly plan' })
+    ).toBeUndefined()
+  })
+
+  it.each([
+    ['not text', 42, 'The shared page name must be text.'],
+    ['blank', '  ', 'The shared page name must be text.'],
+    [
+      'too long',
+      'x'.repeat(MAX_SHARED_NAME_LENGTH + 1),
+      `The shared page name is too long (at most ${MAX_SHARED_NAME_LENGTH} characters).`
+    ]
+  ])('refuses a shared page name that is %s', (_name, contextName, problem) => {
+    expect(sendRequestProblem({ chatId: CHAT, prompt: 'Hi', context: 'x', contextName })).toBe(problem)
+  })
+
+  it('refuses a shared page name without a context', () => {
+    expect(sendRequestProblem({ chatId: CHAT, prompt: 'Hi', contextName: 'Weekly plan' })).toBe(
+      'A shared page name goes only with a page context.'
+    )
+  })
+})
+
+describe('sharedPageName', () => {
+  it("is the view's title, else the page's path, cut to fit", () => {
+    expect(sharedPageName('Weekly plan', '/planner')).toBe('Weekly plan')
+    expect(sharedPageName(undefined, '/planner')).toBe('/planner')
+    expect(sharedPageName('x'.repeat(300), '/')).toBe(`${'x'.repeat(MAX_SHARED_NAME_LENGTH - 1)}…`)
   })
 })

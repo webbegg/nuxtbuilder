@@ -14,7 +14,7 @@ import { errorMessage } from '@nuxtbuilder/kit/shared'
 import type { TurnResult } from './chat'
 import { ASK_DEADLINE_MS, type AskRequest, type AskResult } from './ask'
 import type { ModelOptions } from './models'
-import { contextSystemPrompt } from './view-context'
+import { contextSystemPrompt, type PageContext } from './view-context'
 import { createTurnErrorExplainer } from './turn-errors'
 import { chatFolder, claudeConfigFolder } from './paths'
 import { toPrompt } from './user-message'
@@ -112,8 +112,11 @@ export interface ChatSessions {
   sessionStore: SessionStore
   /** The session the next turn of `chatId` resumes, if it has run one. */
   sessionOf(chatId: string): Promise<string | undefined>
-  /** Saves that a turn of `chatId`, sent with `prompt`, started in session `sessionId`. */
-  saveTurn(chatId: string, sessionId: string, prompt: string): Promise<void>
+  /**
+   * Saves that a turn of `chatId`, sent with `prompt`, started in session `sessionId`, sharing
+   * the page named `sharedName`, if any.
+   */
+  saveTurn(chatId: string, sessionId: string, prompt: string, sharedName?: string): Promise<void>
 }
 
 export function createChatEngine({
@@ -193,7 +196,8 @@ export function createChatEngine({
    * pushing its events from `turn-start` to `turn-end`; resolves with how it ended. A chat
    * runs one turn at a time. `model` holds the picked model's options (`modelOptions`); none
    * lets the SDK use its defaults. `context`, the page the user sends from (the assistant
-   * panel's), becomes the turn's system prompt (`contextSystemPrompt`); without it the turn has
+   * panel's), gives its text to the turn's system prompt (`contextSystemPrompt`) and its name
+   * to the saved chat; without it the turn has
    * none of its own. A chat linked to a folder refuses it.
    */
   async function send(
@@ -201,7 +205,7 @@ export function createChatEngine({
     prompt: string,
     images: string[] = [],
     model: ModelOptions = {},
-    context?: string
+    context?: PageContext
   ): Promise<TurnResult> {
     const session = chat(chatId)
     if (session.turn) throw new Error('A reply is already running in this chat.')
@@ -263,13 +267,13 @@ export function createChatEngine({
           ...options,
           ...model,
           ...resume,
-          ...(context === undefined ? {} : { systemPrompt: contextSystemPrompt(context) }),
+          ...(context === undefined ? {} : { systemPrompt: contextSystemPrompt(context.text) }),
           abortController: controller
         }
       })) {
         // Saves the chat, and the session its next turn resumes.
         if (message.type === 'system' && message.subtype === 'init') {
-          await sessions.saveTurn(chatId, message.session_id, prompt)
+          await sessions.saveTurn(chatId, message.session_id, prompt, context?.name)
         }
         errors.observe(message)
         for (const event of translate(message as AgentMessage)) {

@@ -159,6 +159,26 @@ describe('ai-chat history', () => {
     })
   })
 
+  // The assistant panel's message keeps the name of the page it shared, never the page's text.
+  it('reopens a chat with the names of the pages its messages shared, and keeps none of their text', async () => {
+    const storedValues = new Map<string, unknown>()
+    const first = await setup(agent(SESSION_A), storedValues)
+    const context = 'The user is on the page "/plan". PAGE-TEXT-NOT-KEPT'
+    await first.call('plugin:ai-chat:send', { chatId: 'chat-a', prompt: 'Hi', context, contextName: 'Weekly plan' })
+    await first.send('chat-a', 'And then?')
+    await first.call('plugin:ai-chat:send', { chatId: 'chat-a', prompt: 'Hi', context, contextName: '/plan' })
+
+    const { call } = await setup(agent(SESSION_A), storedValues)
+
+    const opened = (await call('plugin:ai-chat:open-chat', 'chat-a')) as { turns: { prompt: string; shared?: string }[] }
+    expect(opened.turns.map(({ prompt, shared }) => [prompt, shared])).toEqual([
+      ['Hi', 'Weekly plan'],
+      ['And then?', undefined],
+      ['Hi', '/plan']
+    ])
+    expect(JSON.stringify([...storedValues])).not.toContain('PAGE-TEXT-NOT-KEPT')
+  })
+
   it('opens nothing for a chat that was never saved', async () => {
     const { call } = await setup(agent(SESSION_A))
     expect(await call('plugin:ai-chat:open-chat', 'chat-x')).toBeNull()

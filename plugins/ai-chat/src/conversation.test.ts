@@ -15,6 +15,24 @@ describe('conversation', () => {
     expect(conversation.status()).toBe('submitted')
   })
 
+  // The assistant panel's message names the page it shared (`Turn.shared`).
+  it('names the page a message shared, after its text', () => {
+    const conversation = createConversation()
+
+    conversation.send('What is this?', [], AT, 'Weekly plan')
+
+    expect(conversation.messages()).toEqual([
+      {
+        id: 'turn-1-user',
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'What is this?' },
+          { type: 'data-shared', data: 'Weekly plan' }
+        ]
+      }
+    ])
+  })
+
   it('streams the reply into an assistant message, part by part', () => {
     const conversation = createConversation()
     conversation.send('Hi')
