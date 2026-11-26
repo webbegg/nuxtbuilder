@@ -4,10 +4,13 @@ import { highlightCode } from './highlight'
 
 describe('highlightCode', () => {
   it("colors code with the theme's variables, so it follows the theme and the color mode", async () => {
-    // The first highlight compiles the grammar within Shiki's 500 ms per-line time limit, which
-    // a loaded machine can run out of (the rest of the line is then one token): check the second.
-    await highlightCode('const a = 1 // one', 'ts')
-    const html = (await highlightCode('const a = 1 // one', 'ts'))!
+    // Shiki tokenizes a line within 500 ms; a loaded machine can run out of it (the rest of the
+    // line is then one token), most often while the grammar compiles. This checks the colors, not
+    // the timing: highlight again until the comment is a token of its own, a few times at most.
+    let html = ''
+    for (let attempt = 0; attempt < 5 && !html.includes('var(--ui-text-muted)'); attempt++) {
+      html = (await highlightCode('const a = 1 // one', 'ts'))!
+    }
 
     expect(html).toMatch(/<pre[^>]*background-color:\s*var\(--ai-chat-code-background, var\(--ui-bg-elevated\)\)/)
     expect(html).toMatch(/<span style="color:\s*var\(--ai-chat-code-token-keyword, var\(--ui-primary\)\)">const<\/span>/)
