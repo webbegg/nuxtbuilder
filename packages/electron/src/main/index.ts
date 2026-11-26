@@ -166,7 +166,12 @@ function createAppUpdateChecker(): UpdateChecker | undefined {
     timers: nodeTimers,
     now: Date.now,
     onChange: (state) => {
-      for (const window of appWindows()) window.webContents.send(UPDATE_CHANNEL, state)
+      for (const window of appWindows()) {
+        // A window that is closing has no page to tell.
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(UPDATE_CHANNEL, state)
+        }
+      }
     },
     log: console
   })

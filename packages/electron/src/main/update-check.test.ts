@@ -52,6 +52,11 @@ describe('compareVersions', () => {
     expect(compareVersions('1.3.0-beta.1', '1.3.0')).toBeLessThan(0)
     expect(compareVersions('1.3.0-beta.1', '1.2.0')).toBeGreaterThan(0)
   })
+
+  it('orders pre-releases by their numbers', () => {
+    expect(compareVersions('1.0.0-rc.10', '1.0.0-rc.9')).toBeGreaterThan(0)
+    expect(compareVersions('1.0.0-alpha.2', '1.0.0-beta.1')).toBeLessThan(0)
+  })
 })
 
 describe('createUpdateChecker', () => {
@@ -107,6 +112,92 @@ describe('createUpdateChecker', () => {
     const ok = setup(release('v2.0.0-rc.1'))
     await ok.checker.check()
     expect(ok.checker.releasePage()).toBe('https://github.com/acme/notes/releases/tag/v2.0.0-rc.1')
+  })
+
+  it('compares a running version with build metadata by its version', async () => {
+    const clock = fakeClock(0)
+    const checker = createUpdateChecker({
+      repo: REPO,
+      currentVersion: '1.2.0+build.5',
+      fetchLatest: async () => release('v1.3.0'),
+      timers: clock.timers,
+      now: clock.now,
+      onChange: () => {},
+      log: { error: vi.fn() }
+    })
+    await checker.check()
+    expect(checker.state()).toMatchObject({ status: 'available', version: '1.3.0' })
+  })
+
+  it('fails, logged, when the running version is not one', async () => {
+    const clock = fakeClock(0)
+    const log = { error: vi.fn() }
+    const checker = createUpdateChecker({
+      repo: REPO,
+      currentVersion: 'dev',
+      fetchLatest: async () => release('v1.3.0'),
+      timers: clock.timers,
+      now: clock.now,
+      onChange: () => {},
+      log
+    })
+    await checker.check()
+    expect(checker.state()).toMatchObject({ status: 'error' })
+    expect(log.error).toHaveBeenCalledOnce()
+  })
+
+  it('stops telling of an update a later check finds no newer than the app', async () => {
+    const { checker } = setup(release('v1.3.0'), release('v1.2.0'))
+    await checker.check()
+    await checker.check()
+    expect(checker.state()).toMatchObject({ status: 'up-to-date' })
+    expect(checker.releasePage()).toBeUndefined()
+  })
+
+  // Pushing to a window that is closing throws: the check, and the next ones, go on.
+  it('goes on checking when telling of a state fails', async () => {
+    const clock = fakeClock(0)
+    const log = { error: vi.fn() }
+    const fetchLatest = vi.fn(async () => release('v1.3.0'))
+    const checker = createUpdateChecker({
+      repo: REPO,
+      currentVersion: '1.2.0',
+      fetchLatest,
+      timers: clock.timers,
+      now: clock.now,
+      onChange: () => {
+        throw new Error('Object has been destroyed')
+      },
+      log
+    })
+
+    await expect(checker.check()).resolves.toBeUndefined()
+    expect(checker.state()).toMatchObject({ status: 'available' })
+    checker.start()
+    await clock.advance(10_000 + 6 * HOUR)
+    expect(fetchLatest).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps one timer when stopped and started again while a check runs', async () => {
+    const clock = fakeClock(0)
+    let answer!: (value: LatestRelease) => void
+    const checker = createUpdateChecker({
+      repo: REPO,
+      currentVersion: '1.2.0',
+      fetchLatest: () => new Promise<LatestRelease>((resolve) => (answer = resolve)),
+      timers: clock.timers,
+      now: clock.now,
+      onChange: () => {},
+      log: { error: vi.fn() }
+    })
+    checker.start()
+    await clock.advance(10_000)
+    checker.stop()
+    checker.start()
+    answer(release('v1.2.0'))
+    await clock.advance(0)
+
+    expect(clock.pendingTimers()).toBe(1)
   })
 
   it('checks once at a time', async () => {

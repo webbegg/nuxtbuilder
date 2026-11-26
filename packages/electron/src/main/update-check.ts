@@ -83,11 +83,20 @@ export function createUpdateChecker({
   let tag: string | undefined
   let running: Promise<void> | undefined
   let timer: unknown
+  // Bumped by each start and stop: a check that ends after them re-arms no timer of its own.
+  let generation = 0
   let started = false
+  // Build metadata (`1.2.3+build.5`) does not order versions.
+  const current = currentVersion.replace(/\+.*$/, '')
 
   const set = (next: UpdateState): void => {
     state = next
-    onChange(next)
+    try {
+      onChange(next)
+    } catch (error) {
+      // The state is kept for the pages that ask; only this push was lost.
+      log.error('[updates] could not tell the windows of the update state', error)
+    }
   }
 
   /** The newer version GitHub's answer names, `null` for none, or throws for a bad answer. */
@@ -99,7 +108,9 @@ export function createUpdateChecker({
     if (typeof latest !== 'string' || !VERSION.test(latest)) {
       throw new Error(`The latest release's tag is not a version: ${JSON.stringify(latest)}`)
     }
-    return compareVersions(latest, currentVersion) > 0 ? latest : null
+    if (!VERSION.test(current))
+      throw new Error(`The app's version is not one: ${JSON.stringify(currentVersion)}`)
+    return compareVersions(latest, current) > 0 ? latest : null
   }
 
   const run = async (): Promise<void> => {
@@ -120,10 +131,11 @@ export function createUpdateChecker({
   }
 
   const schedule = (delay: number): void => {
+    const scheduledBy = generation
     timer = timers.setTimeout(() => {
       timer = undefined
       void checker.check().then(() => {
-        if (started) schedule(CHECK_INTERVAL_MS)
+        if (started && scheduledBy === generation) schedule(CHECK_INTERVAL_MS)
       })
     }, delay)
   }
@@ -138,10 +150,12 @@ export function createUpdateChecker({
     start() {
       if (started) return
       started = true
+      generation++
       schedule(FIRST_CHECK_DELAY_MS)
     },
     stop() {
       started = false
+      generation++
       if (timer !== undefined) timers.clearTimeout(timer)
       timer = undefined
     }
