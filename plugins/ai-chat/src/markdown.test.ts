@@ -1,13 +1,42 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from './markdown'
+import { describe, expect, it, vi } from 'vitest'
+import { createMarkdownRenderer, renderMarkdown, sanitizeHtml } from './markdown'
 
 describe('renderMarkdown', () => {
-  it('renders GitHub-flavored markdown with line breaks', () => {
+  it('renders GitHub-flavored markdown with line breaks, one block per top-level element', () => {
     expect(renderMarkdown('**Hi**\nthere\n\n- one\n- ~~two~~')).toEqual([
+      { kind: 'html', html: '<p><strong>Hi</strong><br>there</p>\n' },
+      { kind: 'html', html: '<ul>\n<li>one</li>\n<li><del>two</del></li>\n</ul>\n' }
+    ])
+  })
+
+  // marked ends a raw HTML block at a blank line: split up, the wrapper would lose its content.
+  it('keeps raw HTML that spans blank lines in one block, with what it wraps', () => {
+    const blocks = renderMarkdown('Intro\n\n<details>\n<summary>More</summary>\n\nbody\n\n</details>\n\n```ts\na\n```')
+
+    expect(blocks).toEqual([
+      { kind: 'html', html: expect.stringMatching(/^<p>Intro<\/p>\n<details>\s*<summary>More<\/summary>\s*<p>body<\/p>\s*<\/details>/) },
+      { kind: 'code', code: 'a', lang: 'ts' }
+    ])
+  })
+
+  it('drops a script or style block that spans blank lines with its text', () => {
+    const html = renderMarkdown('<script>\n\nalert(1)\n\n</script>\n\n<style>\n\nbody { display: none }\n\n</style>')
+      .map(block => (block.kind === 'html' ? block.html : ''))
+      .join('')
+
+    expect(html).not.toMatch(/<script|<style|alert|display/)
+  })
+
+  it('renders nothing for a text of link definitions only', () => {
+    expect(renderMarkdown('[d]: https://example.com')).toEqual([])
+  })
+
+  it('resolves a reference link whose definition comes later', () => {
+    expect(renderMarkdown('See [docs][d].\n\n[d]: https://example.com')).toEqual([
       {
         kind: 'html',
-        html: '<p><strong>Hi</strong><br>there</p>\n<ul>\n<li>one</li>\n<li><del>two</del></li>\n</ul>\n'
+        html: '<p>See <a href="https://example.com" target="_blank" rel="noopener noreferrer">docs</a>.</p>\n'
       }
     ])
   })
@@ -129,5 +158,54 @@ describe('renderMarkdown', () => {
     const [block] = renderMarkdown('[home](/settings) [mail](mailto:a@b.c) [x](javascript:alert(1))')
 
     expect(block).toEqual({ kind: 'html', html: '<p><a>home</a> <a>mail</a> <a>x</a></p>\n' })
+  })
+})
+
+// A streamed reply grows at its end: the blocks before it must not be parsed and sanitized again.
+describe('createMarkdownRenderer', () => {
+  const counting = () => vi.fn(sanitizeHtml)
+
+  it('renders like renderMarkdown', () => {
+    const text = 'Run:\n\n```ts\nconst a = 1\n```\n\n- one\n- two\n\n| a |\n| - |\n| 1 |\n\n> quote'
+    expect(createMarkdownRenderer()(text)).toEqual(renderMarkdown(text))
+  })
+
+  it('sanitizes only the block that changed as a reply streams', () => {
+    const sanitize = counting()
+    const render = createMarkdownRenderer(sanitize)
+
+    render('First paragraph.\n\n- a list\n\nThe last one is wri')
+    expect(sanitize).toHaveBeenCalledTimes(3)
+
+    const blocks = render('First paragraph.\n\n- a list\n\nThe last one is written')
+    expect(sanitize).toHaveBeenCalledTimes(4)
+    expect(blocks.at(-1)).toEqual({ kind: 'html', html: '<p>The last one is written</p>\n' })
+  })
+
+  it('renders every block again when a link definition arrives', () => {
+    const render = createMarkdownRenderer()
+    render('See [docs][d].\n\nMore')
+
+    const [first] = render('See [docs][d].\n\nMore\n\n[d]: https://example.com')
+
+    expect(first).toEqual({ kind: 'html', html: expect.stringContaining('href="https://example.com"') })
+  })
+
+  it('renders the blocks of a text edited in the middle again', () => {
+    const render = createMarkdownRenderer()
+    render('A\n\nB\n\nC')
+
+    expect(render('A\n\nX\n\nC')).toEqual(renderMarkdown('A\n\nX\n\nC'))
+  })
+
+  it('forgets the blocks the text no longer has', () => {
+    const sanitize = counting()
+    const render = createMarkdownRenderer(sanitize)
+
+    render('A\n\nB')
+    render('C')
+    render('A\n\nB')
+
+    expect(sanitize).toHaveBeenCalledTimes(5)
   })
 })
