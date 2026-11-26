@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { cardLinkOf, cardLinkView, cardOf, cardRepliesOpen, CARD_INPUT, firstReplyIndex, SHOW_CARD_TOOL } from './card'
 
 const card = {
@@ -96,8 +97,13 @@ describe('cardLinkView', () => {
       to: 'https://example.com/',
       target: '_blank',
       external: true,
-      icon: 'i-lucide-external-link'
+      icon: 'i-lucide-external-link',
+      host: 'example.com'
     })
+  })
+
+  it('names the host of a web page, so a row titled "PROJ-123" shows where it really goes', () => {
+    expect(cardLinkView('https://evil.example:8443/PROJ-123')).toMatchObject({ host: 'evil.example:8443' })
   })
 
   it('is no link for no target or one that is not a link', () => {
@@ -133,5 +139,22 @@ describe('cardRepliesOpen', () => {
   it('keeps them closed while a turn runs', () => {
     expect(cardRepliesOpen(messages, 'a2', 'streaming')).toBe(false)
     expect(cardRepliesOpen(messages, 'a2', 'submitted')).toBe(false)
+  })
+})
+
+describe('the show-card tool input', () => {
+  // The SDK turns the action's zod shape into the tool's JSON schema for the API.
+  it('converts to a JSON schema with every block type, and the links left to the host to check', () => {
+    const schema = z.toJSONSchema(z.object(CARD_INPUT), { io: 'input' }) as unknown as {
+      required: string[]
+      properties: { blocks: { items: { oneOf?: { properties: { type: { const: string } } }[] } } }
+    }
+    expect(schema.required).toEqual(['title', 'blocks'])
+    expect(schema.properties.blocks.items.oneOf?.map((block) => block.properties.type.const)).toEqual([
+      'text',
+      'fields',
+      'list',
+      'buttons'
+    ])
   })
 })

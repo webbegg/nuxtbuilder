@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { SHOW_CARD_TOOL } from './card'
 import { chatTitle, createChatDeleter, deleteConfirmation, transcriptTurns, type ChatSummary } from './history'
+import { buildTimeline } from './timeline'
 
 describe('chat title', () => {
   it("is the chat's first message", () => {
@@ -109,6 +111,23 @@ describe('transcript turns', () => {
       { id: 't3', kind: 'tool', name: 'Bash', input: { command: 'sleep 9' }, status: 'stopped', output: '' },
       { id: 'a4:0', kind: 'text', text: 'Fixed.', streaming: false }
     ])
+  })
+
+  it('gives a reopened chat back the cards Claude showed, in place', () => {
+    const card = { title: 'Today', blocks: [{ type: 'text', text: 'Two meetings.' }] }
+    const [turn] = transcriptTurns([
+      user('u1', 'My day?'),
+      assistant('a1', [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }]),
+      user('r1', [{ type: 'tool_result', tool_use_id: 't1', content: 'x' }]),
+      assistant('a2', [{ type: 'tool_use', id: 'c1', name: SHOW_CARD_TOOL, input: card }]),
+      user('r2', [{ type: 'tool_result', tool_use_id: 'c1', content: '{"shown":true}' }]),
+      assistant('a3', [{ type: 'text', text: 'Here it is.' }])
+    ])
+
+    // A reopened turn has no times, so it never folds: its rows show as they are.
+    const timeline = buildTimeline(turn!)
+    expect(timeline.rows.map((row) => row.type)).toEqual(['tools', 'card', 'text'])
+    expect(timeline.rows[1]).toEqual({ type: 'card', id: 'c1', card })
   })
 
   // The agent saves a refused API request as a made-up reply holding its error text.

@@ -27,7 +27,8 @@ from a catalog of components the client trusts, never code. agent-native renders
   text has a length limit.
 - **Links and buttons only show and say things; they never change data.**
   - A link, or a button with `open`, goes to an app page (an absolute path such as `/tasks`)
-    or opens an `https` page in the system browser. Anything else is not a link.
+    or opens an `https` page in the system browser. Anything else is not a link. A web link
+    shows its host, because the card's text may quote someone else and say anything.
   - Any other button sends its own label as the user's next message, so what the user clicks
     is what they say. Changes still go through actions and their approval card.
   - Only the latest reply's cards take replies, and only while no turn runs. An earlier card's
