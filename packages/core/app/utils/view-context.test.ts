@@ -1,10 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
-import { formatViewContext, registerView, snapshotViewContext, VIEW_DETAILS_LIMIT, type ViewEntry } from './view-context'
+import {
+  currentViewTitle,
+  formatViewContext,
+  registerView,
+  snapshotViewContext,
+  VIEW_DETAILS_LIMIT,
+  type ViewEntry
+} from './view-context'
 
 const scope = () => {
   const disposers: Array<() => void> = []
   return { onDispose: (fn: () => void) => void disposers.push(fn), end: () => disposers.forEach(fn => fn()) }
 }
+
+// What the panel names as shared, without asking the page to describe itself.
+describe('currentViewTitle', () => {
+  it('is the title of the view defined last, trimmed, and never calls describe', () => {
+    const describe = vi.fn(() => 'details')
+    expect(currentViewTitle([{ title: 'Notes' }, { title: ' Weekly plan ', describe }])).toBe('Weekly plan')
+    expect(describe).not.toHaveBeenCalled()
+  })
+
+  it('is undefined with no view', () => {
+    expect(currentViewTitle([])).toBeUndefined()
+  })
+})
 
 describe('registerView', () => {
   it('adds the view, and removes it when the scope that registered it ends', () => {

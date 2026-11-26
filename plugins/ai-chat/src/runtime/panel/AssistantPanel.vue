@@ -3,7 +3,9 @@
 // page: a compact chat with no folder and no tools. Its chats are the chat page's (they share
 // `shared-chats.ts`), and they are saved like any other: Expand opens the shown one on the chat
 // page, even mid-reply, and the panel starts a new one. The model and effort are the ones last
-// picked on the chat page, read at each message.
+// picked on the chat page, read at each message. Each message carries what the user is looking
+// at (core's `useViewContext`): the chip above the prompt names it, shows the exact text sent,
+// and turns it off.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { APPROVAL_CHANNELS, type ApprovalDecision, type QuestionAnswer } from '../../approval'
@@ -17,6 +19,14 @@ import { sharedChats } from '../shared-chats'
 
 const desktop = useDesktop()
 const panel = useAssistantPanel()
+const viewContext = useViewContext()
+const route = useRoute()
+
+// Whether messages carry the page's context, for the session.
+const sharing = useState('ai-chat-panel-share-context', () => true)
+const sharedName = computed(() => viewContext.title.value ?? route.path)
+// The text a message would send now, read when the user opens the chip.
+const preview = ref('')
 
 const state = ref<ApiKeyState>()
 // The chat runs with the API key or, when none is set, with the user's Claude Code login.
@@ -82,6 +92,7 @@ async function send(): Promise<void> {
     const request: SendRequest = { chatId: id, prompt, images: [] }
     const settings = await savedSettings()
     if (settings) request.settings = settings
+    if (sharing.value) request.context = viewContext.text()
     await desktop.invoke(CHAT_CHANNELS.send, request)
   } catch (cause) {
     // The message was refused before the turn started: end it here.
@@ -215,7 +226,36 @@ watch(panel.isOpen, (open) => {
         />
       </div>
 
-      <div class="shrink-0 p-3">
+      <div class="shrink-0 p-3 pt-1">
+        <UPopover @update:open="open => open && (preview = viewContext.text())">
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :icon="sharing ? 'i-lucide-eye' : 'i-lucide-eye-off'"
+            :label="sharing ? `Sees: ${sharedName}` : 'Not sharing this page'"
+            class="mb-1 max-w-full"
+            :ui="{ label: 'truncate' }"
+            data-test="ai-chat-panel-context"
+          />
+          <template #content>
+            <div class="flex w-80 max-w-[90vw] flex-col gap-2 p-3">
+              <p class="text-xs text-muted">
+                Sent with each message, so Claude knows what you see:
+              </p>
+              <pre
+                class="max-h-64 overflow-auto rounded-md bg-elevated p-2 text-xs whitespace-pre-wrap"
+                data-test="ai-chat-panel-context-text"
+              >{{ preview }}</pre>
+              <USwitch
+                v-model="sharing"
+                size="sm"
+                label="Share this page with Claude"
+                data-test="ai-chat-panel-context-switch"
+              />
+            </div>
+          </template>
+        </UPopover>
         <UChatPrompt
           ref="prompt"
           v-model="input"

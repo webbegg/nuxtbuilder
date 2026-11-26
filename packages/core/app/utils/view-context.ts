@@ -64,6 +64,9 @@ function detailsOf(view: ViewEntry): string | undefined {
   return text.length > VIEW_DETAILS_LIMIT ? `${text.slice(0, VIEW_DETAILS_LIMIT)}\n[cut]` : text
 }
 
+/** The title of the view defined last, without asking it to describe itself. */
+export const currentViewTitle = (views: readonly ViewEntry[]): string | undefined => views.at(-1)?.title.trim()
+
 /** Where the user is now: the app, the page, and the view defined last (the innermost one). */
 export function snapshotViewContext({
   app,

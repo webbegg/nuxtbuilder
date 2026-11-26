@@ -8,6 +8,12 @@ const api = ref('Loading...')
 const ipc = ref('Loading...')
 const pushed = ref('Waiting for a push...')
 
+// What the app's assistant panel sees on this page (core's `useViewContext`), read each time it asks.
+useViewContext().define({
+  title: 'Hello plugin',
+  describe: () => [`Nitro route: ${api.value}`, `IPC: ${ipc.value}`, `Push: ${pushed.value}`].join('\n')
+})
+
 let stopListening: (() => void) | undefined
 onUnmounted(() => stopListening?.())
 

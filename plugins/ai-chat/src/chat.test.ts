@@ -105,6 +105,19 @@ describe('ai-chat turns', () => {
     ])
   })
 
+  // The assistant panel sends what the user is looking at (core's useViewContext).
+  it("puts the page context a message carries in its turn's system prompt, and none without one", async () => {
+    const query = replying('Hello!')
+    const { call, send } = await setup(query)
+
+    await call('plugin:ai-chat:send', { chatId: CHAT, prompt: 'What is this?', context: 'The user is on the page "/notes".' })
+    await send('And now?')
+
+    const [withContext, without] = query.mock.calls.map(([params]) => params.options.systemPrompt)
+    expect(withContext).toEqual(expect.stringContaining('<view>\nThe user is on the page "/notes".\n</view>'))
+    expect(without).toBeUndefined()
+  })
+
   it('runs an unlinked chat with no tools, in an empty folder of its own in the data directory', async () => {
     const query = replying('Hello!')
     const { send } = await setup(query)

@@ -36,6 +36,8 @@ shows, and nothing could sit beside every page.
   - The panel reads `snapshot()` or `text()`: the app's name (the document title), the page's
     path, the view's title, and `describe()`'s text.
   - `describe()` is read at that moment, cut at 8000 characters, and skipped if it throws.
+  - `title` is the current view's title as a computed value, without calling `describe()`, so
+    the panel can name what it shares (added with ai-chat's context in turns).
 - `useAssistantPanel()` lets a page check whether the app has a panel, and open it.
 - ai-chat's panel, the host's push rule for it, and putting the context into turns are later
   steps (ADR 0008).
