@@ -63,6 +63,27 @@ describe('ai-chat plugin module', () => {
     expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:nav-items')
   })
 
+  it("adds the app's assistant panel, Claude, backed by a component file that exists", async () => {
+    await aiChat({}, nuxt)
+
+    const panels = await collect<{ id: string; component: string }>('desktop:assistant-panels')
+    expect(panels).toEqual([
+      {
+        id: 'ai-chat',
+        label: 'Claude',
+        icon: 'i-lucide-sparkles',
+        component: expect.stringMatching(/AssistantPanel\.vue$/)
+      }
+    ])
+    expect(exists(panels[0]!.component)).toBe(true)
+  })
+
+  // An app may want another plugin's panel, or none.
+  it('adds no assistant panel with `panel: false`', async () => {
+    await aiChat({ panel: false }, nuxt)
+    expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:assistant-panels')
+  })
+
   it('adds a Chat nav item linking to the chat page', async () => {
     await aiChat({}, nuxt)
 
@@ -121,7 +142,7 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:diff'
         ],
         // The plugin's options, with their defaults, as the main module gets them.
-        options: { page: true }
+        options: { page: true, panel: true }
       }
     ])
   })

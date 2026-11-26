@@ -14,7 +14,10 @@ are defined in its [glossary](GLOSSARY.md).
 | Chat history: the chat index, transcripts and local copies | `src/chat-history.ts` |
 | SDK session-store adapter over the plugin's storage | `src/session-store.ts` |
 | History channels, chat titles, and saved transcripts → turns | `src/history.ts` |
-| The page's open chats: one conversation per chat id | `src/open-chats.ts` |
+| The open chats: one conversation per chat id | `src/open-chats.ts` |
+| The open chats the page and the assistant panel share, on one push subscription | `src/chat-hub.ts`, `src/runtime/shared-chats.ts` |
+| Claude in the shell's assistant panel (`ctx.addAssistantPanel`): a compact chat, New chat and Expand | `src/runtime/panel/AssistantPanel.vue` |
+| A chat's messages, shown by the page and the panel | `src/runtime/components/ChatMessages.vue` |
 | Event translator: SDK messages → chat events (ported from cclient) | `src/events.ts` |
 | Chat channels, their requests and the pushed events | `src/chat.ts` |
 | Models and effort: their channels, checks and query options (ported from cclient) | `src/models.ts` |
@@ -50,7 +53,7 @@ are defined in its [glossary](GLOSSARY.md).
 | Approvals and questions: channels, events and their checks, what a card shows | `src/approval.ts`, `src/questions.ts`, `src/question-card.ts` |
 | The approvals and questions turns wait on, in the main process | `src/pending-approvals.ts` |
 | The chat's folder, access select and cards | `src/runtime/components/ChatFolder.vue`, `AccessPicker.vue`, `ApprovalCard.vue`, `QuestionCard.vue` |
-| Wiring (page, settings section, main entry, channels) | `src/module.ts` |
+| Wiring (page, assistant panel, settings section, main entry, channels) | `src/module.ts` |
 
 ## Installing
 
@@ -63,10 +66,11 @@ The plugin is a workspace package (nothing is published yet). In an app that ext
 2. Run `pnpm install`. pnpm installs the agent program's package for the machine's platform and
    architecture only (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, an optional dependency
    of the SDK); packaging needs it (see [The agent program](#the-agent-program)).
-3. Run the app. The plugin adds the page `/ai-chat` and its own Settings page, Claude, with the
-   "Anthropic API key" section. Until a key is set, the chat uses the user's Claude Code login.
+3. Run the app. The plugin adds the page `/ai-chat`, Claude in the assistant panel beside every
+   page, and its own Settings page, Claude, with the "Anthropic API key" section. Until a key is
+   set, the chat uses the user's Claude Code login.
 
-The plugin has one option, below. Each user brings their own Anthropic API key, or uses their Claude Code
+The plugin has two options, below. Each user brings their own Anthropic API key, or uses their Claude Code
 login (sign in with `claude` in a terminal). See [The API key](#the-api-key) for how it is kept.
 
 ### Options
@@ -80,6 +84,26 @@ and every channel stay.
 // nuxt.config.ts
 aiChat: { page: false }
 ```
+
+`aiChat.panel` (default `true`): whether the app gets Claude in its assistant panel, on the right
+of every page (the navbar's toggle or ⌘J show it). An app has one panel, so set it to `false` when
+another plugin fills it. See [The assistant panel](#the-assistant-panel).
+
+### The assistant panel
+
+The panel is a compact chat:
+
+- It has no folder and no tools, and runs with the model and effort last picked on the chat page.
+- **New chat** starts another chat. **Expand** opens the shown chat on the chat page
+  (`/ai-chat?chat=<id>`), even while it replies, where it can be linked to a folder. The panel
+  then starts a new chat.
+- Its chats are saved like any other and listed in the page's history.
+
+The page and the panel share their open chats and one subscription to
+`plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its
+pushes on every page of the main window (kit ADR 0008), so a reply keeps streaming wherever the
+user goes. With `panel: false` the pushes reach only the chat page, as before. The page then
+drops its chats when it unmounts, and reopens a saved chat from its history.
 
 ## Chatting
 

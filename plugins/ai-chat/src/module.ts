@@ -16,6 +16,12 @@ export interface AiChatOptions {
    * signs in, with its Settings section, for other plugins' answers (`plugin:ai-chat:ask`).
    */
   page?: boolean
+  /**
+   * Whether the app gets Claude in its assistant panel, beside every page (default `true`): a
+   * compact chat whose Expand opens it on the chat page. Turn it off when another plugin fills
+   * the panel, since an app has one.
+   */
+  panel?: boolean
 }
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
@@ -29,7 +35,8 @@ export default defineDesktopPlugin<AiChatOptions>({
   },
 
   defaults: {
-    page: true
+    page: true,
+    panel: true
   },
 
   main: {
@@ -55,6 +62,14 @@ export default defineDesktopPlugin<AiChatOptions>({
       ctx.addPage('', './runtime/pages/chat.vue')
       // Its entry in the app's sidebar (when the app turns it on) and in the ⌘K palette.
       ctx.addNavItem({ label: 'Chat', icon: 'i-lucide-message-circle' })
+    }
+
+    // Claude beside every page, in the shell's assistant panel.
+    if (options.panel !== false) {
+      ctx.addAssistantPanel(
+        { label: 'Claude', icon: 'i-lucide-sparkles' },
+        './runtime/panel/AssistantPanel.vue'
+      )
     }
 
     // Its own Settings page, Claude: whether an API key is set, with Set, Replace and Remove.
