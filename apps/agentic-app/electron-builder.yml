@@ -1,0 +1,10 @@
+# The framework's base packaging config sets the output folders, packs `out/` into the asar,
+# ships the Nuxt output as resources/nuxt and adds the tray icon set in nuxt.config
+# `desktop.tray`. This file keeps the app's identity; its icons are in build/.
+extends: node_modules/@nuxtbuilder/electron/src/builder/base-config.ts
+appId: com.nuxtbuilder.agentic-app
+productName: agentic-app
+win:
+  executableName: agentic-app
+linux:
+  executableName: agentic-app

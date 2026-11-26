@@ -1,0 +1,34 @@
+{
+  "name": "@nuxtbuilder/plugin-tasks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example NuxtBuilder plugin: a task list the user and the assistant both work on, through channels and actions",
+  "type": "module",
+  "exports": {
+    ".": "./src/module.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nuxtbuilder/kit": "workspace:*",
+    "zod": "4.6.5"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
+    "nuxt": "^4.6.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}
