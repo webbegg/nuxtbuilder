@@ -293,7 +293,11 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       if (state.actions.has(action.name)) {
         throw new PluginContributionError(`Plugin "${id}" added the action "${action.name}" twice.`)
       }
-      state.actions.set(action.name, action)
+      // The schema as read now, frozen: `assistant.actions()` hands it to the panel's plugin, which
+      // must not be able to swap the `safeParse` that `runAction` checks input with.
+      const { shape, safeParse } = action.input
+      const input = Object.freeze({ shape, safeParse: safeParse.bind(action.input) })
+      state.actions.set(action.name, Object.freeze({ ...action, input }))
     }
     const hook =
       (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>

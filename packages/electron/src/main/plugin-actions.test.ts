@@ -92,7 +92,8 @@ describe('plugin actions', () => {
       { id: 'github__pulls', pluginId: 'github', name: 'pulls', title: undefined, readOnly: true }
     ])
     expect(list[0]!.description).toBe('Does tickets.')
-    expect(list[0]!.input).toBe(keyInput)
+    expect(list[0]!.input.shape).toBe(keyInput.shape)
+    expect(Object.isFrozen(list[0]!.input)).toBe(true)
   })
 
   it('gives no plugin an assistant when the app has no panel', async () => {
@@ -116,6 +117,22 @@ describe('plugin actions', () => {
       'Invalid input for the action "jira__open": key: Expected a string'
     )
     expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('lists each schema read-only, so the panel’s plugin cannot loosen another plugin’s checks', async () => {
+    const run = vi.fn()
+    const contexts = await register({
+      chat: () => {},
+      jira: ({ addAction }) => addAction(action('open', { input: { ...keyInput }, run }))
+    })
+    const assistant = contexts.get('chat')!.assistant!
+    const [listed] = assistant.actions()
+
+    expect(() => {
+      ;(listed!.input as { safeParse: unknown }).safeParse = () => ({ success: true, data: {} })
+    }).toThrow(TypeError)
+    await expect(assistant.runAction('jira__open', { key: 2 })).rejects.toThrow(/Invalid input/)
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('rejects an unknown action id, and passes on what the action throws', async () => {
