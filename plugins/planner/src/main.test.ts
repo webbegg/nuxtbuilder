@@ -91,3 +91,27 @@ describe('planner main module', () => {
     expect(await readdir(dataDirectory)).toEqual(['placements.json'])
   })
 })
+
+describe('planner actions for the assistant', () => {
+  it("lists the day's plan, earliest spot first, with readable times, read-only", async () => {
+    const later = { start: today + 15 * HOUR, end: today + 16 * HOUR }
+    let placements: Placements = place({}, later, task, 0)
+    placements = place(placements, spotToday, task, 0)
+    await writeFile(file(), JSON.stringify(placements))
+    const { ctx } = await start()
+
+    expect([...ctx.actions.values()].map(({ name, readOnly }) => [name, readOnly])).toEqual([['plan', true]])
+    expect(await ctx.runAction('plan', {})).toEqual([
+      {
+        start: new Date(spotToday.start).toISOString(),
+        end: new Date(spotToday.end).toISOString(),
+        tasks: [{ source: 'jira', label: 'ABC-1', title: 'Fix the login' }]
+      },
+      {
+        start: new Date(later.start).toISOString(),
+        end: new Date(later.end).toISOString(),
+        tasks: [{ source: 'jira', label: 'ABC-1', title: 'Fix the login' }]
+      }
+    ])
+  })
+})

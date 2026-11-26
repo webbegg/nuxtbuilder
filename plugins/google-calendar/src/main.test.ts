@@ -765,3 +765,14 @@ describe('google-calendar calendar selection, from given meetings', () => {
     )
   })
 })
+
+describe('google-calendar actions for the assistant', () => {
+  it("answers today's or tomorrow's agenda, read-only, as the channels do", async () => {
+    const { ctx, call } = await started([later])
+
+    expect([...ctx.actions.values()].map(({ name, readOnly }) => [name, readOnly])).toEqual([['agenda', true]])
+    expect(await ctx.runAction('agenda', {})).toEqual(await call(AGENDA_CHANNELS.today))
+    expect(await ctx.runAction('agenda', { day: 'tomorrow' })).toEqual(await call(AGENDA_CHANNELS.tomorrow))
+    await expect(ctx.runAction('agenda', { day: 'yesterday' })).rejects.toThrow()
+  })
+})

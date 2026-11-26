@@ -110,3 +110,21 @@ describe('github open channel', () => {
     expect(ctx.openedUrls).toEqual([])
   })
 })
+
+describe('github actions for the assistant', () => {
+  it('lists the pull requests and the unread notifications, read-only, as the channels do', async () => {
+    const { ctx, call } = await setup()
+
+    expect([...ctx.actions.values()].map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ['pull-requests', true],
+      ['notifications', true]
+    ])
+    expect(await ctx.runAction('pull-requests', {})).toEqual(await call('plugin:github:pull-requests'))
+  })
+
+  it('reads the unread notifications through gh', async () => {
+    const run = vi.fn(async () => '[]')
+    const { ctx } = await setup({ run })
+    expect(await ctx.runAction('notifications', {})).toEqual({ source: 'gh', notifications: [] })
+  })
+})

@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import {
+  defineAction,
   defineDesktopMain,
   errorMessage,
   nodeTimers,
@@ -97,7 +99,7 @@ export const createJiraMain = ({
   timers = nodeTimers,
   log = console
 }: JiraMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStart, onStop, onResume, secrets, storage, openExternal, notify }) => {
+  defineDesktopMain(({ handle, onStart, onStop, onResume, secrets, storage, openExternal, notify, addAction }) => {
     /** The site the Atlassian CLI last listed tickets from, to open them there. */
     let cliSite: string | undefined
     /** Project → its board's columns, read once per connection; none when it has no board. */
@@ -189,15 +191,17 @@ export const createJiraMain = ({
       return { source: 'cli', tickets: orderTickets(ticketsFrom(answer), new Map()) }
     }
 
-    handle(JIRA_CHANNELS.tickets, async (): Promise<JiraTicketList> => {
+    async function tickets(): Promise<JiraTicketList> {
       const current = await credentials()
       if (!current) return cliTickets()
       return { source: 'api', tickets: await ordered(current, ticketsFrom(await searchOpenTickets(fetch, current))) }
-    })
+    }
+
+    handle(JIRA_CHANNELS.tickets, () => tickets())
 
     // Jira Cloud has no unread state: the comments by others on the user's recently updated open
     // tickets. Reads only; nothing is ever written to Jira. The CLI reads tickets only.
-    handle(JIRA_CHANNELS.comments, async (): Promise<JiraCommentsResult> => {
+    async function comments(): Promise<JiraCommentsResult> {
       const current = await credentials()
       if (!current) return { source: (await acli.find()) === undefined ? 'none' : 'cli', comments: [] }
       const accountId = accountIdFrom(await myself(fetch, current))
@@ -215,7 +219,33 @@ export const createJiraMain = ({
         })
       )
       return { source: 'api', comments: latestComments(perTicket.flat()) }
-    })
+    }
+
+    handle(JIRA_CHANNELS.comments, () => comments())
+
+    // The same reads for the assistant (kit ADR 0009). They never write to Jira.
+    addAction(
+      defineAction({
+        name: 'tickets',
+        title: 'List my Jira tickets',
+        description:
+          'The open Jira tickets assigned to the user, in board order: key, summary, status, priority, type and URL. `source` says where they came from: the API, the Atlassian CLI, or none when Jira is not set up.',
+        input: z.object({}),
+        readOnly: true,
+        run: () => tickets()
+      })
+    )
+    addAction(
+      defineAction({
+        name: 'comments',
+        title: 'Read the latest Jira comments',
+        description:
+          'The latest comments other people left on the user\'s recently updated open Jira tickets, newest first. Only with an API token set; the CLI reads no comments.',
+        input: z.object({}),
+        readOnly: true,
+        run: () => comments()
+      })
+    )
 
     handle(JIRA_CHANNELS.open, async (_event, key) => {
       if (!isTicketKey(key)) throw refusal('open the ticket', 'that is not a Jira ticket key.')

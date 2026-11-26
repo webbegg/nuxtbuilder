@@ -1,5 +1,7 @@
+import { z } from 'zod'
 import {
   createTrayParts,
+  defineAction,
   defineDesktopMain,
   nodeTimers,
   type DesktopMainRegister,
@@ -386,15 +388,29 @@ export function createGoogleCalendarMain({
     /** Today's timed and all-day events: synced, or else the given meetings. */
     const knownEvents = () => sync?.events() ?? { timed: meetingSet.current(), allDay: [] }
 
-    handle(AGENDA_CHANNELS.today, () => {
+    const agenda = (day: 'today' | 'tomorrow') => {
       const { timed, allDay } = knownEvents()
-      return todayAgenda(timed, allDay, now())
-    })
+      return (day === 'today' ? todayAgenda : tomorrowAgenda)(timed, allDay, now())
+    }
 
-    handle(AGENDA_CHANNELS.tomorrow, () => {
-      const { timed, allDay } = knownEvents()
-      return tomorrowAgenda(timed, allDay, now())
-    })
+    handle(AGENDA_CHANNELS.today, () => agenda('today'))
+
+    handle(AGENDA_CHANNELS.tomorrow, () => agenda('tomorrow'))
+
+    // The same read for the assistant (kit ADR 0009).
+    ctx.addAction(
+      defineAction({
+        name: 'agenda',
+        title: 'Read my calendar',
+        description:
+          'The user\'s events of today (the default) or tomorrow, from the selected Google calendars: timed events with their start, end, status (finished, now, next, later) and video link, and all-day events.',
+        input: z.object({
+          day: z.enum(['today', 'tomorrow']).optional().describe('Which day: today (the default) or tomorrow.')
+        }),
+        readOnly: true,
+        run: ({ day }) => agenda(day ?? 'today')
+      })
+    )
 
     handle(AGENDA_CHANNELS.join, async (_event, id) => {
       // The id comes from the renderer: only one of today's events with a video link joins.

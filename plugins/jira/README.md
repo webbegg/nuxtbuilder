@@ -50,6 +50,16 @@ The open Jira Cloud tickets assigned to you, for an app page such as Indaface's 
 | `plugin:jira:notification-settings` | `{ newTickets, scope, available }`; `available` when a token or the CLI can check |
 | `plugin:jira:set-notification-settings` | saves `{ newTickets, scope }`, answers as above |
 
+## Actions for the assistant
+
+The assistant panel's chat can run these (kit ADR 0009). They only read, so they run without an
+approval card.
+
+| Action | What it answers |
+| --- | --- |
+| `tickets` | The open tickets assigned to the user, as the `tickets` channel answers |
+| `comments` | The latest comments by others on the user's open tickets (API token only) |
+
 ## Tests
 
 `pnpm --filter @nuxtbuilder/plugin-jira test`: the main module against a fake Jira (`fetch`) and a
