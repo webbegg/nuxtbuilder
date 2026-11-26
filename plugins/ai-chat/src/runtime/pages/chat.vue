@@ -16,7 +16,7 @@ import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn
 import { HISTORY_CHANNELS, createChatDeleter, type ChatSummary, type SavedChat } from '../../history'
 import { createOpenChats } from '../../open-chats'
 import ChatHistory from '../components/ChatHistory.vue'
-import { finalReplyText } from '../../reply'
+import { finalReplyText, sentText } from '../../reply'
 import ChatCopyButton from '../components/ChatCopyButton.vue'
 import ChatMarkdown from '../components/ChatMarkdown.vue'
 import ChatWorking from '../components/ChatWorking.vue'
@@ -598,10 +598,15 @@ async function addDroppedReferences(files: File[]): Promise<void> {
             <ChatWorking :started-at="turnStartedAt" />
           </template>
 
-          <!-- Copy the final reply once its turn has ended. -->
+          <!-- On hover: copy what the user wrote, or the final reply once its turn has ended. -->
           <template #actions="{ message }">
             <ChatCopyButton
-              v-if="message.role === 'assistant' && !isRunningReply(message.id) && finalReplyText(message)"
+              v-if="message.role === 'user' && sentText(message)"
+              :text="sentText(message)!"
+              label="Copy message"
+            />
+            <ChatCopyButton
+              v-else-if="message.role === 'assistant' && !isRunningReply(message.id) && finalReplyText(message)"
               :text="finalReplyText(message)!"
               label="Copy reply"
             />

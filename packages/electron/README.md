@@ -239,6 +239,7 @@ export default defineNuxtConfig({
     backgroundMode: true, // tray app: no window at start, keeps running with no window
     tray: { icon: 'build/trayTemplate.png', tooltip: 'My app' }, // icon relative to the app root
     openAtLogin: { default: true }, // applied on first run only
+    protocol: 'my-app', // deep links: my-app://<page path>, my-app://settings[/<section>]
     updates: { github: 'acme/notes' } // update notice: the repo's latest published release
   }
 })
@@ -268,6 +269,45 @@ nothing, so it works with an ad-hoc signed app.
 builds and again when it starts. The page reads the state with `window.desktop.getUpdate()` and
 follows it with `onUpdate`.
 
+### Deep links
+
+With `desktop.protocol`, the system opens the app's links with it (the base packaging config adds
+the scheme to electron-builder's `protocols`). A link brings up the main window, creating it for a
+tray app, and only shows something the user could open by hand:
+
+| Link | Opens |
+| --- | --- |
+| `my-app://` | the home page |
+| `my-app://<page path>`, such as `my-app://ai-chat` | that page of the app, in the shell |
+| `my-app://settings`, `my-app://settings/<section>` | Settings, at that section (or its first one) |
+
+Any web page or app can make the user open a link, so a link carries nothing else.
+- `parseDeepLink` (`src/main/deep-link.ts`) checks the raw text before any URL parsing could
+  resolve `..`.
+- The path must be plain segments (letters, digits, `-`, `_`): a dot, a `%`, a backslash, an empty
+  segment, a user, a port, or anything over 2048 characters refuses the whole link.
+- The query and the fragment are dropped.
+- The preload (`onOpenLink`) checks each link's shape again.
+- The page opens it only when it names a static page of the shell (`shellPagePath`). A route with
+  params (`/chat/:id`, a catch-all) would let a link choose the record the page opens, so it shows
+  nothing, as do an alert page and an unknown page. An unknown Settings section opens Settings at
+  its first section.
+- A launch with several links opens the window once, at the last one. On Windows the scheme is
+  registered with `--` before the link, so a link cannot pass a switch to Chromium.
+
+Links arrive in three ways:
+- macOS sends `open-url`, also before the app is ready when a link launched it. `index.ts` keeps
+  those until startup listens.
+- Windows and Linux pass the link in the launch arguments: `process.argv` for the first launch,
+  `second-instance` for a running copy.
+- The scheme is registered with the system in a packaged app only. In dev it would register the
+  bare Electron binary, so dev tests a link with a second launch instead:
+  `electron . 'my-app://settings'` in the app folder.
+
+`checkProtocolScheme` (`@nuxtbuilder/kit/shared`) refuses a scheme that is not a valid one, or one
+the system or the web owns, such as `https`. It runs when the app builds (`@nuxtbuilder/core`) and
+again when it starts, where a bad scheme only turns deep links off.
+
 ### Background mode and tray
 
 Every app runs once: `startMain` takes Electron's single-instance lock before anything else. A
@@ -293,6 +333,13 @@ the app except on macOS. `startMain` owns both rules (`window-all-closed` is reg
 menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, then one group per
 plugin that set items through its context's `tray`, in manifest order. The menu is rebuilt
 whenever a plugin sets or clears its items.
+
+### App icon badge
+
+Each plugin sets its own count with its context's `badge`. `startMain` shows the total of every
+registered plugin's count on the app icon (`app.setBadgeCount`, through `StartupDeps.setBadgeCount`)
+whenever one changes. 0 takes the count off. macOS shows it on the Dock icon and Linux in a launcher
+that supports counts. Windows shows none.
 
 ### Open at login
 

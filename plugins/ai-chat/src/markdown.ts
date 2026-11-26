@@ -101,28 +101,62 @@ export function sanitizeHighlightedHtml(html: string): string {
   return purify().sanitize(html, { FORBID_TAGS })
 }
 
+/**
+ * Renders one text's markdown as blocks, one per top-level element, each sanitized on its own:
+ * a block's HTML never combines with another's.
+ */
 export function renderMarkdown(text: string): MarkdownBlock[] {
-  const tokens = marked.lexer(text)
-  const blocks: MarkdownBlock[] = []
-  let prose: Token[] = []
+  return createMarkdownRenderer()(text)
+}
 
-  const flushProse = () => {
-    if (prose.length === 0) return
-    const list = Object.assign(prose, { links: tokens.links }) as TokensList
-    blocks.push({ kind: 'html', html: sanitizeHtml(marked.parser(list)) })
-    prose = []
-  }
+/**
+ * `renderMarkdown` for a text that changes, such as a streamed reply: a block whose source is
+ * unchanged keeps its HTML, so each update parses and sanitizes only the blocks that changed (the
+ * last one, as a reply streams). It remembers only the blocks of the last text it rendered, and
+ * renders every block again when the text's link definitions change, since they apply anywhere.
+ */
+export function createMarkdownRenderer(
+  sanitize: (html: string) => string = sanitizeHtml
+): (text: string) => MarkdownBlock[] {
+  let rendered = new Map<string, string>()
+  let renderedLinks = ''
 
-  for (const token of tokens) {
-    if (token.type === 'code') {
-      flushProse()
-      // The info string's first word is the language: "ts title=a.ts" → "ts".
-      const lang = (token.lang as string | undefined)?.trim().split(/\s+/)[0]?.toLowerCase()
-      blocks.push({ kind: 'code', code: token.text as string, ...(lang ? { lang } : {}) })
-    } else if (token.type !== 'space') {
-      prose.push(token)
+  return (text) => {
+    const tokens = marked.lexer(text)
+    const links = JSON.stringify(tokens.links)
+    const previous = links === renderedLinks ? rendered : new Map<string, string>()
+    rendered = new Map()
+    renderedLinks = links
+
+    // marked ends a raw HTML block at a blank line, so a wrapper such as `<details>` may close
+    // tokens later: a text with raw HTML keeps each run of prose between code blocks together.
+    const grouped = tokens.some(token => token.type === 'html' && token.block)
+
+    const blocks: MarkdownBlock[] = []
+    let prose: Token[] = []
+    const flushProse = (): void => {
+      if (prose.length === 0) return
+      const source = prose.map(token => token.raw).join('')
+      const html = rendered.get(source) ?? previous.get(source)
+        ?? sanitize(marked.parser(Object.assign(prose, { links: tokens.links }) as TokensList))
+      rendered.set(source, html)
+      // A link definition renders nothing.
+      if (html !== '') blocks.push({ kind: 'html', html })
+      prose = []
     }
+
+    for (const token of tokens) {
+      if (token.type === 'code') {
+        flushProse()
+        // The info string's first word is the language: "ts title=a.ts" → "ts".
+        const lang = (token.lang as string | undefined)?.trim().split(/\s+/)[0]?.toLowerCase()
+        blocks.push({ kind: 'code', code: token.text as string, ...(lang ? { lang } : {}) })
+      } else if (token.type !== 'space') {
+        prose.push(token)
+        if (!grouped) flushProse()
+      }
+    }
+    flushProse()
+    return blocks
   }
-  flushProse()
-  return blocks
 }

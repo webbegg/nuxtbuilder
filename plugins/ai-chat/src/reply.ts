@@ -9,6 +9,15 @@ export function finalReplyText(message: UIMessage): string | undefined {
   return text === '' ? undefined : text
 }
 
+/** What the user wrote in `message`, for its Copy action: its text without the images. */
+export function sentText(message: UIMessage): string | undefined {
+  const text = message.parts
+    .map(part => (part.type === 'text' ? part.text : ''))
+    .join('')
+    .trim()
+  return text === '' ? undefined : text
+}
+
 /** `m:ss`, or `h:mm:ss` from an hour on. */
 export function formatElapsed(milliseconds: number): string {
   const total = Math.max(0, Math.floor(milliseconds / 1000))

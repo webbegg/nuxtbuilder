@@ -81,6 +81,10 @@ interface SetupOptions {
   mainWindowOpen?: boolean
   /** Plugin main modules, registered for real by the fake `registerIpc`. */
   plugins?: PluginContribution[]
+  /** The arguments the app was launched with (Windows and Linux pass a deep link there). */
+  launchArgs?: string[]
+  /** The deep links macOS delivered before startup (`open-url`). */
+  earlyOpenUrls?: string[]
 }
 
 /** Registers `contributions` the way the host does, against a fake ipcMain. */
@@ -112,7 +116,9 @@ function setup(options: SetupOptions = {}): Ctx {
     platform = 'linux',
     lockGranted = true,
     mainWindowOpen = false,
-    plugins = []
+    plugins = [],
+    launchArgs = ['/app'],
+    earlyOpenUrls = []
   } = options
   const log = { log: vi.fn(), error: vi.fn() }
   const trays: Ctx['trays'] = []
@@ -216,6 +222,16 @@ function setup(options: SetupOptions = {}): Ctx {
       hide: vi.fn(() => calls.push('dock.hide')),
       show: vi.fn(() => calls.push('dock.show'))
     },
+    deepLinks: {
+      register: vi.fn((scheme: string) => calls.push(`protocol:${scheme}`)),
+      launchArgs,
+      takeOpenUrls: vi.fn(() => earlyOpenUrls.splice(0)),
+      onOpenUrl: vi.fn((listener: (url: string) => void) => {
+        listeners['app:open-url'] = listener
+      }),
+      send: vi.fn((link: unknown) => calls.push(`deepLink:${JSON.stringify(link)}`))
+    },
+    setBadgeCount: vi.fn((count: number) => calls.push(`badge:${count}`)),
     onMainWindowClosed: vi.fn((listener: Listener) => {
       listeners['mainWindow:closed'] = listener
     }),
@@ -1148,6 +1164,145 @@ describe('startup: plugin clock-change hooks', () => {
     quitNow(ctx)
     await vi.waitFor(() => expect(ctx.deps.app.quit).toHaveBeenCalled())
     expect(ctx.clock.watching()).toBe(false)
+  })
+})
+
+describe('startup: deep links', () => {
+  const LINKS: DesktopAppConfig = { protocol: 'notes' }
+  const sent = (ctx: Ctx): string[] => ctx.calls.filter((call) => call.startsWith('deepLink:'))
+  const openUrl = (ctx: Ctx, url: string): void =>
+    (ctx.listeners['app:open-url'] as (url: string) => void)(url)
+
+  it('registers the scheme with the system, except in dev', async () => {
+    expect((await started({ desktop: LINKS })).calls).toContain('protocol:notes')
+    // In dev the executable is the bare Electron binary, which would take the links instead.
+    expect((await started({ desktop: LINKS, isDev: true })).calls).not.toContain('protocol:notes')
+  })
+
+  it('has no deep links when the app sets no protocol', async () => {
+    const ctx = await started({ launchArgs: ['/app', 'notes://ai-chat'] })
+    expect(ctx.deps.deepLinks.register).not.toHaveBeenCalled()
+    expect(ctx.deps.deepLinks.onOpenUrl).not.toHaveBeenCalled()
+    expect(sent(ctx)).toEqual([])
+  })
+
+  it('refuses a scheme the app may not own, and starts without deep links', async () => {
+    const ctx = await started({ desktop: { protocol: 'https' }, launchArgs: ['/app', 'https://x'] })
+    expect(ctx.deps.deepLinks.register).not.toHaveBeenCalled()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[deep-link] no deep links',
+      expect.objectContaining({
+        message: expect.stringMatching(/belongs to the system or the web/)
+      })
+    )
+    expect(ctx.calls).toContain('createWindow')
+    expect(sent(ctx)).toEqual([])
+  })
+
+  it('opens the page a launch link names, once the main window is there', async () => {
+    const ctx = await started({
+      desktop: LINKS,
+      mainWindowOpen: true,
+      launchArgs: ['/app', 'notes://ai-chat']
+    })
+    const window = ctx.calls.indexOf('createWindow')
+    expect(window).toBeGreaterThan(-1)
+    expect(ctx.calls.indexOf('deepLink:{"kind":"page","path":"/ai-chat"}')).toBeGreaterThan(window)
+    expect(ctx.calls.filter((call) => call === 'createWindow')).toHaveLength(1)
+  })
+
+  it('opens the main window of a background app for a link', async () => {
+    const ctx = await started({
+      desktop: { ...BACKGROUND, ...LINKS },
+      platform: 'darwin',
+      earlyOpenUrls: ['notes://settings/appearance']
+    })
+    expect(ctx.calls.slice(-4)).toEqual([
+      'dock.show',
+      'focusMainWindow',
+      'createWindow',
+      'deepLink:{"kind":"settings","section":"appearance"}'
+    ])
+  })
+
+  it('opens a link macOS delivers while the app runs', async () => {
+    const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
+    openUrl(ctx, 'notes://settings')
+    expect(ctx.calls.slice(-2)).toEqual(['focusMainWindow', 'deepLink:{"kind":"settings"}'])
+  })
+
+  it('opens the link of a second launch in the running copy', async () => {
+    const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
+    ;(ctx.listeners['app:second-instance'] as (event: unknown, argv: string[]) => void)({}, [
+      '/app',
+      'notes://planner'
+    ])
+    expect(ctx.calls.slice(-2)).toEqual([
+      'focusMainWindow',
+      'deepLink:{"kind":"page","path":"/planner"}'
+    ])
+  })
+
+  it('opens the window once for a launch with several links, at the last one', async () => {
+    const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
+    const before = ctx.calls.length
+    ;(ctx.listeners['app:second-instance'] as (event: unknown, argv: string[]) => void)({}, [
+      '/app',
+      'notes://a',
+      'notes://b'
+    ])
+    expect(ctx.calls.slice(before)).toEqual([
+      'focusMainWindow',
+      'deepLink:{"kind":"page","path":"/b"}'
+    ])
+  })
+
+  it('ignores an invalid link, showing nothing', async () => {
+    const ctx = await started({ desktop: LINKS, mainWindowOpen: true })
+    const before = ctx.calls.length
+    openUrl(ctx, 'notes://ai-chat/../settings')
+    openUrl(ctx, 'https://example.com')
+    expect(ctx.calls.slice(before)).toEqual([])
+  })
+})
+
+describe('startup: badge', () => {
+  it("shows the plugins' total count on the app icon, with or without background mode", async () => {
+    for (const desktop of [{}, BACKGROUND]) {
+      const badges: Record<string, DesktopMainContext['badge']> = {}
+      const ctx = await started({
+        desktop,
+        plugins: ['a', 'b'].map((id) => plugin(id, ({ badge }) => void (badges[id] = badge)))
+      })
+
+      badges.a?.set(2)
+      badges.b?.set(1)
+      badges.a?.clear()
+
+      expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([
+        'badge:2',
+        'badge:3',
+        'badge:1'
+      ])
+    }
+  })
+})
+
+describe('startup: badge set while plugins register and start', () => {
+  it('shows a count set in register or in a start hook', async () => {
+    const ctx = await started({
+      plugins: [
+        plugin('a', ({ badge }) => badge.set(2)),
+        plugin('b', ({ badge, onStart }) => onStart(() => badge.set(1)))
+      ]
+    })
+
+    expect(ctx.calls.filter((call) => call.startsWith('badge:')).at(-1)).toBe('badge:3')
+  })
+
+  it('shows nothing at start when no plugin set a count', async () => {
+    const ctx = await started({ plugins: [plugin('a', () => {})] })
+    expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([])
   })
 })
 

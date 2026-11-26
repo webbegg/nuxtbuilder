@@ -70,7 +70,7 @@ export interface AiChatMainDependencies {
  * chat's turns through the Claude Agent SDK and pushes their events to the chat page.
  */
 export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStart, onStop, secrets, storage, push, dataDirectory, pickFolder }) => {
+  defineDesktopMain(({ handle, onStart, onStop, secrets, storage, push, dataDirectory, pickFolder, badge }) => {
     const readApiKey = () => secrets.get(API_KEY_SECRET)
     // The models the key can use: listed again once the key changes.
     const models = createModelCatalog({ query, dataDirectory, readApiKey })
@@ -98,8 +98,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     // Every chat is saved in the plugin's storage (see `chat-history.ts`).
     const history = createChatHistory({ storage, dataDirectory })
 
-    // The approvals and questions the turns of linked chats wait on.
-    const approvals = createPendingApprovals()
+    // The approvals and questions the turns of linked chats wait on, counted on the app icon:
+    // a turn waits on the user there even while the window is in the background.
+    const approvals = createPendingApprovals({ onCountChange: (count) => badge.set(count) })
 
     // The snapshots of each chat's turns: the diff channel reads no others.
     const turnSnapshots = createTurnSnapshots()

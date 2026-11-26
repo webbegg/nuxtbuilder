@@ -47,6 +47,7 @@ import { buildApplicationMenu, MENU_ACTION_CHANNEL, type MenuAction } from './ap
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
+import { DEEP_LINK_CHANNEL } from './deep-link'
 import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
@@ -119,14 +120,30 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
   window.loadURL(nuxtUrl)
 }
 
-function sendMenuAction(action: MenuAction): void {
+/** Sends the main window's page `payload` on `channel`, once a page still loading has loaded. */
+function sendToMainWindow(channel: string, payload: unknown): void {
   const window = mainWindow
   if (!window || window.isDestroyed()) return
-  const send = (): void => window.webContents.send(MENU_ACTION_CHANNEL, action)
+  const send = (): void => window.webContents.send(channel, payload)
   // A window created for this command has no page yet; the preload keeps what arrives early.
   if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send)
   else send()
 }
+
+function sendMenuAction(action: MenuAction): void {
+  sendToMainWindow(MENU_ACTION_CHANNEL, action)
+}
+
+// macOS delivers deep links as `open-url`, also before the app is ready when a link launched
+// it: they wait here until startup listens (see `deepLinks` in startup.ts).
+// Only the last few: a launch opens only its last link.
+const earlyOpenUrls: string[] = []
+let openUrlListener: ((url: string) => void) | undefined
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (openUrlListener) openUrlListener(url)
+  else earlyOpenUrls.splice(0, Math.max(0, earlyOpenUrls.length - 9), url)
+})
 
 function focusMainWindow(): boolean {
   if (!mainWindow || mainWindow.isDestroyed()) return false
@@ -454,6 +471,20 @@ app.whenReady().then(async () => {
       // Showing the icon is asynchronous; bring the app forward once it is a regular app again.
       show: () => void app.dock?.show().then(() => app.focus({ steal: true }))
     },
+    deepLinks: {
+      // On Windows the system runs the app with the link as an argument: `--` ends the switches
+      // first, so a link cannot pass one to Chromium (the CVE-2018-1000006 kind).
+      register: (scheme) =>
+        void (process.platform === 'win32'
+          ? app.setAsDefaultProtocolClient(scheme, process.execPath, ['--'])
+          : app.setAsDefaultProtocolClient(scheme)),
+      launchArgs: process.argv,
+      takeOpenUrls: () => earlyOpenUrls.splice(0),
+      onOpenUrl: (listener) => void (openUrlListener = listener),
+      send: (link) => sendToMainWindow(DEEP_LINK_CHANNEL, link)
+    },
+    // Linux shows it only in a launcher that supports counts; Windows has no app-icon count.
+    setBadgeCount: (count) => void app.setBadgeCount(count),
     onMainWindowClosed: (listener) => mainWindowClosedListeners.push(listener),
     tray: { create: createTray },
     powerMonitor,

@@ -31,6 +31,47 @@ export function checkUpdatesConfig(updates: unknown): asserts updates is { githu
   }
 }
 
+// Schemes the system, the browser engine or the web own: an app claiming one would take over
+// the user's links or the app's own pages.
+const RESERVED = new Set([
+  'about',
+  'blob',
+  'chrome',
+  'data',
+  'devtools',
+  'electron',
+  'file',
+  'ftp',
+  'http',
+  'https',
+  'javascript',
+  'mailto',
+  'sms',
+  'tel',
+  'vbscript',
+  'view-source',
+  'ws',
+  'wss'
+])
+
+/**
+ * Throws unless `scheme` is a URL scheme the app may own for its deep links (`desktop.protocol`).
+ * The desktop module checks it when the app builds, and the host when it starts.
+ */
+export function checkProtocolScheme(scheme: string): void {
+  if (typeof scheme !== 'string' || !/^[a-z][a-z0-9+.-]*$/.test(scheme)) {
+    throw new Error(
+      `desktop.protocol must be a URL scheme: a lowercase letter, then lowercase letters, digits, ` +
+        `"+", "-" or "." (such as "acme-notes"); got ${JSON.stringify(scheme)}.`
+    )
+  }
+  if (RESERVED.has(scheme)) {
+    throw new Error(
+      `desktop.protocol "${scheme}" belongs to the system or the web: use a scheme of the app's own.`
+    )
+  }
+}
+
 /**
  * The account identity of an OAuth session, such as `{ email: string }`: a plain object of JSON
  * values. It is stored next to the refresh token and spread into the signed-in `OAuthAccount`,

@@ -105,6 +105,20 @@ The navbar pill a packaged app shows once its GitHub repository (`desktop.update
 published release; it opens the release page and installs nothing.
 _Avoid_: Auto-update, updater (it updates nothing)
 
+### Deep links
+
+**Deep link**:
+A URL of the app's own scheme (`desktop.protocol`) that opens the app at a page or a Settings
+section, and does nothing else.
+_Avoid_: URL handler, custom protocol action
+
+### App icon
+
+**Badge count**:
+A plugin's count on the app icon (`ctx.badge`), such as approvals waiting on the user. The icon
+shows the total of every plugin's count.
+_Avoid_: Unread count, notification count, dock count
+
 ### Tray
 
 **Tray part**:

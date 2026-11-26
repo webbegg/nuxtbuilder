@@ -5,6 +5,7 @@ import { createGuardedInvoke } from './channel-allowlist'
 import { createOnAlertData } from './alert-data'
 import { createOnPush } from './push'
 import { createOnMenuAction } from './menu-action'
+import { createOnOpenLink } from './open-link'
 import { createOnUpdate } from './update'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
@@ -32,6 +33,8 @@ const desktop: DesktopApi = {
   onPush: createOnPush(channels, ipcRenderer, () => location.pathname),
   // Receive-only: the application menu's commands for the page, such as Settings….
   onMenuAction: createOnMenuAction(ipcRenderer),
+  // Receive-only: the deep links the host opens, as checked pages or Settings sections.
+  onOpenLink: createOnOpenLink(ipcRenderer),
   // Local only: the path of a `File` the user dropped or picked; no IPC.
   pathForFile: (file) => webUtils.getPathForFile(file)
 }

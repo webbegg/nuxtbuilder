@@ -64,6 +64,26 @@ describe('base packaging config', () => {
     expect(config.files).toEqual(['out/**', 'build/trayTemplate.png', 'build/trayTemplate@*x.png'])
   })
 
+  it("registers the app's deep-link scheme with the system", async () => {
+    const dir = projectDir([])
+    writeFileSync(
+      join(dir, '.nuxt', 'desktop', 'app-config.mjs'),
+      'export default Object.freeze({"protocol":"notes"})\n'
+    )
+    const config = await baseConfig({ projectDir: dir })
+    expect(config.protocols).toEqual([{ name: 'notes', schemes: ['notes'] }])
+  })
+
+  it('registers no scheme when the app sets none', async () => {
+    const dir = projectDir([])
+    writeFileSync(
+      join(dir, '.nuxt', 'desktop', 'app-config.mjs'),
+      'export default Object.freeze({})\n'
+    )
+    expect(await baseConfig({ projectDir: dir })).not.toHaveProperty('protocols')
+    expect(await baseConfig({ projectDir: projectDir([]) })).not.toHaveProperty('protocols')
+  })
+
   it('fails with a friendly error when the app has not run `nuxt prepare`', async () => {
     const dir = projectDir()
     await expect(baseConfig({ projectDir: dir })).rejects.toThrow(

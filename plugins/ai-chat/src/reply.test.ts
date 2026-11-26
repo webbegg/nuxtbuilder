@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { finalReplyText, formatElapsed } from './reply'
+import { finalReplyText, formatElapsed, sentText } from './reply'
+
+describe('sentText', () => {
+  it('is what the user wrote, its text parts joined, without the images', () => {
+    expect(
+      sentText({
+        id: 'turn-1-user',
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'Fix this' },
+          { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,AAAA' },
+          { type: 'text', text: '\nand that ' }
+        ]
+      })
+    ).toBe('Fix this\nand that')
+  })
+
+  it('is undefined for a message of images only', () => {
+    expect(
+      sentText({
+        id: 'turn-1-user',
+        role: 'user',
+        parts: [{ type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,AAAA' }]
+      })
+    ).toBeUndefined()
+  })
+})
 
 describe('finalReplyText', () => {
   it('is the last text of the reply, after any thinking or earlier text', () => {

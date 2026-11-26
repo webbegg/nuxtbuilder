@@ -10,7 +10,7 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
-import { checkDesktopNotification, errorMessage } from '@nuxtbuilder/kit/main'
+import { checkBadgeCount, checkDesktopNotification, errorMessage } from '@nuxtbuilder/kit/main'
 import type { HostNotification } from './notifications'
 import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
@@ -110,6 +110,10 @@ export interface RegisteredPlugins {
   trayGroups(): TrayMenuGroup[]
   /** Calls `listener` whenever a plugin sets or clears its tray items. */
   onTrayChange(listener: () => void): void
+  /** The total of every plugin's badge count, for the app icon; 0 when none set one. */
+  badgeCount(): number
+  /** Calls `listener` whenever a plugin sets or clears its badge count. */
+  onBadgeChange(listener: () => void): void
 }
 
 /** What the host keeps per registered plugin. */
@@ -120,6 +124,7 @@ interface PluginState {
   resume: DesktopLifecycleHook[]
   clockChange: DesktopLifecycleHook[]
   tray: TrayMenuGroup['items']
+  badge: number
 }
 
 /** A plugin broke the registration contract; the message already names the plugin. */
@@ -170,9 +175,19 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
   const trayChanged = (): void => trayListeners.forEach((listener) => listener())
+  const badgeListeners: (() => void)[] = []
+  const badgeChanged = (): void => badgeListeners.forEach((listener) => listener())
 
   for (const { id, channels, options = {}, load } of contributions) {
-    const state: PluginState = { id, start: [], stop: [], resume: [], clockChange: [], tray: [] }
+    const state: PluginState = {
+      id,
+      start: [],
+      stop: [],
+      resume: [],
+      clockChange: [],
+      tray: [],
+      badge: 0
+    }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
     let open = true
@@ -244,6 +259,21 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         }
       },
       alerts: services.alerts ?? unavailableAlerts(id),
+      badge: {
+        set: (count) => {
+          try {
+            checkBadgeCount(count)
+          } catch (error) {
+            throw new PluginContributionError(`Plugin "${id}": ${errorMessage(error)}`)
+          }
+          state.badge = count
+          badgeChanged()
+        },
+        clear: () => {
+          state.badge = 0
+          badgeChanged()
+        }
+      },
       notify: (notification) => {
         try {
           checkDesktopNotification(notification)
@@ -378,6 +408,11 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         .map((plugin) => ({ id: plugin.id, items: [...plugin.tray] })),
     onTrayChange(listener) {
       trayListeners.push(listener)
+    },
+    // Only registered plugins count: a plugin whose registration failed shows nothing.
+    badgeCount: () => plugins.reduce((total, plugin) => total + plugin.badge, 0),
+    onBadgeChange(listener) {
+      badgeListeners.push(listener)
     }
   }
 }
