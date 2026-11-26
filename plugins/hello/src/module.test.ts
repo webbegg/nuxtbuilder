@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 
 // The module is exercised without a running Nuxt: `nuxt/kit` is faked so the test sees
 // exactly what the plugin registers.
@@ -122,28 +123,11 @@ describe('hello plugin module', () => {
     await hello({}, nuxt)
     const list: Array<{ channels: string[] }> = []
     await hook.mock.calls[0]![1](list)
-    const handle = vi.fn()
-    const tray = { set: vi.fn(), clear: vi.fn() }
-    await register({
-      handle,
-      push: vi.fn(),
-      onStart: vi.fn(),
-      onStop: vi.fn(),
-      onResume: vi.fn(),
-      onClockChange: vi.fn(),
-      tray,
-      alerts: { open: vi.fn(), update: vi.fn(), close: vi.fn() },
-      openExternal: vi.fn(),
-      signIn: vi.fn(),
-      secrets: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      storage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
-      devSeed: false,
-      dataDirectory: '/nonexistent',
-      pickFolder: vi.fn(),
-      notify: vi.fn()
-    })
+    // Kit's fake follows `DesktopMainContext` as it grows, so this test does not.
+    const ctx = fakeDesktopMainContext({ dataDirectory: '/nonexistent' })
+    await register(ctx)
 
-    const handled = handle.mock.calls.map(([channel]) => channel)
+    const handled = [...ctx.handlers.keys()]
     expect(handled.length).toBeGreaterThan(0)
     expect(list[0]!.channels).toEqual(expect.arrayContaining(handled))
   })
