@@ -63,6 +63,18 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
         >
           {{ part.text }}
         </p>
+        <!-- The page the message shared with Claude (the assistant panel's); only its name is kept. -->
+        <p
+          v-else-if="part.type === 'data-shared'"
+          class="mt-1 flex items-center gap-1 text-xs text-muted"
+          data-test="ai-chat-shared-page"
+        >
+          <UIcon
+            name="i-lucide-eye"
+            class="size-3.5 shrink-0"
+          />
+          <span class="truncate">Shared: {{ part.data }}</span>
+        </p>
         <ChatMarkdown
           v-else-if="part.type === 'text'"
           :text="part.text"

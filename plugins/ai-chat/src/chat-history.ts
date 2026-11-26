@@ -1,5 +1,6 @@
 // The chat history, in the main process: the chat index and each chat's transcript in the
 // plugin's (unencrypted) storage, and the SDK's local copy in the data directory.
+import { createHash } from 'node:crypto'
 import { readdir, realpath, rm } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -9,6 +10,7 @@ import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './
 import type { ChatLink } from './linking'
 import { chatFolder, claudeConfigFolder, userClaudeConfigFolder, worktreesFolder } from './paths'
 import { createSessionStore } from './session-store'
+import { storedSharedPages, withSharedNames, withSharedPage, type SharedPage } from './shared-pages'
 import type { ChatWorktree } from './workspace'
 import { WORKTREE_BRANCH } from './worktrees'
 
@@ -24,7 +26,12 @@ export interface ChatRecord extends ChatSummary {
   sessionIds: string[]
   /** The folder linked to the chat and its access mode; unset while the chat is unlinked. */
   link?: ChatLink
+  /** The pages its turns shared (the assistant panel's), by name only; unset if none did. */
+  shared?: SharedPage[]
 }
+
+/** The key a shared page keeps of its turn's prompt: 16 hex digits of its SHA-256. */
+const promptKey = (prompt: string): string => createHash('sha256').update(prompt).digest('hex').slice(0, 16)
 
 /** On-storage shape of the chat index. */
 interface ChatIndex {
@@ -95,7 +102,7 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
       const link = await storedLink(record, index, dataDirectory)
       return {
         chat: summary(record),
-        turns: transcriptTurns(entries ?? []),
+        turns: withSharedNames(transcriptTurns(entries ?? []), storedSharedPages(record.shared), sessionId, promptKey),
         ...(link && { link })
       }
     },
@@ -137,9 +144,10 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
 
     /**
      * Saves that a turn of `chatId` started in SDK session `sessionId`, with the user's
-     * `prompt`: a new chat is titled from it.
+     * `prompt`: a new chat is titled from it. `sharedName` is the page the turn shared, if any:
+     * only its name is kept, never the page's text.
      */
-    saveTurn: (chatId: string, sessionId: string, prompt: string) =>
+    saveTurn: (chatId: string, sessionId: string, prompt: string, sharedName?: string) =>
       serialized(async () => {
         const index = await readIndex()
         const at = now()
@@ -152,6 +160,10 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         }
         record.updatedAt = at
         if (record.sessionIds.at(-1) !== sessionId) record.sessionIds.push(sessionId)
+        if (sharedName !== undefined) {
+          const page = { sessionId, key: promptKey(prompt), name: sharedName }
+          record.shared = withSharedPage(storedSharedPages(record.shared), page)
+        }
         await storage.set(INDEX_KEY, index)
         unsavedLinks.delete(chatId)
       }),

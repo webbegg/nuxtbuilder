@@ -5,6 +5,27 @@
 /** The longest page context accepted, in characters: core cuts a page's details at 8000. */
 export const MAX_CONTEXT_LENGTH = 10_000
 
+/** The longest name of a shared page, in characters. */
+export const MAX_SHARED_NAME_LENGTH = 200
+
+/**
+ * The page context a turn is sent with: its text, which only that turn's system prompt gets,
+ * and the page's name, which the chat keeps and shows under the message.
+ */
+export interface PageContext {
+  text: string
+  name?: string
+}
+
+/**
+ * The name of the page the panel shares: the view's title, else the page's path, cut at
+ * `MAX_SHARED_NAME_LENGTH` characters.
+ */
+export function sharedPageName(title: string | undefined, path: string): string {
+  const name = title ?? path
+  return name.length <= MAX_SHARED_NAME_LENGTH ? name : `${name.slice(0, MAX_SHARED_NAME_LENGTH - 1)}…`
+}
+
 /** 32 random hex digits. */
 const randomBoundary = (): string =>
   Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) =>

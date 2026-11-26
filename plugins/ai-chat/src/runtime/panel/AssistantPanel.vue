@@ -16,6 +16,7 @@ import { MODEL_CHANNELS, type ModelSettings } from '../../models'
 import type { CardReply } from '../../question-card'
 import ChatMessages from '../components/ChatMessages.vue'
 import { sharedChats } from '../shared-chats'
+import { sharedPageName } from '../../view-context'
 
 const desktop = useDesktop()
 const panel = useAssistantPanel()
@@ -30,7 +31,7 @@ const sharing = useState('ai-chat-panel-share-context', () =>
 watch(sharing, (on) => {
   if (import.meta.client) localStorage.setItem(SHARE_KEY, on ? 'on' : 'off')
 })
-const sharedName = computed(() => viewContext.title.value ?? route.path)
+const sharedName = computed(() => sharedPageName(viewContext.title.value, route.path))
 // The text a message would send now, read when the user opens the chip and as the page changes.
 const preview = ref('')
 const previewOpen = ref(false)
@@ -100,13 +101,15 @@ async function send(): Promise<void> {
   input.value = ''
   const id = chatId.value
   const chat = chats.open(id)
-  chat.send(prompt, [])
+  // The page as it is now; the message names it, and the chat keeps the name.
+  const page = sharing.value ? { text: viewContext.text(), name: sharedName.value } : undefined
+  chat.send(prompt, [], Date.now(), page?.name)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
     const request: SendRequest = { chatId: id, prompt, images: [] }
     const settings = await savedSettings()
     if (settings) request.settings = settings
-    if (sharing.value) request.context = viewContext.text()
+    if (page) Object.assign(request, { context: page.text, contextName: page.name })
     await desktop.invoke(CHAT_CHANNELS.send, request)
   } catch (cause) {
     // The message was refused before the turn started: end it here.

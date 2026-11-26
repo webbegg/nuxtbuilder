@@ -3,7 +3,7 @@
 import type { ChatEvent, TurnStatus } from './events'
 import type { ModelSettings } from './models'
 import { imagesProblem } from './user-message'
-import { MAX_CONTEXT_LENGTH } from './view-context'
+import { MAX_CONTEXT_LENGTH, MAX_SHARED_NAME_LENGTH } from './view-context'
 
 export const CHAT_CHANNELS = {
   /** Runs one turn of a chat (`SendRequest`); answers the `TurnResult` once the turn ends. */
@@ -18,7 +18,7 @@ export const CHAT_CHANNELS = {
  * What `send` takes: the chat the turn belongs to and the user's message, with the images
  * attached to it as base64 data URLs and, optionally, the picked model and effort (only listed
  * values pass) and the context of the page the user is on (the assistant panel's, see
- * `view-context.ts`).
+ * `view-context.ts`), with the page's name, which the chat keeps.
  */
 export interface SendRequest {
   chatId: string
@@ -26,6 +26,7 @@ export interface SendRequest {
   images?: string[]
   settings?: ModelSettings
   context?: string
+  contextName?: string
 }
 
 /** What `send` answers once the turn has ended. */
@@ -58,12 +59,15 @@ export const newChatId = (): string =>
 /**
  * Why `value` is not a `SendRequest`, or `undefined` when it is: an object holding a chat id
  * (`isChatId`), a prompt at most `MAX_PROMPT_LENGTH` long, images `imagesProblem` accepts and
- * a context, if any, of text at most `MAX_CONTEXT_LENGTH` long; the prompt may be blank only
- * when images are attached.
+ * a context, if any, of text at most `MAX_CONTEXT_LENGTH` long, and its name, if any, not blank
+ * and at most `MAX_SHARED_NAME_LENGTH` long; the prompt may be blank only when images are
+ * attached.
  */
 export function sendRequestProblem(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) return 'The request must be an object.'
-  const { chatId, prompt, images, context } = value as Partial<Record<keyof SendRequest, unknown>>
+  const { chatId, prompt, images, context, contextName } = value as Partial<
+    Record<keyof SendRequest, unknown>
+  >
   if (!isChatId(chatId)) return 'The chat id is invalid.'
   if (typeof prompt !== 'string') return 'The message must be text.'
   const problem = imagesProblem(images)
@@ -78,5 +82,16 @@ export function sendRequestProblem(value: unknown): string | undefined {
   if (typeof context === 'string' && context.length > MAX_CONTEXT_LENGTH) {
     return `The page context is too long (at most ${MAX_CONTEXT_LENGTH} characters).`
   }
+  return contextNameProblem(contextName, context)
+}
+
+/** Why `name` is not the name of the page `context` comes from, if it is not. */
+function contextNameProblem(name: unknown, context: unknown): string | undefined {
+  if (name === undefined) return undefined
+  if (typeof name !== 'string' || name.trim() === '') return 'The shared page name must be text.'
+  if (name.length > MAX_SHARED_NAME_LENGTH) {
+    return `The shared page name is too long (at most ${MAX_SHARED_NAME_LENGTH} characters).`
+  }
+  if (context === undefined) return 'A shared page name goes only with a page context.'
   return undefined
 }
