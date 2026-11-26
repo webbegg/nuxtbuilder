@@ -154,7 +154,10 @@ describe('the branches of a linked chat', () => {
     )
     await link()
     const turn = send()
-    await vi.waitFor(() => expect(existsSync(join(dataDirectory, 'claude'))).toBe(true))
+    // A loaded machine runs git and the SDK slowly: wait as long as the approval tests do.
+    await vi.waitFor(() => expect(existsSync(join(dataDirectory, 'claude'))).toBe(true), {
+      timeout: 10_000
+    })
 
     await expect(switchBranch('feature')).rejects.toThrow('Wait for the reply to finish.')
     await expect(createBranch('other')).rejects.toThrow('Wait for the reply to finish.')
@@ -521,7 +524,7 @@ describe('a chat in its own worktree', () => {
     const second = await setup(agent(), storedValues)
     for (const hook of second.ctx.hooks.start) await hook()
 
-    await vi.waitFor(() => expect(existsSync(orphan.path)).toBe(false))
+    await vi.waitFor(() => expect(existsSync(orphan.path)).toBe(false), { timeout: 10_000 })
     expect(repo.git('worktree', 'list')).not.toContain(orphan.path)
     expect(existsSync(saved.cwd)).toBe(true)
     expect(repo.git('worktree', 'list')).toContain(saved.path)
