@@ -174,6 +174,16 @@ function newChat(): void {
   chatId.value = newChatId()
 }
 
+// ⌘N (Ctrl+N), and in ⌘K, while the chat shows; also from the prompt, where the key does nothing else.
+useCommands().register({
+  id: 'ai-chat.new',
+  label: 'New chat',
+  icon: 'i-lucide-square-pen',
+  shortcut: 'meta_n',
+  whileTyping: true,
+  run: newChat
+})
+
 /** Shows saved chat `id`, loading its turns unless it is open already. */
 async function openChat(id: string): Promise<void> {
   if (!openChats.isOpen(id)) {

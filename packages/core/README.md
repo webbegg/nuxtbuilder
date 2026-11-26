@@ -21,7 +21,7 @@ Every page renders in the shell (`AppShell`), unless it sets `definePageMeta({ s
   it becomes a slideover opened by the navbar's toggle. On macOS the window buttons sit over the
   sidebar's header, so the navbar drops its 5rem start padding beside it, and the collapsed rail is
   5rem wide.
-- **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with "Go to" (Home and
+- **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with the registered commands (`useCommands`), "Go to" (Home and
   every nav item), the Settings sections, and the color modes (saved like Settings › Appearance).
 
 ## Composables
@@ -100,3 +100,36 @@ const showSkeleton = useDelayedLoading(() => plans.value === undefined)
   <USkeleton v-if="showSkeleton" class="h-4 w-40" />
 </template>
 ```
+
+### `useCommands()`
+
+The app's commands. Each one shows in the ⌘K palette under "Commands", latest first, with its
+keys. With a `shortcut` it also runs on that key anywhere in the window. A shortcut does not run
+while the user types in a field, unless the command sets `whileTyping`.
+
+```ts
+// In a page: the command lives as long as the page shows.
+useCommands().register({
+  id: 'notes.new',
+  label: 'New note',
+  icon: 'i-lucide-plus',
+  shortcut: 'meta_n', // ⌘N on macOS, Ctrl+N elsewhere
+  run: () => createNote()
+})
+```
+
+- `register` returns the function that removes the command. In a component's setup the command
+  is removed with the component. In a Nuxt plugin it lasts as long as the app.
+- Registering an id again replaces the earlier command.
+- A shortcut runs the command registered last with it, so a page can take over a key while it shows.
+- Shortcuts use Nuxt UI's format: modifiers (`meta`, `ctrl`, `alt`, `shift`) then one key, joined
+  by `_`.
+- These throw:
+  - a missing id, label or `run`;
+  - a malformed shortcut;
+  - a shortcut without `meta`, `ctrl` or `alt`, unless its key is a function key (that would be typing);
+  - a shortcut the app already uses: ⌘K, ⌘, and the menu's ⌘Q, ⌘W, ⌘H, ⌘M, ⌘R, ⌘Z, ⌘X, ⌘C,
+    ⌘V, ⌘A. Off macOS the same keys with Ctrl are refused, plus Ctrl+Y, Ctrl+Shift+I, F11 and Alt+F4.
+- A command that fails is logged, so a key press never throws.
+- The icon name must appear literally in the app's or plugin's files, because the client icon
+  bundle is built from a scan.
