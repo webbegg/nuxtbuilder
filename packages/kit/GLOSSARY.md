@@ -98,6 +98,13 @@ A plugin's lasting sign-in to an OAuth provider, kept by `createOAuthSession` on
 `ctx.signIn`: the stored refresh token, the current access token and the account state.
 _Avoid_: Login, auth, token store
 
+### Updates
+
+**Update notice**:
+The navbar pill a packaged app shows once its GitHub repository (`desktop.updates`) has a newer
+published release; it opens the release page and installs nothing.
+_Avoid_: Auto-update, updater (it updates nothing)
+
 ### Tray
 
 **Tray part**:

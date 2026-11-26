@@ -186,6 +186,12 @@ describe('desktop collector module', () => {
     ])
   }, 60_000)
 
+  it('refuses an update repository that is not owner/name, when the app builds', async () => {
+    await expect(generateWith({ desktop: { updates: { github: 'https://github.com/acme/notes' } } })).rejects.toThrow(
+      /desktop\.updates\.github must be a GitHub repository/
+    )
+  }, 60_000)
+
   it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
     const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
     expect(JSON.parse(await read('packaged-files.json'))).toEqual([])

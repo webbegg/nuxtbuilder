@@ -13,6 +13,24 @@ export const pluginPagePrefix = (id: string): string => `/${id}/`
 export const isPluginPagePath = (id: string, path: string): boolean =>
   path === `/${id}` || path.startsWith(pluginPagePrefix(id))
 
+// `owner/name` as GitHub allows them, and nothing that could step out of an address (`..`).
+const GITHUB_REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/
+
+/**
+ * Throws unless `updates` is a valid `desktop.updates`: `{ github: 'owner/name' }`, the GitHub
+ * repository whose latest published release the app checks for. The desktop module checks it
+ * when the app builds, and the host when it starts.
+ */
+export function checkUpdatesConfig(updates: unknown): asserts updates is { github: string } {
+  const github = typeof updates === 'object' && updates !== null ? (updates as { github?: unknown }).github : undefined
+  if (typeof github !== 'string' || !GITHUB_REPOSITORY.test(github)) {
+    throw new Error(
+      `desktop.updates.github must be a GitHub repository as "owner/name", such as "acme/notes"; ` +
+        `got ${JSON.stringify(github)}.`
+    )
+  }
+}
+
 /**
  * The account identity of an OAuth session, such as `{ email: string }`: a plain object of JSON
  * values. It is stored next to the refresh token and spread into the signed-in `OAuthAccount`,

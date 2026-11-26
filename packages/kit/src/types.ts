@@ -114,6 +114,15 @@ export interface DesktopAppConfig {
     /** Tooltip shown when hovering the tray icon. */
     tooltip?: string
   }
+  /**
+   * Tell the user of a newer release: the packaged app checks the latest published release of
+   * the GitHub repository `github` (`'owner/name'`) a little after it starts, then every 6 hours,
+   * and shows an update pill that opens the release page. It downloads and installs nothing.
+   * No checks when left out, and none in dev.
+   */
+  updates?: {
+    github: string
+  }
   /** Registering the app to open when the user logs in. */
   openAtLogin?: {
     /**
