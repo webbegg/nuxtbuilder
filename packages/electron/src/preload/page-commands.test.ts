@@ -73,6 +73,16 @@ describe('the page command bridge', () => {
     })
   })
 
+  it('drops an answer the host refuses, such as from a closing window, without an unhandled rejection', async () => {
+    const { bridge, invoke, ask } = fakeIpc()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    invoke.mockRejectedValue(new Error('Untrusted IPC sender'))
+    bridge.onRunCommand(vi.fn())
+    await ask({ requestId: 'r1', id: 'tasks.new' })
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce())
+    warn.mockRestore()
+  })
+
   it('ignores a malformed request', () => {
     const { bridge, invoke, listeners } = fakeIpc()
     const listener = vi.fn()

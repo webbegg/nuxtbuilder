@@ -53,7 +53,10 @@ export function createPageCommandBridge(ipcRenderer: CommandIpcLike): PageComman
         PRELOAD_COMMAND_CHANNELS.done,
         error === undefined ? { requestId } : { requestId, error }
       )
-    })()
+    })().catch((thrown: unknown) => {
+      // The host refused the answer (a closing window, say); it fails the run by its own timeout.
+      console.warn('[commands] the host did not take the answer:', messageOf(thrown))
+    })
   })
   return {
     setCommands: async (commands) => {

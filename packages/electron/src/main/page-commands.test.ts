@@ -59,9 +59,15 @@ describe('createPageCommands', () => {
     expect(commands.list()).toEqual([])
     commands.publish(MAIN, [NEW_TASK])
     commands.publish(ALERT, [])
-    commands.publish(MAIN, 'nonsense')
     expect(commands.list()).toEqual([NEW_TASK])
     expect(Object.isFrozen(commands.list())).toBe(true)
+  })
+
+  it('offers no commands after the main window publishes a malformed list, rather than a stale one', () => {
+    const { commands } = setup()
+    commands.publish(MAIN, [NEW_TASK])
+    commands.publish(MAIN, 'nonsense')
+    expect(commands.list()).toEqual([])
   })
 
   it('asks the main window to run a command, and resolves on its answer', async () => {

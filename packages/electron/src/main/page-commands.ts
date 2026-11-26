@@ -99,8 +99,9 @@ export function createPageCommands({
 
     publish(sender: unknown, value: unknown): void {
       if (!isMainWindow(sender)) return
-      const checked = pageCommandsOf(value)
-      if (checked) commands = Object.freeze(checked.map((command) => Object.freeze(command)))
+      // A malformed list leaves none, rather than a stale one the model would run in vain.
+      const checked = pageCommandsOf(value) ?? []
+      commands = Object.freeze(checked.map((command) => Object.freeze(command)))
     },
 
     done(sender: unknown, reply: unknown): void {
