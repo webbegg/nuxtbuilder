@@ -39,6 +39,11 @@ describe('ui defaults', () => {
     expect(base).toMatch(/(^| )motion-safe:\S*active:scale-\[0\.97\]( |$)/)
   })
 
+  // Nuxt UI hides them below `lg` (1024px), where a desktop window often is: it always has a keyboard.
+  it('shows the command palette\'s shortcut keys at every window width', () => {
+    expect(slotClass(UI_DEFAULTS as Slots, 'commandPalette', 'itemTrailingKbds')).toBe('inline-flex')
+  })
+
   it('swaps the skeleton pulse for the stepped animation', () => {
     expect((UI_DEFAULTS as Slots).skeleton?.base).toContain('animate-skeleton')
   })

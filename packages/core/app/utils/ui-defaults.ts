@@ -48,6 +48,8 @@ export const UI_DEFAULTS = {
   tooltip: { slots: { content: 'no-drag' } },
   toast: { slots: { root: 'no-drag' } },
   navigationMenu: { slots: { viewport: 'no-drag' } },
+  // Nuxt UI hides a command's keys below `lg` (1024px), where a desktop window often is.
+  commandPalette: { slots: { itemTrailingKbds: 'inline-flex' } },
   modal: {
     slots: {
       overlay: 'no-drag backdrop-blur-[2px]',
