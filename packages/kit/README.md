@@ -106,7 +106,7 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | Member | Behavior |
 | --- | --- |
 | `handle(channel, handler)` | Only accepts declared channels; runs behind the trusted-sender check |
-| `push(channel, data)` | The push channel: sends `data` on a declared channel to every window that shows one of the plugin's own pages (`/<id>` and below) on the app's origin; other windows and other plugins' pages never get it. Throws for an undeclared channel. `data` must survive structured cloning. A push reaches only the pages open at that moment (nothing is kept for a later subscriber). The page listens with `window.desktop.onPush(channel, listener)`, which returns the unsubscribe function |
+| `push(channel, data)` | The push channel: sends `data` on a declared channel to every window that shows one of the plugin's own pages (`/<id>` and below) on the app's origin; other windows and other plugins' pages never get it. The plugin that adds the assistant panel (`ctx.addAssistantPanel`) is the exception: the main window gets its pushes on any page, since the panel is beside every page (ADR 0008). Throws for an undeclared channel. `data` must survive structured cloning. A push reaches only the pages open at that moment (nothing is kept for a later subscriber). The page listens with `window.desktop.onPush(channel, listener)`, which returns the unsubscribe function |
 | `onStart(hook)` | Runs once the host is ready (every plugin registered), with or without a window. A failure fails the startup |
 | `onStop(hook)` | Runs when the app quits, within the host's shutdown timeout. A failure is logged |
 | `onResume(hook)` | Runs when the system wakes from sleep. A failure is logged |

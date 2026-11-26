@@ -60,6 +60,7 @@ import { createPluginDataDirectories } from './plugin-data-directory'
 import { createFolderPicker } from './folder-picker'
 import contributions from '#desktop/main-contributions'
 import desktopConfig from '#desktop/app-config'
+import desktopShell from '#desktop/shell'
 import icon from '../../resources/icon.png?asset'
 
 // Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts,
@@ -313,10 +314,17 @@ async function registerIpcHandlers(
   })
   alertWindows = alerts
 
-  // Plugin pushes reach only the windows, alert windows included, that show the plugin's pages.
+  // Plugin pushes reach only the windows, alert windows included, that show the plugin's pages;
+  // those of the plugin that fills the assistant panel also reach the main window on any page.
   const pluginPush = createPluginPush({
     origin: trustedOrigin,
-    targets: () => BrowserWindow.getAllWindows().map((window) => window.webContents)
+    targets: () => BrowserWindow.getAllWindows().map((window) => window.webContents),
+    ...(desktopShell.assistantPanel !== null && {
+      assistantPanel: {
+        pluginId: desktopShell.assistantPanel,
+        mainWindow: () => (mainWindow?.isDestroyed() ? undefined : mainWindow?.webContents)
+      }
+    })
   })
 
   // Plugin handlers go through the same sender guard and may only use their declared channels.

@@ -79,3 +79,67 @@ describe('createPluginPush', () => {
     expect(() => push('plugin:chat:event', {})).not.toThrow()
   })
 })
+
+// The shell shows the assistant panel beside every page of the main window, so the plugin that
+// fills it gets its pushes there whatever the page.
+describe('createPluginPush, for the plugin that owns the assistant panel', () => {
+  const withPanel = (
+    main: PushTargetLike | undefined,
+    targets: PushTargetLike[]
+  ): ReturnType<typeof createPluginPush> =>
+    createPluginPush({
+      origin: ORIGIN,
+      targets: () => targets,
+      assistantPanel: { pluginId: 'chat', mainWindow: () => main }
+    })
+
+  it.each([`${ORIGIN}/`, `${ORIGIN}/notes`, `${ORIGIN}/settings`, `${ORIGIN}/chat-extra`])(
+    'sends its pushes to the main window on %s',
+    (url) => {
+      const main = page(url)
+      withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+      expect(main.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+    }
+  )
+
+  it('sends once to the main window showing its own page', () => {
+    const main = page(`${ORIGIN}/chat`)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+  })
+
+  it('reaches other windows only on its own pages, as before', () => {
+    const main = page(`${ORIGIN}/notes`)
+    const ownAlert = page(`${ORIGIN}/chat/alert`)
+    const otherAlert = page(`${ORIGIN}/notes/alert`)
+    withPanel(main, [main, ownAlert, otherAlert]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+    expect(ownAlert.send).toHaveBeenCalledOnce()
+    expect(otherAlert.send).not.toHaveBeenCalled()
+  })
+
+  it("leaves the other plugins' pushes to their own pages", () => {
+    const main = page(`${ORIGIN}/chat`)
+    withPanel(main, [main]).forPlugin('notes')('plugin:notes:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['another origin', 'http://127.0.0.1:5000/'],
+    ['a remote site', 'https://example.com/notes'],
+    ['a blank page', 'about:blank'],
+    ['no URL yet', ''],
+    ['a file URL', 'file:///notes']
+  ])('never sends to the main window showing %s', (_name, url) => {
+    const main = page(url)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+  })
+
+  it('skips a destroyed main window, and does nothing without one', () => {
+    const main = page(`${ORIGIN}/notes`, true)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+    expect(() => withPanel(undefined, []).forPlugin('chat')('plugin:chat:event', 1)).not.toThrow()
+  })
+})

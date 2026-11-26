@@ -417,12 +417,15 @@ when its id is listed (see the [kit README](../kit/README.md#development-seed)).
 there. On each push it looks up every window (`BrowserWindow.getAllWindows()`, alert windows
 included) and calls `webContents.send(channel, data)` only on those whose current URL is on the
 Nuxt origin and whose path is one of the plugin's pages (`/<id>` and below, `isPluginPagePath`).
-A destroyed window or a page on any other origin or path gets nothing.
+A destroyed window or a page on any other origin or path gets nothing. The one exception is the
+plugin that fills the assistant panel (`#desktop/shell`'s `assistantPanel`): the main window gets its
+pushes on any page of the Nuxt origin, since the panel is beside every page (kit ADR 0008).
 
 The preload exposes `window.desktop.onPush(channel, listener)` (`createOnPush`,
 `src/preload/push.ts`), receive-only. It throws for a channel outside the generated allowlist and
-for a channel of a plugin other than the one whose page is shown (`location.pathname`), drops a
-push that arrives once the window shows another plugin's page, hands the listener the data only
+for a channel of a plugin other than the one whose page is shown (`location.pathname`) or the one
+that fills the assistant panel, drops a push that arrives once the window shows another plugin's
+page (the panel plugin's pushes are not dropped), hands the listener the data only
 (never the IPC event) and returns an unsubscribe function that removes its IPC listener.
 
 ### Alert windows

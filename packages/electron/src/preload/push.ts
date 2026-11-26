@@ -26,23 +26,28 @@ const pluginIdOf = (channel: string): string | undefined => /^plugin:([^:]+):/.e
  * another plugin is dropped. The main process only pushes to the plugin's own pages too;
  * this keeps a page from listening on another plugin's channels. The list is copied, so it
  * cannot be widened afterwards.
+ *
+ * The exception is `panelPluginId`, the plugin that fills the shell's assistant panel, which
+ * sits beside every page: its declared channels can be listened on from any page. (The main
+ * process sends them only to the main window, on any page, and to the plugin's own pages.)
  */
 export function createOnPush(
   allowed: readonly string[],
   ipcRenderer: IpcRendererLike,
-  pagePath: () => string
+  pagePath: () => string,
+  panelPluginId: string | null = null
 ): OnPush {
   const channels = new Set<unknown>(allowed)
+  const reaches = (pluginId: string): boolean =>
+    pluginId === panelPluginId || isPluginPagePath(pluginId, pagePath())
   return (channel, listener) => {
     const pluginId = channels.has(channel) ? pluginIdOf(channel) : undefined
     if (pluginId === undefined) throw new Error(`Channel not allowed: ${String(channel)}`)
-    if (!isPluginPagePath(pluginId, pagePath())) {
-      throw new Error(`Channel not allowed on this page: ${channel}`)
-    }
+    if (!reaches(pluginId)) throw new Error(`Channel not allowed on this page: ${channel}`)
     if (typeof listener !== 'function') throw new Error('The push listener must be a function.')
     // A function of its own, so the same listener subscribed twice unsubscribes once each.
     const forward: IpcListener = (_event, data) => {
-      if (isPluginPagePath(pluginId, pagePath())) listener(data)
+      if (reaches(pluginId)) listener(data)
     }
     ipcRenderer.on(channel, forward)
     // `void`: Electron's `removeListener` returns `ipcRenderer`, which must never reach the page.

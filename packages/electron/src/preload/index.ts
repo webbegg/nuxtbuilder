@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 // Inlined into this bundle at build time (the sandboxed preload may only require 'electron').
 import channels from '#desktop/channels'
+import shell from '#desktop/shell'
 import { createGuardedInvoke } from './channel-allowlist'
 import { createOnAlertData } from './alert-data'
 import { createOnPush } from './push'
@@ -29,8 +30,9 @@ const desktop: DesktopApi = {
   invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args)),
   // Receive-only: the data the host sends to an open alert page.
   onAlertData: createOnAlertData(ipcRenderer),
-  // Receive-only: pushes on the declared channels of the plugin whose page is shown.
-  onPush: createOnPush(channels, ipcRenderer, () => location.pathname),
+  // Receive-only: pushes on the declared channels of the plugin whose page is shown, and of
+  // the plugin that fills the assistant panel, which is beside every page.
+  onPush: createOnPush(channels, ipcRenderer, () => location.pathname, shell.assistantPanel),
   // Receive-only: the application menu's commands for the page, such as Settings….
   onMenuAction: createOnMenuAction(ipcRenderer),
   // Receive-only: the deep links the host opens, as checked pages or Settings sections.

@@ -21,6 +21,7 @@ import {
   renderSettingsPageTypes,
   renderSettingsSections,
   renderSettingsSectionTypes,
+  renderShell,
   renderMainContributions,
   renderTailwindSources
 } from './render'
@@ -263,6 +264,15 @@ describe('renderSettingsSections', () => {
     expect(types).toContain('load: () => Promise<{ default: Component }>')
     expect(types).toContain('declare const sections: readonly PluginSettingsSection[]')
     expect(types).toContain('export default sections')
+  })
+})
+
+// Read by the Electron main and preload builds: data only, no import.
+describe('renderShell', () => {
+  it('names the plugin that fills the assistant panel, or null', () => {
+    expect(renderShell({ assistantPanel: 'ai-chat' })).toContain('export default Object.freeze({"assistantPanel":"ai-chat"})')
+    expect(renderShell({ assistantPanel: null })).toContain('export default Object.freeze({"assistantPanel":null})')
+    expect(renderShell({ assistantPanel: 'ai-chat' })).not.toContain('import')
   })
 })
 

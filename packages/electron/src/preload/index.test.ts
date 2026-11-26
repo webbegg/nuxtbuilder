@@ -15,6 +15,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('#desktop/channels', () => ({ default: [] }))
+vi.mock('#desktop/shell', () => ({ default: { assistantPanel: null } }))
 
 /** The API the preload exposes to the page as `window.desktop`. */
 async function exposedApi(): Promise<DesktopApi> {

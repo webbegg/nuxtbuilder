@@ -52,7 +52,8 @@ describe('generated paths', () => {
     expect(desktopAliases('/apps/q')).toEqual({
       '#desktop/main-contributions': resolve('/apps/q/.nuxt/desktop/main-contributions.mjs'),
       '#desktop/app-config': resolve('/apps/q/.nuxt/desktop/app-config.mjs'),
-      '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs')
+      '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs'),
+      '#desktop/shell': resolve('/apps/q/.nuxt/desktop/shell.mjs')
     })
   })
 })
@@ -104,15 +105,17 @@ describe('defineDesktopConfig', () => {
     )
   })
 
-  it('gives main the manifest and app config aliases and preload only the channels alias', () => {
+  it('gives main the manifest, app config and shell aliases, and preload the channels and shell aliases', () => {
     const root = appRoot()
     const config = defineDesktopConfig({ appRoot: root, projectRoot: root })
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
-      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
     expect(config.preload?.resolve?.alias).toEqual({
-      '#desktop/channels': join(generatedDir(root), 'channels.mjs')
+      '#desktop/channels': join(generatedDir(root), 'channels.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
   })
 
@@ -121,7 +124,8 @@ describe('defineDesktopConfig', () => {
     const config = defineDesktopConfig({ projectRoot: root })
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
-      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
   })
 
@@ -168,6 +172,7 @@ describe('defineDesktopConfig', () => {
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
       '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs'),
       '@': '/src'
     })
     expect(config.main?.build?.sourcemap).toBe(true)

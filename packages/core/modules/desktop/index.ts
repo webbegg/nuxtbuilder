@@ -27,6 +27,7 @@ import {
   renderNavItemTypes,
   renderSettingsPages,
   renderSettingsPageTypes,
+  renderShell,
   renderSettingsSections,
   renderSettingsSectionTypes,
   renderMainContributions,
@@ -48,6 +49,7 @@ const ELECTRON_FILES = new Set([
   'desktop/main-contributions.mjs',
   'desktop/channels.mjs',
   'desktop/app-config.mjs',
+  'desktop/shell.mjs',
   'desktop/packaged-files.json'
 ])
 
@@ -193,6 +195,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/settings-sections.d.ts',
       write: true,
       getContents: () => renderSettingsSectionTypes()
+    })
+
+    // For the Electron main and preload builds: the plugin whose pushes reach the main window
+    // on every page, since its assistant panel is there.
+    addTemplate({
+      filename: 'desktop/shell.mjs',
+      write: true,
+      getContents: async () => renderShell({ assistantPanel: (await collectPanel())?.id ?? null })
     })
 
     // Imported by the shell's assistant panel (`#build/desktop/assistant-panel`).

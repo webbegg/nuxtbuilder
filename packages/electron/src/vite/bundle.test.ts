@@ -50,6 +50,10 @@ function fixtureApp(): string {
     join(generated, 'app-config.mjs'),
     `export default Object.freeze({"tray":{"tooltip":"FIXTURE_TRAY_TOOLTIP"}})\n`
   )
+  writeFileSync(
+    join(generated, 'shell.mjs'),
+    `export default Object.freeze({"assistantPanel":"fixture-panel-owner"})\n`
+  )
   return appRoot
 }
 
@@ -243,6 +247,11 @@ describe('the factory with its default main and preload entries', () => {
     expect(main).toContain('FIXTURE_TRAY_TOOLTIP')
     expect(main).not.toMatch(/["']com\.electron["']/)
     expect(built.preload).not.toContain('FIXTURE_TRAY_TOOLTIP')
+  })
+
+  it('bakes the plugin that fills the assistant panel into main and preload', () => {
+    expect(`${built.main}\n${built.mainChunks}`).toContain('fixture-panel-owner')
+    expect(built.preload).toContain('fixture-panel-owner')
   })
 
   it('keeps the default entries bundled: sandboxed preload, no framework require in main', () => {

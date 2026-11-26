@@ -113,6 +113,7 @@ describe('desktop collector module', () => {
     expect(await read('settings-sections.mjs')).toContain('export default []')
     expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
     expect(await read('assistant-panel.mjs')).toContain('export default null')
+    expect(await read('shell.mjs')).toContain('{"assistantPanel":null}')
     expect(await read('settings-pages.mjs')).toContain('export default []')
   }, 60_000)
 
@@ -120,6 +121,7 @@ describe('desktop collector module', () => {
     const read = await generate(panelPlugin('ai-chat', 'Claude'))
     expect(await read('assistant-panel.mjs')).toContain('import("/plugins/ai-chat/Panel.vue")')
     expect(await read('assistant-panel.d.ts')).toContain('declare const panel: PluginAssistantPanel | null')
+    expect(await read('shell.mjs')).toContain('{"assistantPanel":"ai-chat"}')
   }, 60_000)
 
   it('refuses a second assistant panel', async () => {
@@ -278,6 +280,7 @@ describe('desktop collector module', () => {
     expect(await readFile(join(electronDir, 'channels.mjs'), 'utf8')).toContain('plugin:calendar:sync')
     expect(await readFile(join(electronDir, 'app-config.mjs'), 'utf8')).toContain('"backgroundMode":true')
     expect(JSON.parse(await readFile(join(electronDir, 'packaged-files.json'), 'utf8'))).toContain('build/trayTemplate.png')
+    expect(await readFile(join(electronDir, 'shell.mjs'), 'utf8')).toContain('"assistantPanel":null')
   }, 60_000)
 
   it('keeps the plugin options out of the renderer bundle', async () => {

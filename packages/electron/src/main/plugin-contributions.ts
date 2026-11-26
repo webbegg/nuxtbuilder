@@ -60,7 +60,8 @@ export interface PluginServices {
   /** The plugin's own alert window (see `createAlertWindows`). */
   alerts: DesktopAlerts
   /**
-   * Sends a push to the windows that show the plugin's own pages (see `createPluginPush`).
+   * Sends a push to the windows that show the plugin's own pages, and to the main window on
+   * any page when the plugin fills the assistant panel (see `createPluginPush`).
    * Only channels the plugin declared reach it.
    */
   push: DesktopMainContext['push']
