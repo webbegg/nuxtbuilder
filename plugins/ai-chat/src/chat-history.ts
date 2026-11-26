@@ -10,7 +10,7 @@ import { chatTitle, transcriptTurns, type ChatSummary, type SavedChat } from './
 import type { ChatLink } from './linking'
 import { chatFolder, claudeConfigFolder, userClaudeConfigFolder, worktreesFolder } from './paths'
 import { createSessionStore } from './session-store'
-import { storedSharedPages, withSharedNames, type SharedPage } from './shared-pages'
+import { storedSharedPages, withSharedNames, withSharedPage, type SharedPage } from './shared-pages'
 import type { ChatWorktree } from './workspace'
 import { WORKTREE_BRANCH } from './worktrees'
 
@@ -161,7 +161,8 @@ export function createChatHistory({ storage, dataDirectory, now = Date.now }: Ch
         record.updatedAt = at
         if (record.sessionIds.at(-1) !== sessionId) record.sessionIds.push(sessionId)
         if (sharedName !== undefined) {
-          record.shared = [...storedSharedPages(record.shared), { sessionId, key: promptKey(prompt), name: sharedName }]
+          const page = { sessionId, key: promptKey(prompt), name: sharedName }
+          record.shared = withSharedPage(storedSharedPages(record.shared), page)
         }
         await storage.set(INDEX_KEY, index)
         unsavedLinks.delete(chatId)

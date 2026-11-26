@@ -4,6 +4,9 @@
 import type { Turn } from './conversation'
 import { MAX_SHARED_NAME_LENGTH } from './view-context'
 
+/** The most shared pages a chat keeps, the latest: older turns then show no name. */
+export const MAX_SHARED_PAGES = 500
+
 /** A page a turn shared: the session the turn ran in, its prompt's key, and the page's name. */
 export interface SharedPage {
   sessionId: string
@@ -14,7 +17,8 @@ export interface SharedPage {
 /**
  * `turns`, the transcript of session `sessionId`, with the turns that shared a page named
  * (`Turn.shared`): the session's shared pages, in order, each to the next turn whose prompt has
- * its key (`keyOf`). Turns are changed in place, and returned.
+ * its key (`keyOf`). A page no later turn has the key of (its turn never reached the transcript)
+ * is skipped. Turns are changed in place, and returned.
  */
 export function withSharedNames(
   turns: Turn[],
@@ -23,15 +27,23 @@ export function withSharedNames(
   keyOf: (prompt: string) => string
 ): Turn[] {
   const pages = shared.filter((page) => page.sessionId === sessionId)
-  let next = 0
-  for (const turn of turns) {
-    const page = pages[next]
-    if (!page) break
-    if (keyOf(turn.prompt) !== page.key) continue
-    turn.shared = page.name
-    next++
+  const keys = turns.map((turn) => keyOf(turn.prompt))
+  let from = 0
+  for (const page of pages) {
+    const index = keys.indexOf(page.key, from)
+    if (index === -1) continue
+    turns[index]!.shared = page.name
+    from = index + 1
   }
   return turns
+}
+
+/**
+ * `stored` with `page` added: only the pages of `page`'s session are kept, as a chat shows the
+ * transcript of its last session, and at most the last `MAX_SHARED_PAGES`.
+ */
+export function withSharedPage(stored: readonly SharedPage[], page: SharedPage): SharedPage[] {
+  return [...stored.filter(({ sessionId }) => sessionId === page.sessionId), page].slice(-MAX_SHARED_PAGES)
 }
 
 /**

@@ -118,7 +118,8 @@ The panel is a compact chat:
     - The chat index keeps that name with the turn, never the page's text: `{ sessionId, key,
       name }`, where `key` is 16 hex digits of the prompt's SHA-256.
     - A reopened chat names its turns by matching those keys in order, within the session it
-      shows.
+      shows. An entry whose turn never reached the transcript is skipped.
+    - Only the current session's entries are kept, and at most the last 500.
 
 The page and the panel share their open chats and one subscription to
 `plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its
