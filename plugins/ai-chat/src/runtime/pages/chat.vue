@@ -249,7 +249,8 @@ async function send(): Promise<void> {
 
 /** A card's button: sends its label as the user's message, leaving the draft alone. */
 async function reply(text: string): Promise<void> {
-  if (!desktop || !canSend.value || status.value !== 'ready') return
+  // Not `canSend`: that is about the draft, which a reply leaves alone.
+  if (!desktop || status.value !== 'ready') return
   await sendPrompt(text, [])
 }
 

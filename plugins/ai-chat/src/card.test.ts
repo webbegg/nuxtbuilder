@@ -59,6 +59,11 @@ describe('cardLinkOf', () => {
     expect(cardLinkOf('https://example.com/a?b=1#c')).toEqual({ kind: 'web', url: 'https://example.com/a?b=1#c' })
   })
 
+  it('links to the URL the browser would open, not the text as written', () => {
+    expect(cardLinkOf('https:///example.com')).toEqual({ kind: 'web', url: 'https://example.com/' })
+    expect(cardLinkOf('https://%65xample.com')).toEqual({ kind: 'web', url: 'https://example.com/' })
+  })
+
   it('refuses any other link', () => {
     for (const target of [
       '',
@@ -71,7 +76,10 @@ describe('cardLinkOf', () => {
       'javascript:alert(1)',
       'mailto:a@example.com',
       'https://user:secret@example.com',
-      'https://'
+      'https://',
+      'https://ex\nample.com',
+      'https://example.com/a b',
+      'https://example.com\\@evil.com'
     ]) {
       expect(cardLinkOf(target), target).toBeUndefined()
     }

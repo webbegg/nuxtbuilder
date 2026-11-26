@@ -13,19 +13,26 @@ export type CardLink = { kind: 'page'; path: string } | { kind: 'web'; url: stri
 // An absolute app path of plain segments, such as `/tasks/done`: no query, `..` or empty segment.
 const APP_PATH = /^\/(?:[\w-]+(?:\/[\w-]+)*)?$/
 
-/** `target` as a card's link: an app page (`/tasks`) or an `https` page; `undefined` otherwise. */
+// Whitespace, control characters and backslashes, which a URL parser drops or reads as `/`.
+// eslint-disable-next-line no-control-regex -- control characters are what it finds
+const UNCLEAR = /[\u0000-\u0020\u007f\\]/
+
+/**
+ * `target` as a card's link: an app page (`/tasks`) or an `https` page, as the URL the browser
+ * would open; `undefined` otherwise.
+ */
 export function cardLinkOf(target: string): CardLink | undefined {
   if (APP_PATH.test(target)) return { kind: 'page', path: target }
-  if (!target.startsWith('https://')) return undefined
+  if (!target.startsWith('https://') || UNCLEAR.test(target)) return undefined
   try {
     const url = new URL(target)
     if (url.protocol !== 'https:' || url.hostname === '' || url.username !== '' || url.password !== '') {
       return undefined
     }
+    return { kind: 'web', url: url.href }
   } catch {
     return undefined
   }
-  return { kind: 'web', url: target }
 }
 
 const text = (max: number) => z.string().min(1).max(max)

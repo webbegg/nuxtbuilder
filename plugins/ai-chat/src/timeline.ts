@@ -134,9 +134,14 @@ const STATUS_ICONS: Record<ToolStatus, string> = {
 /** The icon of a tool call in `status`. */
 export const toolStatusIcon = (status: ToolStatus): string => STATUS_ICONS[status]
 
-/** The card of `item` when it is a `show-card` call with a card of the catalog. */
+/**
+ * The card of `item` when it is a `show-card` call with a card of the catalog, running or done: a
+ * call that failed or was stopped showed the model no card, so it shows the user none either.
+ */
 const cardOfItem = (item: TurnItem): Card | undefined =>
-  item.kind === 'tool' && item.name === SHOW_CARD_TOOL ? cardOf(item.input) : undefined
+  item.kind === 'tool' && item.name === SHOW_CARD_TOOL && (item.status === 'running' || item.status === 'done')
+    ? cardOf(item.input)
+    : undefined
 
 // Consecutive tool calls become one group row; a card, and everything else, is a row of its own.
 function toRows(items: readonly TurnItem[]): TimelineRow[] {

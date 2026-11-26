@@ -35,6 +35,8 @@ const showCard = (id: string, input: unknown = CARD): ChatEvent => ({
   type: 'tool-start',
   item: { id, kind: 'tool', name: SHOW_CARD_TOOL, input, status: 'running' }
 })
+/** A show-card call that ran: the card is shown. */
+const shownCard = (id: string): ChatEvent[] => [showCard(id), { type: 'tool-end', id, status: 'done', output: '{"shown":true}' }]
 const text = (id: string, value: string): ChatEvent[] => [
   { type: 'item-start', item: { id, kind: 'text', text: '' } },
   { type: 'item-delta', id, text: value },
@@ -195,13 +197,22 @@ describe('cards in the timeline', () => {
 
   it('keeps the cards out of the fold, after it and before the final answer', () => {
     const timeline = buildTimeline(
-      turnFrom([tool('t1', 'Read'), showCard('c1'), ...text('a', 'Checking'), showCard('c2'), ...text('b', 'Done')], 'completed')
+      turnFrom([tool('t1', 'Read'), ...shownCard('c1'), ...text('a', 'Checking'), ...shownCard('c2'), ...text('b', 'Done')], 'completed')
     )
 
     expect(timeline.fold?.rows.map((row) => row.type)).toEqual(['tools', 'text'])
     expect(timeline.cards.map((row) => row.id)).toEqual(['c1', 'c2'])
     expect(timeline.final?.id).toBe('b')
     expect(buildTimeline(turnFrom([showCard('c1')], 'running')).cards).toEqual([])
+  })
+
+  it('draws no card for a show-card call that failed or was stopped', () => {
+    const failed = buildTimeline(turnFrom([showCard('c1'), { type: 'tool-end', id: 'c1', status: 'error', output: 'x' }]))
+    expect(failed.rows.map((row) => row.type)).toEqual(['tools'])
+    const stopped = buildTimeline(turnFrom([showCard('c1')], 'stopped'))
+    expect(stopped.rows.map((row) => row.type)).toEqual(['tools'])
+    const shown = buildTimeline(turnFrom([showCard('c1'), { type: 'tool-end', id: 'c1', status: 'done', output: '{}' }]))
+    expect(shown.rows.map((row) => row.type)).toEqual(['card'])
   })
 
   it('leaves a show-card call whose card the catalog refuses as a tool call', () => {
@@ -346,7 +357,7 @@ describe('the timeline in the conversation messages', () => {
   })
 
   it('puts the cards of folded work between the fold and the final answer', () => {
-    const parts = partsOf([tool('t1', 'Read'), showCard('c1'), ...text('b', 'Done')], 'completed')
+    const parts = partsOf([tool('t1', 'Read'), ...shownCard('c1'), ...text('b', 'Done')], 'completed')
 
     expect(parts.map((part) => part.type)).toEqual(['data-fold', 'data-card', 'text'])
     expect(parts[1]).toEqual({ type: 'data-card', data: { card: CARD } })
