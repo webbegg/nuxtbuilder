@@ -63,6 +63,11 @@ What the user is looking at, for the assistant panel. It is the app, the page an
 says it shows (`useViewContext().define`).
 _Avoid_: Page state, screen data
 
+**Settings page**:
+A plugin's own section of the Settings modal, added with `ctx.addSettingsPage` and named after
+the plugin. A **Settings section** (`ctx.addSettingsSection`) is a block inside a built-in one.
+_Avoid_: Plugin settings tab, settings panel
+
 **Alert page**:
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.

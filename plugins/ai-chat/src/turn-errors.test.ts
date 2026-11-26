@@ -79,7 +79,7 @@ describe('ai-chat turn errors', () => {
       'a bad key',
       'authentication_failed',
       'Invalid API key · Fix external API key',
-      'Anthropic refused the API key. Check it in Settings → General. (Invalid API key · Fix external API key)'
+      'Anthropic refused the API key. Check it in Settings → Claude. (Invalid API key · Fix external API key)'
     ],
     [
       'a rate limit',
@@ -127,13 +127,13 @@ describe('ai-chat turn errors', () => {
       'a refused login',
       'authentication_failed',
       'Not logged in · Please run /login',
-      "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → General. (Not logged in · Please run /login)"
+      "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → Claude. (Not logged in · Please run /login)"
     ],
     [
       'an account with no usage left',
       'billing_error',
       'Credit balance is too low',
-      'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → General. (Credit balance is too low)'
+      'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → Claude. (Credit balance is too low)'
     ],
     [
       'a model the account cannot use',
@@ -216,7 +216,7 @@ describe('ai-chat turn errors', () => {
     expect(JSON.stringify(events)).not.toContain(KEY)
     expect(events).toContainEqual({
       type: 'error',
-      text: 'Anthropic refused the API key. Check it in Settings → General. (Invalid API key: [redacted])'
+      text: 'Anthropic refused the API key. Check it in Settings → Claude. (Invalid API key: [redacted])'
     })
   })
 })

@@ -7,10 +7,16 @@ import type {
   DesktopAssistantPanel,
   DesktopMainContribution,
   DesktopNavItem,
+  DesktopSettingsPage,
   DesktopSettingsSection
 } from '@nuxtbuilder/kit'
 import { checkProtocolScheme, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
-import { assertSingleAssistantPanel, assertUniqueNavItems, assertValidContributions } from './contributions'
+import {
+  assertSingleAssistantPanel,
+  assertUniqueNavItems,
+  assertValidContributions,
+  assertValidSettingsPages
+} from './contributions'
 import {
   renderAssistantPanel,
   renderAssistantPanelTypes,
@@ -19,6 +25,8 @@ import {
   renderChannelTypes,
   renderNavItems,
   renderNavItemTypes,
+  renderSettingsPages,
+  renderSettingsPageTypes,
   renderSettingsSections,
   renderSettingsSectionTypes,
   renderMainContributions,
@@ -30,8 +38,8 @@ import {
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
 // module renders the files the Electron build imports into `.nuxt/desktop/`. It
 // also collects the plugin directories Tailwind must scan (`desktop:tailwind-sources`)
-// the sections plugins add to Settings (`desktop:general-settings-sections`) and their
-// nav items (`desktop:nav-items`), and hands the app's own `desktop` config section to the Electron host.
+// the sections plugins add to Settings (`desktop:general-settings-sections`), their own
+// Settings pages (`desktop:settings-pages`) and their nav items (`desktop:nav-items`), and hands the app's own `desktop` config section to the Electron host.
 /**
  * The generated files the Electron side reads: the main and preload builds import the `.mjs`
  * files (`@nuxtbuilder/electron/vite`), and packaging reads `packaged-files.json`.
@@ -86,6 +94,15 @@ export default defineNuxtModule<DesktopAppConfig>({
       return panels[0]
     })()
 
+    // Same lazy, memoized collection for the plugins' own Settings pages.
+    let collectedPages: Promise<DesktopSettingsPage[]> | undefined
+    const collectPages = () => collectedPages ??= (async () => {
+      const pages: DesktopSettingsPage[] = []
+      await nuxt.callHook('desktop:settings-pages', pages)
+      assertValidSettingsPages(pages)
+      return pages
+    })()
+
     // Same lazy, memoized collection for the nav items plugins add.
     let collectedNavItems: Promise<DesktopNavItem[]> | undefined
     const collectNavItems = () => collectedNavItems ??= (async () => {
@@ -113,6 +130,7 @@ export default defineNuxtModule<DesktopAppConfig>({
       await collect()
       await collectNavItems()
       await collectPanel()
+      await collectPages()
     })
 
     // The Electron build always reads these from `<rootDir>/.nuxt/desktop`, but `nuxt build` moves
@@ -188,6 +206,20 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/assistant-panel.d.ts',
       write: true,
       getContents: () => renderAssistantPanelTypes()
+    })
+
+    // Imported by the Settings modal, the command palette and deep links
+    // (`#build/desktop/settings-pages`).
+    addTemplate({
+      filename: 'desktop/settings-pages.mjs',
+      write: true,
+      getContents: async () => renderSettingsPages(await collectPages())
+    })
+
+    addTemplate({
+      filename: 'desktop/settings-pages.d.ts',
+      write: true,
+      getContents: () => renderSettingsPageTypes()
     })
 
     // Imported by the sidebar and the command palette (`#build/desktop/nav-items`).

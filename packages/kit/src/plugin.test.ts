@@ -314,6 +314,60 @@ describe('plugin context: Settings → General sections', () => {
   })
 })
 
+describe('plugin context: Settings page', () => {
+  async function pagesOf(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    const { nuxt, hook } = fakeNuxt()
+    await plugin({}, nuxt)
+    const pages: unknown[] = []
+    for (const [name, listener] of hook.mock.calls) {
+      if (name === 'desktop:settings-pages') await listener(pages)
+    }
+    return pages
+  }
+
+  it("adds the plugin's own Settings section, named after the plugin, its component resolved", async () => {
+    expect(
+      await pagesOf((ctx) => ctx.addSettingsPage({ label: ' Notes ', icon: 'i-lucide-notebook' }, './Settings.vue'))
+    ).toEqual([
+      { id: 'my-notes', label: 'Notes', icon: 'i-lucide-notebook', component: '/plugins/my-notes/Settings.vue' }
+    ])
+  })
+
+  it('contributes nothing when the plugin adds no page', async () => {
+    expect(await pagesOf(() => {})).toEqual([])
+  })
+
+  it('allows one page per plugin, naming the plugin', async () => {
+    await expect(
+      pagesOf((ctx) => {
+        ctx.addSettingsPage({ label: 'Notes' }, '/abs/A.vue')
+        ctx.addSettingsPage({ label: 'More' }, '/abs/B.vue')
+      })
+    ).rejects.toThrowError(/"my-notes".*one Settings page/)
+  })
+
+  it('rejects an empty label, a non-string icon or no component, naming the plugin', async () => {
+    await expect(pagesOf((ctx) => ctx.addSettingsPage({ label: ' ' }, '/abs/A.vue'))).rejects.toThrowError(
+      /"my-notes".*label/
+    )
+    await expect(
+      pagesOf((ctx) => ctx.addSettingsPage({ label: 'Notes', icon: 1 as never }, '/abs/A.vue'))
+    ).rejects.toThrowError(/"my-notes".*icon/)
+    await expect(pagesOf((ctx) => ctx.addSettingsPage({ label: 'Notes' }, ''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
+    await expect(pagesOf((ctx) => ctx.addSettingsPage(undefined as never, '/abs/A.vue'))).rejects.toThrowError(
+      /"my-notes".*label/
+    )
+  })
+})
+
 describe('plugin context: assistant panel', () => {
   async function panelsOf(
     use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void

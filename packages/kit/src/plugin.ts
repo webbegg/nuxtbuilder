@@ -13,6 +13,7 @@ import {
   registerGeneralSettingsSection,
   registerMainContribution,
   registerNavItem,
+  registerSettingsPage,
   registerTailwindSource,
   resolveMainContribution
 } from './contribution'
@@ -23,6 +24,7 @@ import {
   type DesktopAssistantPanelInput,
   type DesktopNavItemInput,
   type DesktopPluginMain,
+  type DesktopSettingsPageInput,
   type DesktopPluginMeta,
   type PluginSettingsSectionId
 } from './types'
@@ -56,6 +58,13 @@ export interface DesktopPluginContext extends PluginNamespace {
    * that section's built-in settings. Can be called more than once.
    */
   addSettingsSection(section: PluginSettingsSectionId, component: string): void
+  /**
+   * Adds the plugin's own section to the Settings modal: an entry after the built-in sections,
+   * in the command palette too, showing `component` (absolute or relative to `meta.url`). Its id
+   * is the plugin id, so `<scheme>://settings/<id>` opens it. Once per plugin; an empty label,
+   * a non-string icon or no component throws.
+   */
+  addSettingsPage(page: DesktopSettingsPageInput, component: string): void
   /**
    * Adds a page of the plugin, rendered in the app shell, and returns its path. `path` is
    * relative to `pagePrefix` (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute
@@ -157,6 +166,7 @@ function createContext(
   }
 
   let assistantPanel = false
+  let settingsPage = false
 
   return {
     ...namespace,
@@ -203,6 +213,21 @@ function createContext(
       if (assistantPanel) throw new Error(`Plugin "${id}": a plugin has one assistant panel; this one adds a second.`)
       assistantPanel = true
       registerAssistantPanel(nuxt, { id, label: label.trim(), ...(icon && { icon }), component: resolvePath(component) })
+    },
+    addSettingsPage(page, component) {
+      const { label, icon } = page ?? ({} as Partial<DesktopSettingsPageInput>)
+      if (typeof label !== 'string' || label.trim() === '') {
+        throw new Error(`Plugin "${id}": a Settings page needs a label.`)
+      }
+      if (icon !== undefined && (typeof icon !== 'string' || icon === '')) {
+        throw new Error(`Plugin "${id}": Settings page "${label}" has an icon that is not an icon name.`)
+      }
+      if (typeof component !== 'string' || component === '') {
+        throw new Error(`Plugin "${id}": Settings page "${label}" needs a component path.`)
+      }
+      if (settingsPage) throw new Error(`Plugin "${id}": a plugin has one Settings page; this one adds a second.`)
+      settingsPage = true
+      registerSettingsPage(nuxt, { id, label: label.trim(), ...(icon && { icon }), component: resolvePath(component) })
     },
     addPage: (path, file) => addPluginPage(path, file),
     addAlertPage: (path, file) => addPluginPage(path, file, { shell: false }),

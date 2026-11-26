@@ -18,6 +18,8 @@ export type {
   DesktopPluginMain,
   DesktopPluginMeta,
   DesktopPluginOptionValues,
+  DesktopSettingsPage,
+  DesktopSettingsPageInput,
   DesktopSettingsSection,
   PluginSettingsSectionId
 } from './types'

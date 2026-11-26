@@ -1,6 +1,6 @@
 // Pure module (no `#imports`): runs under plain node vitest.
 import type { ColorModePreference } from './appearance'
-import { SETTINGS_SECTIONS, type SettingsSectionId } from './settings-sections'
+import type { SettingsSectionEntry, SettingsSectionId } from './settings-sections'
 
 /** A sidebar entry, in the shape `UNavigationMenu` takes. */
 export interface ShellNavLink {
@@ -52,6 +52,8 @@ export interface PaletteGroup {
 
 export interface PaletteActions {
   nav: readonly ShellNavLink[]
+  /** Every section of the Settings modal (`settingsSections`). */
+  settings: readonly SettingsSectionEntry[]
   openSettings: (section: SettingsSectionId) => void
   /** Saves the color mode like Settings › Appearance does. */
   setColorMode: (mode: ColorModePreference) => void
@@ -64,7 +66,7 @@ const COLOR_MODE_ITEMS: ReadonlyArray<{ mode: ColorModePreference, label: string
 ]
 
 /** The ⌘K palette: go to a page, open a Settings section, switch the color mode. */
-export function paletteGroups({ nav, openSettings, setColorMode }: PaletteActions): PaletteGroup[] {
+export function paletteGroups({ nav, settings, openSettings, setColorMode }: PaletteActions): PaletteGroup[] {
   return [
     {
       id: 'go-to',
@@ -74,7 +76,7 @@ export function paletteGroups({ nav, openSettings, setColorMode }: PaletteAction
     {
       id: 'settings',
       label: 'Settings',
-      items: SETTINGS_SECTIONS.map(section => ({
+      items: settings.map(section => ({
         label: section.label,
         icon: section.icon,
         onSelect: () => openSettings(section.id)

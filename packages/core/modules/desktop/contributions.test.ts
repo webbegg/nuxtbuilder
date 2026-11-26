@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
-import { assertSingleAssistantPanel, assertUniqueNavItems, assertValidContributions } from './contributions'
+import {
+  assertSingleAssistantPanel,
+  assertUniqueNavItems,
+  assertValidContributions,
+  assertValidSettingsPages
+} from './contributions'
 
 const notes: DesktopMainContribution = {
   id: 'notes',
@@ -124,6 +129,26 @@ describe('assertSingleAssistantPanel', () => {
   it('rejects a second panel, naming both plugins', () => {
     expect(() => assertSingleAssistantPanel([panel('ai-chat', 'Claude'), panel('helper', 'Helper')])).toThrowError(
       /one assistant panel.*"ai-chat".*"helper"/
+    )
+  })
+})
+
+describe('assertValidSettingsPages', () => {
+  const page = (id: string, label = 'Notes') => ({ id, label, component: `/plugins/${id}/Settings.vue` })
+
+  it('accepts pages of different plugins', () => {
+    expect(() => assertValidSettingsPages([page('notes'), page('clock', 'Clock')])).not.toThrow()
+  })
+
+  it('rejects a page named like a built-in section, naming the plugin', () => {
+    expect(() => assertValidSettingsPages([page('appearance', 'Looks')])).toThrowError(
+      /plugin "appearance".*Settings page.*built-in section "appearance"/
+    )
+  })
+
+  it('rejects two pages with the same id, naming both', () => {
+    expect(() => assertValidSettingsPages([page('notes'), page('notes', 'More notes')])).toThrowError(
+      /"Notes".*"More notes".*"notes"/
     )
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SETTINGS_SECTIONS } from './settings-sections'
+import { SETTINGS_SECTIONS, settingsSections } from './settings-sections'
 import { paletteGroups, shellNavLinks, sidebarCollapsedSize } from './shell'
 
 const notes = { id: 'notes', label: 'Notes', icon: 'i-lucide-notebook', to: '/notes' }
@@ -24,6 +24,7 @@ describe('paletteGroups', () => {
   const groups = (overrides = {}) =>
     paletteGroups({
       nav: shellNavLinks([notes]),
+      settings: settingsSections([{ id: 'notes', label: 'Notes', icon: 'i-lucide-notebook' }]),
       openSettings: vi.fn(),
       setColorMode: vi.fn(),
       ...overrides
@@ -43,9 +44,11 @@ describe('paletteGroups', () => {
   it('opens each Settings section', () => {
     const openSettings = vi.fn()
     const items = groups({ openSettings })[1]!.items
-    expect(items.map(item => item.label)).toEqual(SETTINGS_SECTIONS.map(section => section.label))
+    expect(items.map(item => item.label)).toEqual([...SETTINGS_SECTIONS.map(section => section.label), 'Notes'])
     items[1]!.onSelect?.()
-    expect(openSettings).toHaveBeenCalledWith('appearance')
+    items[4]!.onSelect?.()
+    expect(openSettings.mock.calls).toEqual([['appearance'], ['notes']])
+    expect(items[4]!.icon).toBe('i-lucide-notebook')
   })
 
   it('switches the color mode through the saved appearance', () => {

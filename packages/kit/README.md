@@ -31,7 +31,8 @@ export default defineDesktopPlugin({
   `pagePrefix` (`/<id>/`), `componentPrefix` (PascalCase id), `resolve(...paths)` (needs `meta.url`),
   `addServerRoute`, `addComponentsDir`, `addPage` and `addAlertPage` (enforce the namespaces; plain
   `nuxt/kit` calls still work), `addGeneralSettingsSection(component)` (a section in Settings → General),
-  `addSettingsSection(section, component)` (a section in Settings → General, Integrations or Notifications).
+  `addSettingsSection(section, component)` (a section in Settings → General, Integrations or Notifications),
+  `addSettingsPage({ label, icon? }, component)` (the plugin's own Settings section).
 - `ctx.addPage(path, file)` adds a page under `pagePrefix` and returns its full path. `path` is
   relative to the prefix (`'notes'` is `/<id>/notes`, `''` is `/<id>`); an absolute path must already
   live under it. A path outside the prefix, or with `.` or `..` segments, throws, which fails the
@@ -78,6 +79,15 @@ export default defineDesktopPlugin({
   same hook; `section` is `general`, `integrations` or `notifications` (`PLUGIN_SETTINGS_SECTIONS`),
   anything else throws. Core collects the sections into `#build/desktop/settings-sections` and
   each Settings section renders its own below its built-in settings, in plugin order.
+- `ctx.addSettingsPage({ label, icon? }, component)` gives the plugin its own section of Settings:
+  an entry after the built-in sections (in plugin order, below a separator), and in the ⌘K
+  palette. Its id is the plugin id, so `<scheme>://settings/<id>` opens it and
+  `useSettings().open('<id>')` too. Once per plugin; an empty label, an icon that is not a string
+  or no component throws. It pushes `{ id, label, icon?, component }` through the
+  `desktop:settings-pages` hook; core collects the pages into `#build/desktop/settings-pages`,
+  and fails the build when a plugin id is a built-in section's (`general`, `appearance`,
+  `integrations`, `notifications`). The page renders in an error boundary. Prefer it to a block in
+  General for a plugin with its own settings (ADR 0005).
 
 ## `defineDesktopMain` (`@nuxtbuilder/kit/main`)
 

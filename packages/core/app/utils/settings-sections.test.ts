@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SETTINGS_SECTIONS, pluginSectionsOf } from './settings-sections'
+import { SETTINGS_SECTIONS, pluginSectionsOf, settingsSectionOf, settingsSections } from './settings-sections'
 
 describe('settings sections', () => {
   it('lists General, Appearance, Integrations then Notifications, the sections of the Settings modal', () => {
@@ -18,6 +18,43 @@ describe('settings sections', () => {
       'i-lucide-plug',
       'i-lucide-bell'
     ])
+  })
+})
+
+describe('settingsSections', () => {
+  it('lists the built-in sections, then the plugins\' own pages in plugin order', () => {
+    const list = settingsSections([
+      { id: 'notes', label: 'Notes', icon: 'i-lucide-notebook' },
+      { id: 'clock', label: 'Clock' }
+    ])
+    expect(list.map(section => [section.id, section.plugin])).toEqual([
+      ['general', false],
+      ['appearance', false],
+      ['integrations', false],
+      ['notifications', false],
+      ['notes', true],
+      ['clock', true]
+    ])
+    expect(list.at(-2)).toEqual({ id: 'notes', label: 'Notes', icon: 'i-lucide-notebook', plugin: true })
+  })
+
+  it('gives a page without an icon the plugin icon', () => {
+    expect(settingsSections([{ id: 'clock', label: 'Clock' }]).at(-1)?.icon).toBe('i-lucide-puzzle')
+  })
+})
+
+describe('settingsSectionOf', () => {
+  const list = settingsSections([{ id: 'notes', label: 'Notes' }])
+
+  it('finds the section an id names, built-in or a plugin page', () => {
+    expect(settingsSectionOf(list, 'appearance').id).toBe('appearance')
+    expect(settingsSectionOf(list, 'notes').id).toBe('notes')
+  })
+
+  // A plugin that went away, a typo, or Settings closed: the modal shows General.
+  it('shows the first section for an id the app does not have, or none', () => {
+    expect(settingsSectionOf(list, 'gone').id).toBe('general')
+    expect(settingsSectionOf(list, undefined).id).toBe('general')
   })
 })
 

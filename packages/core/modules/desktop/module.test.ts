@@ -39,6 +39,12 @@ const panelPlugin = (id: string, label: string) => (_options: unknown, hostNuxt:
   })
 }
 
+const settingsPagePlugin = (id: string, label: string) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:settings-pages', (pages) => {
+    pages.push({ id, label, component: `/plugins/${id}/Settings.vue` })
+  })
+}
+
 const navPlugin = (id: string, ...labels: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
   hostNuxt.hook('desktop:nav-items', (items) => {
     items.push(...labels.map(label => ({ id, label, to: `/${id}` })))
@@ -107,6 +113,7 @@ describe('desktop collector module', () => {
     expect(await read('settings-sections.mjs')).toContain('export default []')
     expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
     expect(await read('assistant-panel.mjs')).toContain('export default null')
+    expect(await read('settings-pages.mjs')).toContain('export default []')
   }, 60_000)
 
   it('writes the assistant panel a plugin adds', async () => {
@@ -119,6 +126,18 @@ describe('desktop collector module', () => {
     await expect(generate(panelPlugin('ai-chat', 'Claude'), panelPlugin('helper', 'Helper'))).rejects.toThrow(
       /one assistant panel/
     )
+  }, 60_000)
+
+  it('lists the plugins\' own Settings pages, in plugin order', async () => {
+    const read = await generate(settingsPagePlugin('calendar', 'Calendar'), settingsPagePlugin('notes', 'Notes'))
+    const pages = await read('settings-pages.mjs')
+    expect(pages.indexOf('import("/plugins/calendar/Settings.vue")')).toBeGreaterThan(0)
+    expect(pages.indexOf('label: "Notes"')).toBeGreaterThan(pages.indexOf('label: "Calendar"'))
+    expect(await read('settings-pages.d.ts')).toContain('declare const pages: readonly PluginSettingsPage[]')
+  }, 60_000)
+
+  it('refuses a Settings page named like a built-in section', async () => {
+    await expect(generate(settingsPagePlugin('appearance', 'Looks'))).rejects.toThrow(/built-in section "appearance"/)
   }, 60_000)
 
   it('lists the nav items plugins add, in plugin order', async () => {

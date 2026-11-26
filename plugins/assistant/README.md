@@ -51,7 +51,7 @@ is reported apart, with its reason (see *Sources that fail* below).
 - **Follow-up**: a question box that asks on the briefing's session, keeping the latest session and
   listing the questions and answers.
 - **Errors**: when `ask` rejects (no API key and no Claude Code login, a rate limit...) the card
-  shows the message and an *Open Settings* button (Settings → General holds ai-chat's API key).
+  shows the message and an *Open Settings* button (it opens Settings → Claude, ai-chat's own page with its API key).
 
 The orchestration is in `src/day.ts`, free of Vue and tested with a fake `invoke`; the components
 only show its state.

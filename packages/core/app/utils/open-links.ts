@@ -1,5 +1,5 @@
 // Pure module (no `#imports`): runs under plain node vitest.
-import { SETTINGS_SECTIONS, type SettingsSectionId } from './settings-sections'
+import type { SettingsSectionId } from './settings-sections'
 
 /** A deep link the host opens (`window.desktop.onOpenLink`). */
 export type OpenLink = Parameters<Parameters<DesktopApi['onOpenLink']>[0]>[0]
@@ -31,10 +31,9 @@ export interface OpenLinkHandlers {
   navigate: (path: string) => void
   /** Opens Settings at `section`, or at its first section. */
   openSettings: (section?: SettingsSectionId) => void
+  /** Every section of the Settings modal (`settingsSections`): a link opens only one of them. */
+  settingsSections: readonly { id: SettingsSectionId }[]
 }
-
-const isSection = (id: string | undefined): id is SettingsSectionId =>
-  SETTINGS_SECTIONS.some(section => section.id === id)
 
 /**
  * Carries out the app's deep links (`desktop.protocol`): a page link shows that page when it is a
@@ -44,11 +43,12 @@ const isSection = (id: string | undefined): id is SettingsSectionId =>
  */
 export function handleOpenLinks(
   desktop: Pick<DesktopApi, 'onOpenLink'> | undefined,
-  { page, navigate, openSettings }: OpenLinkHandlers
+  { page, navigate, openSettings, settingsSections }: OpenLinkHandlers
 ): void {
   desktop?.onOpenLink((link) => {
     if (link.kind === 'settings') {
-      openSettings(isSection(link.section) ? link.section : undefined)
+      const known = settingsSections.some(section => section.id === link.section)
+      openSettings(known ? link.section : undefined)
       return
     }
     const path = page(link.path)

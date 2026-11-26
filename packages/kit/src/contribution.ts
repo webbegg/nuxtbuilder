@@ -7,6 +7,7 @@ import type {
   DesktopMainContribution,
   DesktopNavItem,
   DesktopPluginMain,
+  DesktopSettingsPage,
   DesktopSettingsSection
 } from './types'
 
@@ -39,6 +40,13 @@ declare module '@nuxt/schema' {
      * (`ctx.addAssistantPanel`); the collector allows one and generates what the shell renders.
      */
     'desktop:assistant-panels': (panels: DesktopAssistantPanel[]) => HookResult
+
+    /**
+     * Called by the framework's collector. Plugins push their own Settings section
+     * (`ctx.addSettingsPage`); the collector generates the list the Settings modal, the command
+     * palette and Settings deep links read.
+     */
+    'desktop:settings-pages': (pages: DesktopSettingsPage[]) => HookResult
   }
 }
 
@@ -99,6 +107,13 @@ export function registerNavItem(nuxt: Pick<Nuxt, 'hook'>, item: DesktopNavItem):
 export function registerAssistantPanel(nuxt: Pick<Nuxt, 'hook'>, panel: DesktopAssistantPanel): void {
   nuxt.hook('desktop:assistant-panels', (panels) => {
     panels.push(panel)
+  })
+}
+
+/** Declares a plugin's own section of the Settings modal. */
+export function registerSettingsPage(nuxt: Pick<Nuxt, 'hook'>, page: DesktopSettingsPage): void {
+  nuxt.hook('desktop:settings-pages', (pages) => {
+    pages.push(page)
   })
 }
 

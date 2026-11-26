@@ -78,6 +78,28 @@ export interface DesktopAssistantPanel {
   component: string
 }
 
+/** What a plugin passes to `ctx.addSettingsPage`. */
+export interface DesktopSettingsPageInput {
+  /** The entry's text in the Settings list and the command palette. */
+  label: string
+  /** An Iconify icon name, such as `i-lucide-notebook`. */
+  icon?: string
+}
+
+/**
+ * A plugin's own section of the Settings modal, collected through the `desktop:settings-pages`
+ * Nuxt hook. Its id is the plugin id, which also names it in a `settings/<id>` deep link.
+ * Entries render after the built-in sections, in plugin order.
+ */
+export interface DesktopSettingsPage {
+  /** Id of the contributing plugin, and of the section. */
+  id: string
+  label: string
+  icon?: string
+  /** Absolute path to the section's Vue component. */
+  component: string
+}
+
 /** What a plugin passes to `ctx.addNavItem`. */
 export interface DesktopNavItemInput {
   /** The entry's text, also the command palette's "Go to" command. */
