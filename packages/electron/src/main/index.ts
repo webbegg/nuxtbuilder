@@ -28,6 +28,14 @@ import { createAppearanceStore, type Appearance } from './appearance-store'
 import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
 import { createLoginItemHandlers } from './login-item-ipc'
 import { createNotifications } from './notifications'
+import { checkUpdatesConfig, nodeTimers } from '@nuxtbuilder/kit/main'
+import {
+  createUpdateChecker,
+  createUpdateHandlers,
+  UPDATE_CHANNEL,
+  type LatestRelease,
+  type UpdateChecker
+} from './update-check'
 import {
   attachWindowGuards,
   buildMainWindowOptions,
@@ -145,6 +153,49 @@ function focusMainWindow(): boolean {
   return true
 }
 
+/** GitHub's latest published release of `repo` (drafts and pre-releases are never "latest"). */
+async function fetchLatestRelease(repo: string): Promise<LatestRelease> {
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    signal: AbortSignal.timeout(15_000)
+  })
+  return { status: response.status, body: response.ok ? await response.json() : null }
+}
+
+/**
+ * The update notice's checker: only in a packaged app whose `desktop.updates` is valid (checked
+ * when the app built; a bad one here only turns the checks off). Each new state goes to the
+ * app's windows.
+ */
+function createAppUpdateChecker(): UpdateChecker | undefined {
+  const config = desktopConfig.updates
+  if (config === undefined || !app.isPackaged) return undefined
+  try {
+    checkUpdatesConfig(config)
+  } catch (error) {
+    console.error('[updates] no update checks', error)
+    return undefined
+  }
+  return createUpdateChecker({
+    repo: config.github,
+    currentVersion: app.getVersion(),
+    fetchLatest: fetchLatestRelease,
+    timers: nodeTimers,
+    now: Date.now,
+    onChange: (state) => {
+      for (const window of appWindows()) {
+        // A window that is closing has no page to tell.
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(UPDATE_CHANNEL, state)
+        }
+      }
+    },
+    log: console
+  })
+}
+
+const updateChecker = createAppUpdateChecker()
+
 // Created once the Nuxt origin is known (IPC registration); alert windows load routes there.
 let alertWindows: AlertWindows | undefined
 
@@ -228,6 +279,15 @@ async function registerIpcHandlers(
   ipcMain.handle('desktop:set-notifications-enabled', (event, enabled: unknown) =>
     notifications.set(event, enabled)
   )
+
+  // The update notice (`desktop.updates`): `idle` without a checker.
+  const updates = createUpdateHandlers({
+    checker: updateChecker,
+    guard,
+    openExternal: (url) => shell.openExternal(url)
+  })
+  ipcMain.handle('desktop:get-update', (event) => updates.get(event))
+  ipcMain.handle('desktop:open-update', (event) => updates.open(event))
 
   ipcMain.handle('desktop:ping', (event) => {
     guard(event)
@@ -431,6 +491,9 @@ app.whenReady().then(async () => {
     clock: systemClockSources,
     log: console
   })
+
+  updateChecker?.start()
+  app.on('will-quit', () => updateChecker?.stop())
 })
 
 // Route termination signals through app.quit() so they hit the same before-quit path.

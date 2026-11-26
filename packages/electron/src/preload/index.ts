@@ -6,6 +6,7 @@ import { createOnAlertData } from './alert-data'
 import { createOnPush } from './push'
 import { createOnMenuAction } from './menu-action'
 import { createOnOpenLink } from './open-link'
+import { createOnUpdate } from './update'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
 // promise-based API; never hand the raw `ipcRenderer` to the page.
@@ -20,6 +21,10 @@ const desktop: DesktopApi = {
   getNotificationsEnabled: () => ipcRenderer.invoke('desktop:get-notifications-enabled'),
   setNotificationsEnabled: (enabled) =>
     ipcRenderer.invoke('desktop:set-notifications-enabled', enabled),
+  getUpdate: () => ipcRenderer.invoke('desktop:get-update'),
+  openUpdate: () => ipcRenderer.invoke('desktop:open-update'),
+  // Receive-only: each new state of the update notice, as checked states.
+  onUpdate: createOnUpdate(ipcRenderer),
   // Only the channels plugins declared; the main process enforces the same list.
   invoke: createGuardedInvoke(channels, (channel, ...args) => ipcRenderer.invoke(channel, ...args)),
   // Receive-only: the data the host sends to an open alert page.

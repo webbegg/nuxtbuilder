@@ -7,6 +7,7 @@ import type { DesktopPluginOptionValues } from './types'
 export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
 export {
   checkProtocolScheme,
+  checkUpdatesConfig,
   errorMessage,
   isPluginPagePath,
   pluginPagePrefix,

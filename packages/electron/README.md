@@ -239,13 +239,35 @@ export default defineNuxtConfig({
     backgroundMode: true, // tray app: no window at start, keeps running with no window
     tray: { icon: 'build/trayTemplate.png', tooltip: 'My app' }, // icon relative to the app root
     openAtLogin: { default: true }, // applied on first run only
-    protocol: 'my-app' // deep links: my-app://<page path>, my-app://settings[/<section>]
+    protocol: 'my-app', // deep links: my-app://<page path>, my-app://settings[/<section>]
+    updates: { github: 'acme/notes' } // update notice: the repo's latest published release
   }
 })
 ```
 
 The section is typed (`DesktopAppConfig` from `@nuxtbuilder/kit`), written to
 `.nuxt/desktop/app-config.mjs` by `@nuxtbuilder/core` and handed to `startMain` as `desktop`.
+
+### Update notice
+
+With `desktop.updates.github`, the packaged app tells the user of a newer release. It installs
+nothing, so it works with an ad-hoc signed app.
+- `createUpdateChecker` (`src/main/update-check.ts`) asks GitHub for the repository's latest
+  published release (`/repos/<owner>/<name>/releases/latest`, without a token). Drafts and
+  pre-releases are never "latest". It asks 10 seconds after the start, then every 6 hours.
+- A newer version than `app.getVersion()` shows an **Update to <version>** pill in the navbar
+  (`AppUpdatePill`). The pill opens the release page in the system browser.
+- The host builds that page's address itself from the repository and the tag. The tag must be a
+  plain version, and the page only asks to open "the update" (`desktop:open-update`).
+- A failed check (offline, rate limit) is logged and leaves the pill as it was. The next check
+  tries again.
+- The repository must be public: GitHub answers 404 to a private one without a token, and the
+  checker takes that as "no release yet".
+- There are no checks in dev: `app.getVersion()` is Electron's own version there.
+
+`checkUpdatesConfig` (`@nuxtbuilder/kit/shared`) refuses anything but `owner/name`, when the app
+builds and again when it starts. The page reads the state with `window.desktop.getUpdate()` and
+follows it with `onUpdate`.
 
 ### Deep links
 

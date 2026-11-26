@@ -32,6 +32,14 @@ interface DesktopAppearance {
  */
 type DesktopLoginItemState = 'enabled' | 'disabled' | 'requires-approval' | 'unsupported'
 
+/** What the update notice shows; see `getUpdate`. */
+type DesktopUpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'up-to-date'; checkedAt: number }
+  | { status: 'available'; version: string; checkedAt: number }
+  | { status: 'error'; checkedAt: number }
+
 interface DesktopApi {
   /** Static `process.platform` value of the host. */
   readonly platform: string
@@ -46,6 +54,16 @@ interface DesktopApi {
   getNotificationsEnabled(): Promise<boolean>
   /** Turns every OS notification of the app on or off; resolves with the saved value. */
   setNotificationsEnabled(enabled: boolean): Promise<boolean>
+  /**
+   * The update notice's state (`desktop.updates`): `available` with the newer release's
+   * `version`, or `idle`, `checking`, `up-to-date` or `error`. Always `idle` in dev and in
+   * an app that sets no `desktop.updates`.
+   */
+  getUpdate(): Promise<DesktopUpdateState>
+  /** Opens the available update's release page in the system browser; does nothing without one. */
+  openUpdate(): Promise<void>
+  /** Calls `listener` with each new update state; returns the unsubscribe function. */
+  onUpdate(listener: (state: DesktopUpdateState) => void): () => void
   /**
    * Calls a plugin IPC handler. Rejects for any channel outside the generated
    * allowlist (the renderer-side type narrows `channel` to the app's channels).

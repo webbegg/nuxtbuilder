@@ -186,6 +186,12 @@ describe('desktop collector module', () => {
     ])
   }, 60_000)
 
+  it('refuses an update repository that is not owner/name, when the app builds', async () => {
+    await expect(generateWith({ desktop: { updates: { github: 'https://github.com/acme/notes' } } })).rejects.toThrow(
+      /desktop\.updates\.github must be a GitHub repository/
+    )
+  }, 60_000)
+
   it('refuses a deep-link scheme the app may not own, when the app builds', async () => {
     await expect(generateWith({ desktop: { protocol: 'https' } })).rejects.toThrow(
       /desktop\.protocol "https" belongs to the system or the web/

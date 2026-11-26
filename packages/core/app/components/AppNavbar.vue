@@ -31,6 +31,7 @@ const sidebar = computed(() => appConfig.shell?.sidebar === true)
     </template>
 
     <template #right>
+      <AppUpdatePill />
       <slot name="right" />
       <UButton
         v-if="!sidebar"

@@ -115,6 +115,15 @@ export interface DesktopAppConfig {
     tooltip?: string
   }
   /**
+   * Tell the user of a newer release: the packaged app checks the latest published release of
+   * the GitHub repository `github` (`'owner/name'`) a little after it starts, then every 6 hours,
+   * and shows an update pill that opens the release page. It downloads and installs nothing.
+   * No checks when left out, and none in dev.
+   */
+  updates?: {
+    github: string
+  }
+  /**
    * The URL scheme of the app's deep links, such as `'acme-notes'`: `acme-notes://<page path>`
    * opens that page of the app, `acme-notes://settings[/<section>]` opens Settings. A link only
    * shows a page: its query and fragment are dropped. Packaging registers the scheme with the
