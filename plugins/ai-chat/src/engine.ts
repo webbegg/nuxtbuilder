@@ -194,7 +194,7 @@ export function createChatEngine({
    * runs one turn at a time. `model` holds the picked model's options (`modelOptions`); none
    * lets the SDK use its defaults. `context`, the page the user sends from (the assistant
    * panel's), becomes the turn's system prompt (`contextSystemPrompt`); without it the turn has
-   * none of its own.
+   * none of its own. A chat linked to a folder refuses it.
    */
   async function send(
     chatId: string,
@@ -237,6 +237,10 @@ export function createChatEngine({
       apiKey = await readApiKey()
       errors = createTurnErrorExplainer(apiKey === undefined ? 'claude-code' : 'api-key')
       const link = await links.linkOf(chatId)
+      // A linked chat has tools: text a page shows, which others may have written, must not steer them.
+      if (link && context !== undefined) {
+        throw new Error('The page context goes only with a chat that has no folder.')
+      }
       const options = link
         ? await linkedOptions(link, apiKey, approvals.canUseTool(chatId, emitEvent))
         : await unlinkedOptions(chatId, apiKey)

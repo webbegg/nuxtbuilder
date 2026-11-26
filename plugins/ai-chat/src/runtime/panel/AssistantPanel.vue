@@ -22,11 +22,25 @@ const panel = useAssistantPanel()
 const viewContext = useViewContext()
 const route = useRoute()
 
-// Whether messages carry the page's context, for the session.
-const sharing = useState('ai-chat-panel-share-context', () => true)
+// Whether messages carry the page's context: on unless the user turned it off, which is kept.
+const SHARE_KEY = 'nuxtbuilder-ai-chat-share-page'
+const sharing = useState('ai-chat-panel-share-context', () =>
+  import.meta.client ? localStorage.getItem(SHARE_KEY) !== 'off' : true
+)
+watch(sharing, (on) => {
+  if (import.meta.client) localStorage.setItem(SHARE_KEY, on ? 'on' : 'off')
+})
 const sharedName = computed(() => viewContext.title.value ?? route.path)
-// The text a message would send now, read when the user opens the chip.
+// The text a message would send now, read when the user opens the chip and as the page changes.
 const preview = ref('')
+const previewOpen = ref(false)
+function showPreview(open: boolean): void {
+  previewOpen.value = open
+  if (open) preview.value = viewContext.text()
+}
+watch(() => route.fullPath, () => {
+  if (previewOpen.value) void nextTick(() => (preview.value = viewContext.text()))
+})
 
 const state = ref<ApiKeyState>()
 // The chat runs with the API key or, when none is set, with the user's Claude Code login.
@@ -227,7 +241,7 @@ watch(panel.isOpen, (open) => {
       </div>
 
       <div class="shrink-0 p-3 pt-1">
-        <UPopover @update:open="open => open && (preview = viewContext.text())">
+        <UPopover @update:open="showPreview">
           <UButton
             size="xs"
             color="neutral"

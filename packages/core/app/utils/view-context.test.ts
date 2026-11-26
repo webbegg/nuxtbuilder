@@ -21,8 +21,9 @@ describe('currentViewTitle', () => {
     expect(describe).not.toHaveBeenCalled()
   })
 
-  it('is undefined with no view', () => {
+  it('is undefined with no view, or a blank title', () => {
     expect(currentViewTitle([])).toBeUndefined()
+    expect(currentViewTitle([{ title: 'Notes' }, { title: '  ' }])).toBeUndefined()
   })
 })
 
