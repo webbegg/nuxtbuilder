@@ -15,8 +15,9 @@ resumable later with the agent's own context.
 _Avoid_: Conversation (the page's rendering of a chat), thread, session (the agent's own record)
 
 **Unlinked chat**:
-A chat with no folder: Claude has no tools and only reads what the user writes. Every new chat
-starts unlinked.
+A chat with no folder: Claude has none of Claude Code's tools. It reads what the user writes and
+uses the app's actions, which ask for an approval before changing anything. Every new chat starts
+unlinked.
 _Avoid_: Plain chat, sandboxed chat
 
 **Linked chat**:

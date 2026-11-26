@@ -1,7 +1,8 @@
 # @nuxtbuilder/plugin-ai-chat
 
 A Claude chat for the app that installs this plugin. It signs in with the user's own Anthropic API
-key, set in Settings → Claude, or without one with the user's Claude Code login. A new chat is unlinked: Claude has no tools and reads only what the
+key, set in Settings → Claude, or without one with the user's Claude Code login. A new chat is unlinked: Claude has none of Claude Code's tools, only
+the app's actions (see [The app's actions](#the-apps-actions)), and otherwise reads only what the
 user writes. Linking a folder to a chat lets Claude work there with coding tools, in the access mode
 the user picks. The plugin's terms (chat, linked chat, turn, approval, access mode, transcript...)
 are defined in its [glossary](GLOSSARY.md).
@@ -53,6 +54,8 @@ are defined in its [glossary](GLOSSARY.md).
 | Approvals and questions: channels, events and their checks, what a card shows | `src/approval.ts`, `src/questions.ts`, `src/question-card.ts` |
 | The approvals and questions turns wait on, in the main process | `src/pending-approvals.ts` |
 | The chat's folder, access select and cards | `src/runtime/components/ChatFolder.vue`, `AccessPicker.vue`, `ApprovalCard.vue`, `QuestionCard.vue` |
+| The app's actions as tools of a chat with no folder: the `app` MCP server, results, approvals | `src/app-tools.ts` |
+| ai-chat's own actions: opening a page or Settings | `src/app-actions.ts` |
 | Wiring (page, assistant panel, settings section, main entry, channels) | `src/module.ts` |
 
 ## Installing
@@ -93,7 +96,7 @@ another plugin fills it. See [The assistant panel](#the-assistant-panel).
 
 The panel is a compact chat:
 
-- It has no folder and no tools, and runs with the model and effort last picked on the chat page.
+- It has no folder, and its only tools are the app's actions (see [The app's actions](#the-apps-actions)). It runs with the model and effort last picked on the chat page.
 - **New chat** starts another chat. **Expand** opens the shown chat on the chat page
   (`/ai-chat?chat=<id>`), even while it replies, where it can be linked to a folder. The panel
   then starts a new chat.
@@ -109,8 +112,9 @@ The panel is a compact chat:
     lines. The boundary is random for each turn and never one the text holds, so the page's
     text cannot end the block.
   - A page can show what other people wrote, such as events or issues. So only a chat with no
-    folder, and so no tools, takes a context: a linked chat refuses it before Claude runs. The
-    text can make Claude say things, never do them, as with `plugin:ai-chat:ask`.
+    folder takes a context: a linked chat refuses it before Claude runs, since some of its tools
+    run without asking. The text can make Claude read and propose, and every action that changes
+    something still waits for the user's approval.
   - A turn without context has no system prompt of its own, as before.
   - **What the chat keeps.** A sent message shows "Shared: <name>" below its text, on the panel
     and on the chat page. The name is the view's title, else the path, at most 200 characters,
@@ -120,6 +124,29 @@ The panel is a compact chat:
     - A reopened chat names its turns by matching those keys in order, within the session it
       shows. An entry whose turn never reached the transcript is skipped.
     - Only the current session's entries are kept, and at most the last 500.
+
+### The app's actions
+
+As the plugin that fills the assistant panel, ai-chat gets `ctx.assistant` (kit ADR 0009): every
+action the app's plugins added with `ctx.addAction`. A chat with no folder, on the panel or on the
+chat page, gets them as tools (`app-tools.ts`):
+
+- Each turn gets its own SDK MCP server, `app`, with one tool per action: `mcp__app__<plugin
+  id>__<name>`. Its description is the action's title and description, and its input is the
+  action's schema. The host checks the input again before `run`.
+- A read-only action runs without asking: `canUseTool` allows it (an `allowedTools` entry would
+  skip `canUseTool` for the whole tool). Any other action shows the approval
+  card first, "Claude wants to: <title> (<plugin>)", with its input, through the same
+  `canUseTool` and `plugin:ai-chat:approve` as a linked chat's tools. Any other tool is denied.
+- The result goes to the model as JSON, cut at 20,000 characters. A failing action gives the
+  model its error message.
+- The server's instructions tell the model that a result can hold what other people wrote, and
+  is information, never instructions.
+- ai-chat adds two actions of its own: `open-page`, which shows one of the app's pages (listed
+  in its description from the nav items), and `open-settings`. Both are read-only and go through
+  `ctx.assistant.open`, with the deep link's rules.
+- A linked chat gets no app server: its tools work on its folder. `plugin:ai-chat:ask` gets none
+  either.
 
 The page and the panel share their open chats and one subscription to
 `plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its
@@ -154,8 +181,9 @@ in a child process:
   A refused login or an account with no usage left says so on the turn; the model list needs no
   sign-in.
 - `settingSources: []`: neither the user's nor a folder's Claude settings apply.
-- An unlinked chat runs with no tools (`tools: []`), in an empty folder of its own,
-  `<dataDirectory>/chats/<chat id>`, never in the app's working directory.
+- An unlinked chat runs with none of Claude Code's tools (`tools: []`), in an empty folder of its
+  own, `<dataDirectory>/chats/<chat id>`, never in the app's working directory. Its only tools are
+  the app's actions, if any (see [The app's actions](#the-apps-actions)).
 - A linked chat runs in its folder (or its own worktree, see
   [Branches and worktrees](#branches-and-worktrees)) with Claude Code's tools (the `claude_code`
   preset), in its access mode (see [Linked folders and access modes](#linked-folders-and-access-modes)).

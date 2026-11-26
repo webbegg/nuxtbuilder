@@ -10,6 +10,7 @@ import {
   summarizeTools,
   toolDetail,
   toolLabel,
+  toolTitle,
   toolStatusIcon
 } from './timeline'
 
@@ -198,6 +199,20 @@ describe('toolLabel', () => {
     expect(toolLabel({ name: 'Task', input: { description: 'Explore' } })).toBe('Explore')
     expect(toolLabel({ name: 'Mystery', input: {} })).toBe('Mystery')
     expect(toolLabel({ name: 'Mystery', input: null })).toBe('Mystery')
+  })
+
+  it('shows an app action\'s first text input, or nothing', () => {
+    expect(toolLabel({ name: 'mcp__app__tasks__add', input: { done: true, title: 'Ship it' } })).toBe('Ship it')
+    expect(toolLabel({ name: 'mcp__app__tasks__list', input: {} })).toBe('')
+  })
+})
+
+describe('toolTitle', () => {
+  it('names an app action by its plugin and name, and any other tool by its name', () => {
+    expect(toolTitle('mcp__app__tasks__add')).toBe('tasks: add')
+    expect(toolTitle('mcp__app__google-calendar__agenda')).toBe('google-calendar: agenda')
+    expect(toolTitle('Bash')).toBe('Bash')
+    expect(toolTitle('mcp__other__tool')).toBe('mcp__other__tool')
   })
 })
 

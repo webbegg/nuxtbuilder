@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Claude in the shell's assistant panel (`ctx.addAssistantPanel` in module.ts), beside every
-// page: a compact chat with no folder and no tools. Its chats are the chat page's (they share
+// page: a compact chat with no folder, whose only tools are the app's actions. Its chats are the chat page's (they share
 // `shared-chats.ts`), and they are saved like any other: Expand opens the shown one on the chat
 // page, even mid-reply, and the panel starts a new one. The model and effort are the ones last
 // picked on the chat page, read at each message. Each message carries what the user is looking
@@ -140,7 +140,7 @@ async function expand(): Promise<void> {
   if (started) newChat()
 }
 
-// A chat here has no tools, so these only answer cards a chat expanded and linked could show.
+// The approval cards of the app's actions that change something (and of a chat expanded and linked).
 async function decide(requestId: string, allow: boolean): Promise<void> {
   const decision: ApprovalDecision = { chatId: chatId.value, requestId, allow }
   await desktop?.invoke(APPROVAL_CHANNELS.approve, decision)
@@ -239,7 +239,7 @@ watch(panel.isOpen, (open) => {
           variant="naked"
           icon="i-lucide-sparkles"
           title="Ask Claude"
-          description="A chat beside every page, with no tools and no folder. Expand opens it on the chat page."
+          description="A chat beside every page, using the app's actions, asking before any change. Expand opens it on the chat page."
         />
       </div>
 
