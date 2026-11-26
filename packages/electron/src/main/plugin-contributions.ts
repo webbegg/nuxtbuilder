@@ -1,6 +1,7 @@
 import type {
   DesktopAction,
   DesktopActionInfo,
+  DesktopCommandInfo,
   DesktopAlerts,
   DesktopAppPage,
   DesktopAssistant,
@@ -82,6 +83,10 @@ export interface AssistantHost {
   settingsSections: readonly string[]
   /** Shows a checked link in the main window, as a deep link; `false` when there is no main window. */
   open: (link: DeepLink) => boolean
+  /** The commands the main window's page offers now (ADR 0010). */
+  commands: () => readonly DesktopCommandInfo[]
+  /** Asks the main window's page to run a command, and waits for its answer. */
+  runCommand: (id: string, options?: { signal?: AbortSignal }) => Promise<void>
 }
 
 /** What the host provides a plugin beyond its handlers, hooks and tray. */
@@ -233,6 +238,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       if (!entry) throw new Error(`The app has no action ${JSON.stringify(id)}.`)
       return runDesktopAction(entry.action, input, id, signal)
     },
+    commands: () => assistantHost.commands(),
+    runCommand: (id, options) => assistantHost.runCommand(id, options),
     pages: Object.freeze(assistantHost.pages.map((page) => Object.freeze({ ...page }))),
     settingsSections: Object.freeze([...assistantHost.settingsSections]),
     open: (link) => {

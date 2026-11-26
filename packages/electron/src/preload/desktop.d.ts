@@ -101,6 +101,17 @@ interface DesktopApi {
     ) => void
   ): () => void
   /**
+   * Sends the host the commands this page offers (core's `useCommands`), for the assistant panel's
+   * plugin (kit ADR 0010). The host keeps only the main window's list.
+   */
+  setCommands(commands: { id: string; label: string }[]): Promise<void>
+  /**
+   * Calls `listener` with the id of each command the host asks this page to run, and answers the
+   * host once it resolves, or with the error it throws. The last listener takes the runs. Returns
+   * the unsubscribe function.
+   */
+  onRunCommand(listener: (id: string) => void | Promise<void>): () => void
+  /**
    * The absolute path of a `File` the user dropped onto the page or picked with a file input,
    * or `''` for a `File` built in the page. Electron removed `File.path`; this is its
    * replacement (`webUtils.getPathForFile`), resolved in the preload without IPC.

@@ -32,6 +32,8 @@ const host = (extra: Partial<AssistantHost> = {}): AssistantHost => ({
   pages: [{ label: 'Tickets', path: '/jira' }],
   settingsSections: ['general', 'jira'],
   open: vi.fn(() => true),
+  commands: () => [{ id: 'tasks.new', label: 'New task' }],
+  runCommand: vi.fn(async () => {}),
   ...extra
 })
 
@@ -197,6 +199,17 @@ describe('plugin actions', () => {
     }
     const contexts = await register({ chat: () => {}, jira: ({ addAction }) => addAction(tricky) })
     expect(contexts.get('chat')!.assistant!.actions().map(({ id }) => id)).toEqual(['jira__ok'])
+  })
+
+  it('lists the page’s commands and runs one through the host, with the caller’s signal', async () => {
+    const runCommand = vi.fn(async () => {})
+    const contexts = await register({ chat: () => {} }, host({ runCommand }))
+    const assistant = contexts.get('chat')!.assistant!
+    const { signal } = new AbortController()
+
+    expect(assistant.commands()).toEqual([{ id: 'tasks.new', label: 'New task' }])
+    await assistant.runCommand('tasks.new', { signal })
+    expect(runCommand).toHaveBeenCalledExactlyOnceWith('tasks.new', { signal })
   })
 
   it('hands the app’s pages and Settings sections to the assistant', async () => {

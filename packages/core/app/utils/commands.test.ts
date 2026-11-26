@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   addCommand,
+  assistantCommands,
   checkCommand,
   commandItems,
   registerCommand,
   removeCommand,
+  runAssistantCommand,
   shortcutsConfig,
   type AppCommand
 } from './commands'
@@ -166,5 +168,50 @@ describe('commandItems', () => {
     ])
     items[0]!.onSelect()
     expect(run).toHaveBeenCalledOnce()
+  })
+})
+
+describe('assistantCommands', () => {
+  it('lists the commands for the assistant, latest first, as ids and labels', () => {
+    const list = [command(), command({ id: 'tasks.new', label: 'New task', shortcut: 'meta_shift_n' })]
+    expect(assistantCommands(list)).toEqual([
+      { id: 'tasks.new', label: 'New task' },
+      { id: 'notes.new', label: 'New note' }
+    ])
+  })
+
+  it('leaves out the commands marked assistant: false and those the host would refuse', () => {
+    const list = [
+      command({ id: 'assistant.toggle', assistant: false }),
+      command({ id: 'x'.repeat(101) }),
+      command({ id: 'long', label: 'L'.repeat(150) })
+    ]
+    expect(assistantCommands(list)).toEqual([{ id: 'long', label: 'L'.repeat(100) }])
+  })
+
+  it('lists at most 100, the latest', () => {
+    const list = Array.from({ length: 120 }, (_, index) => command({ id: `c${index}` }))
+    const listed = assistantCommands(list)
+    expect(listed).toHaveLength(100)
+    expect(listed[0]!.id).toBe('c119')
+  })
+})
+
+describe('runAssistantCommand', () => {
+  it('runs the command of that id and waits for it', async () => {
+    let done = false
+    const run = vi.fn(async () => {
+      await Promise.resolve()
+      done = true
+    })
+    await runAssistantCommand([command({ run })], 'notes.new')
+    expect(done).toBe(true)
+  })
+
+  it('refuses an id the page does not offer the assistant, and passes on a failure', async () => {
+    const hidden = command({ id: 'assistant.toggle', assistant: false })
+    await expect(runAssistantCommand([hidden], 'assistant.toggle')).rejects.toThrow('The page has no command "assistant.toggle".')
+    const failing = command({ run: () => Promise.reject(new Error('No folder.')) })
+    await expect(runAssistantCommand([failing], 'notes.new')).rejects.toThrow('No folder.')
   })
 })

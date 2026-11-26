@@ -34,6 +34,8 @@ const fakeAssistant = (
 ): DesktopAssistant => ({
   actions: () => actions,
   runAction,
+  commands: () => [],
+  runCommand: async () => {},
   pages: [],
   settingsSections: [],
   open: () => true

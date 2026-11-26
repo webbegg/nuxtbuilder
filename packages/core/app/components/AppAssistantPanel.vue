@@ -27,6 +27,8 @@ if (assistantPanel) {
     icon: 'i-lucide-panel-right',
     shortcut: 'meta_j',
     whileTyping: true,
+    // Not for the assistant: it would hide the panel it answers in.
+    assistant: false,
     run: panel.toggle
   })
 }
