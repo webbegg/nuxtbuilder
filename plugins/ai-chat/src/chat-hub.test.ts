@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatPush } from './chat'
-import { createChatHub } from './chat-hub'
+import { createChatHub, openingSteps } from './chat-hub'
 
 /** A hub whose pushes the test sends through `push`. */
 function hubWithPushes() {
@@ -81,10 +81,37 @@ describe('createChatHub', () => {
     expect(() => hub.retain()()).not.toThrow()
   })
 
+  // A view showing a chat that closes (deleted on the page) must look again.
+  it('tells when a chat closes, and when it forgets them all', () => {
+    const changed = vi.fn()
+    const hub = createChatHub({ subscribe: () => () => {}, changed })
+    const release = hub.retain()
+    hub.open('chat-a')
+    hub.close('chat-a')
+    expect(changed).toHaveBeenCalledOnce()
+    release()
+    expect(changed).toHaveBeenCalledTimes(2)
+  })
+
   it('wraps the turns of each chat it opens', () => {
     const wrap = vi.fn((turns) => turns)
     const hub = createChatHub({ subscribe: () => undefined, wrap })
     hub.open('chat-a')
     expect(wrap).toHaveBeenCalledOnce()
+  })
+})
+
+// The chat page keeps a chat's folder link itself, and the hub's chats outlive the page.
+describe('openingSteps', () => {
+  it('reads the saved chat for a chat not open, and takes its turns', () => {
+    expect(openingSteps({ open: false, linkKnown: false })).toEqual({ readSaved: true, takeTurns: true })
+  })
+
+  it('reads the saved chat for its link only when the chat is open but this page has not read it', () => {
+    expect(openingSteps({ open: true, linkKnown: false })).toEqual({ readSaved: true, takeTurns: false })
+  })
+
+  it('reads nothing for an open chat whose link is known', () => {
+    expect(openingSteps({ open: true, linkKnown: true })).toEqual({ readSaved: false, takeTurns: false })
   })
 })

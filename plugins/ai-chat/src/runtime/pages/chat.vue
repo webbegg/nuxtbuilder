@@ -15,6 +15,7 @@ import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { CHAT_CHANNELS, isChatId, newChatId, type SendRequest } from '../../chat'
 import type { Turn } from '../../conversation'
 import { HISTORY_CHANNELS, createChatDeleter, type ChatSummary, type SavedChat } from '../../history'
+import { openingSteps } from '../../chat-hub'
 import { sharedChats } from '../shared-chats'
 import ChatHistory from '../components/ChatHistory.vue'
 import ChatMessages from '../components/ChatMessages.vue'
@@ -67,11 +68,20 @@ const notify = useNotify()
 const confirm = useConfirm()
 
 // Each open chat keeps its own conversation: a chat that is still replying keeps streaming
-// while another one is shown. Shared with the assistant panel.
-const openChats = sharedChats(turns => reactive(turns) as Turn[])
+// while another one is shown. Shared with the assistant panel; the counter moves when a chat
+// closes, and the history's when the panel starts a chat.
+const chatsRevision = useState('ai-chat-open-chats', () => 0)
+const historyRevision = useState('ai-chat-history', () => 0)
+const openChats = sharedChats({
+  wrap: turns => reactive(turns) as Turn[],
+  changed: () => chatsRevision.value++
+})
 const route = useRoute()
 const chatId = ref(newChatId())
-const conversation = computed(() => openChats.open(chatId.value))
+const conversation = computed(() => {
+  void chatsRevision.value
+  return openChats.open(chatId.value)
+})
 const messages = computed(() => conversation.value.messages())
 const status = computed(() => conversation.value.status())
 const input = ref('')
@@ -188,12 +198,17 @@ useCommands().register({
   run: newChat
 })
 
-/** Shows saved chat `id`, loading its turns unless it is open already. */
+// The chats whose folder link this page has read: the open chats outlive the page, its links do not.
+const linksRead = new Set<string>()
+
+/** Shows saved chat `id`, loading its turns unless it is open already, and its link once. */
 async function openChat(id: string): Promise<void> {
-  if (!openChats.isOpen(id)) {
+  const steps = openingSteps({ open: openChats.isOpen(id), linkKnown: linksRead.has(id) })
+  if (steps.readSaved) {
     const answer = await invokeOrToast<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
     if (!answer) return
-    openChats.open(id, answer.value?.turns ?? [])
+    if (steps.takeTurns) openChats.open(id, answer.value?.turns ?? [])
+    linksRead.add(id)
     const saved = answer.value?.link
     if (saved) {
       links.value[id] = saved
@@ -202,6 +217,11 @@ async function openChat(id: string): Promise<void> {
   }
   chatId.value = id
 }
+
+// A chat the panel started shows in the history.
+watch(historyRevision, () => {
+  if (ready.value) void refreshChats()
+})
 
 /** Deletes chat `id`, once the user confirms it when deleting it loses work. */
 const deleteChat = createChatDeleter({
@@ -286,6 +306,7 @@ async function linkFolder(): Promise<void> {
   try {
     const linked = (await desktop.invoke(LINK_CHANNELS.link, id)) as ChatLink | null
     if (linked) {
+      linksRead.add(id)
       links.value[id] = linked
       await loadBranches(id)
     }

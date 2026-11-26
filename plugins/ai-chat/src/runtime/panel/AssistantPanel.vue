@@ -3,7 +3,7 @@
 // page: a compact chat with no folder and no tools. Its chats are the chat page's (they share
 // `shared-chats.ts`), and they are saved like any other: Expand opens the shown one on the chat
 // page, even mid-reply, and the panel starts a new one. The model and effort are the ones last
-// picked on the chat page.
+// picked on the chat page, read at each message.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
 import { APPROVAL_CHANNELS, type ApprovalDecision, type QuestionAnswer } from '../../approval'
@@ -23,11 +23,19 @@ const state = ref<ApiKeyState>()
 const ready = computed(() => state.value === 'set' || state.value === 'missing')
 const error = ref<string>()
 const loading = useDelayedLoading(() => state.value === undefined && error.value === undefined)
-const settings = ref<ModelSettings>()
 
-const chats = sharedChats(turns => reactive(turns) as Turn[])
+// Shared with the chat page: the counter moves when a chat closes, the history's when a chat starts here.
+const chatsRevision = useState('ai-chat-open-chats', () => 0)
+const historyRevision = useState('ai-chat-history', () => 0)
+const chats = sharedChats({
+  wrap: turns => reactive(turns) as Turn[],
+  changed: () => chatsRevision.value++
+})
 const chatId = ref(newChatId())
-const conversation = computed(() => chats.open(chatId.value))
+const conversation = computed(() => {
+  void chatsRevision.value
+  return chats.open(chatId.value)
+})
 const messages = computed(() => conversation.value.messages())
 const status = computed(() => conversation.value.status())
 const turnStartedAt = computed(() => conversation.value.runningSince() ?? Date.now())
@@ -35,17 +43,32 @@ const input = ref('')
 
 let release: (() => void) | undefined
 
-onMounted(async () => {
+async function start(): Promise<void> {
+  error.value = undefined
   try {
-    release = chats.retain()
+    release ??= chats.retain()
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
-    if (ready.value) settings.value = (await desktop?.invoke(MODEL_CHANNELS.settings)) as ModelSettings
   } catch (cause) {
     error.value = errorMessage(cause)
   }
+}
+
+onMounted(start)
+onBeforeUnmount(() => release?.())
+
+// The page deleted the chat shown here: start a new one.
+watch(chatsRevision, () => {
+  if (!chats.isOpen(chatId.value)) newChat()
 })
 
-onBeforeUnmount(() => release?.())
+/** The model and effort last picked on the chat page; none (the defaults) when they cannot be read. */
+async function savedSettings(): Promise<ModelSettings | undefined> {
+  try {
+    return (await desktop?.invoke(MODEL_CHANNELS.settings)) as ModelSettings | undefined
+  } catch {
+    return undefined
+  }
+}
 
 async function send(): Promise<void> {
   const prompt = input.value.trim()
@@ -57,14 +80,16 @@ async function send(): Promise<void> {
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
     const request: SendRequest = { chatId: id, prompt, images: [] }
-    // A plain copy: a reactive object cannot cross IPC.
-    if (settings.value) request.settings = { ...settings.value }
+    const settings = await savedSettings()
+    if (settings) request.settings = settings
     await desktop.invoke(CHAT_CHANNELS.send, request)
   } catch (cause) {
     // The message was refused before the turn started: end it here.
     chat.apply({ type: 'error', text: errorMessage(cause) })
     chat.apply({ type: 'turn-end', at: Date.now(), status: 'error' })
   }
+  // Saved once its turn started: the page's history lists it.
+  historyRevision.value++
 }
 
 async function stop(): Promise<void> {
@@ -75,12 +100,16 @@ function newChat(): void {
   chatId.value = newChatId()
 }
 
-/** Shows the chat on the chat page, where it can be linked to a folder, and starts a new one here. */
+/**
+ * Shows the chat on the chat page, where it can be linked to a folder, then hides the panel and
+ * starts a new chat here. A navigation that does not happen leaves the panel as it was.
+ */
 async function expand(): Promise<void> {
-  const query = messages.value.length > 0 ? { chat: chatId.value } : {}
+  const started = messages.value.length > 0
+  const failure = await navigateTo({ path: '/ai-chat', query: started ? { chat: chatId.value } : {} })
+  if (failure) return
   panel.close()
-  await navigateTo({ path: '/ai-chat', query })
-  if (messages.value.length > 0) newChat()
+  if (started) newChat()
 }
 
 // A chat here has no tools, so these only answer cards a chat expanded and linked could show.
@@ -121,6 +150,7 @@ watch(panel.isOpen, (open) => {
       icon="i-lucide-circle-alert"
       title="Cannot start the chat"
       :description="error"
+      :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: start }]"
     />
 
     <UEmpty
