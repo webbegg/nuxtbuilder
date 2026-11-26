@@ -87,4 +87,25 @@ describe('the task store', () => {
     const { store } = setup([valid, { id: 2 } as never, null as never])
     expect(await store.list()).toEqual([valid])
   })
+
+  it('loses no change when several overlap, such as the assistant adding three tasks at once', async () => {
+    const { store } = setup()
+    const first = await store.add({ title: 'First' })
+    await Promise.all([
+      store.add({ title: 'A' }),
+      store.add({ title: 'B' }),
+      store.setDone(first.id, true),
+      store.add({ title: 'C' })
+    ])
+    const tasks = await store.list()
+    expect(tasks.map((task) => task.title).sort()).toEqual(['A', 'B', 'C', 'First'])
+    expect(tasks.find((task) => task.id === first.id)?.done).toBe(true)
+  })
+
+  it('goes on after a change that failed', async () => {
+    const { store } = setup()
+    await expect(store.remove('nope')).rejects.toThrow(/no task/)
+    await store.add({ title: 'Still works' })
+    expect((await store.list()).map((task) => task.title)).toEqual(['Still works'])
+  })
 })

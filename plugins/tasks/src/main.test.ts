@@ -42,6 +42,16 @@ describe('the tasks channels', () => {
 })
 
 describe('the tasks actions', () => {
+  it('reports a saved change as done even when pushing the list fails', async () => {
+    const ctx = fakeDesktopMainContext({}, { pluginId: 'tasks' })
+    ctx.push = () => {
+      throw new Error('window gone')
+    }
+    await register(ctx)
+    await expect(ctx.runAction('add', { title: 'Saved' })).resolves.toMatchObject({ title: 'Saved' })
+    expect((await ctx.runAction('list', { filter: 'all' })) as Task[]).toHaveLength(1)
+  })
+
   it('lets the assistant read the list without asking, and asks before any change', async () => {
     const { ctx } = await setup()
     expect([...ctx.actions.values()].map(({ name, readOnly }) => ({ name, readOnly: readOnly === true }))).toEqual([

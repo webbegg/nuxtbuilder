@@ -75,7 +75,10 @@ export interface TaskStoreOptions {
   now?: () => number
 }
 
-/** The user's tasks in `storage`, newest first. Each change writes the whole list. */
+/**
+ * The user's tasks in `storage`, newest first. Each change reads and writes the whole list, one
+ * change at a time: the assistant can run several actions at once, and the pages too.
+ */
 export function createTaskStore(
   storage: DesktopStorage,
   { newId = () => crypto.randomUUID(), now = Date.now }: TaskStoreOptions = {}
@@ -85,6 +88,13 @@ export function createTaskStore(
     return Array.isArray(stored) ? stored.filter(isTask) : []
   }
   const write = (tasks: Task[]) => storage.set(STORAGE_KEY, tasks)
+  // The tail of the changes queued so far. A failed change rejects its own caller only.
+  let queue: Promise<unknown> = Promise.resolve()
+  const change = <T>(run: () => Promise<T>): Promise<T> => {
+    const result = queue.then(run)
+    queue = result.catch(() => {})
+    return result
+  }
   const find = (tasks: Task[], id: string): Task => {
     const task = tasks.find((candidate) => candidate.id === id)
     if (!task) throw new Error(`There is no task ${JSON.stringify(id)}.`)
@@ -96,27 +106,33 @@ export function createTaskStore(
       return filterTasks(await read(), filter)
     },
 
-    async add(input: NewTask): Promise<Task> {
-      const checked = checkedNewTask(input)
-      const tasks = await read()
-      if (tasks.length >= MAX_TASKS) throw new Error(`The list keeps at most ${MAX_TASKS} tasks: remove some first.`)
-      const task: Task = { id: newId(), ...checked, done: false, createdAt: new Date(now()).toISOString() }
-      await write([task, ...tasks])
-      return task
+    add(input: NewTask): Promise<Task> {
+      return change(async () => {
+        const checked = checkedNewTask(input)
+        const tasks = await read()
+        if (tasks.length >= MAX_TASKS) throw new Error(`The list keeps at most ${MAX_TASKS} tasks: remove some first.`)
+        const task: Task = { id: newId(), ...checked, done: false, createdAt: new Date(now()).toISOString() }
+        await write([task, ...tasks])
+        return task
+      })
     },
 
-    async setDone(id: string, done: boolean): Promise<Task> {
-      const tasks = await read()
-      const task = find(tasks, id)
-      task.done = done
-      await write(tasks)
-      return task
+    setDone(id: string, done: boolean): Promise<Task> {
+      return change(async () => {
+        const tasks = await read()
+        const task = find(tasks, id)
+        task.done = done
+        await write(tasks)
+        return task
+      })
     },
 
-    async remove(id: string): Promise<void> {
-      const tasks = await read()
-      find(tasks, id)
-      await write(tasks.filter((task) => task.id !== id))
+    remove(id: string): Promise<void> {
+      return change(async () => {
+        const tasks = await read()
+        find(tasks, id)
+        await write(tasks.filter((task) => task.id !== id))
+      })
     }
   }
 }

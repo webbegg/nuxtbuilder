@@ -12,8 +12,14 @@ const refusal = (action: string, reason: string) => new Error(`Plugin "tasks" ca
 // whole list to the open task pages, so a page shows what the assistant did at once.
 export default defineDesktopMain(({ handle, push, storage, addAction }) => {
   const store = createTaskStore(storage)
+  // The change is saved by now: a push that fails (no window, say) must not report it as failed,
+  // or the assistant may run it again.
   const changed = async <T>(result: T): Promise<T> => {
-    push(TASK_CHANNELS.changed, await store.list())
+    try {
+      push(TASK_CHANNELS.changed, await store.list())
+    } catch (error) {
+      console.warn(`[tasks] could not push the list: ${errorMessage(error)}`)
+    }
     return result
   }
 
