@@ -3,6 +3,7 @@
 // folds into "Worked for …". Ported from cclient's `src/renderer/src/chat/timeline.js` (its
 // reducer half is the conversation's `apply`). Pure: no Vue, Nuxt or Electron imports.
 import type { ToolCall, ToolStatus, Turn, TurnItem } from './conversation'
+import { cardOf, SHOW_CARD_TOOL, type Card } from './card'
 
 /** A tool's name and input: what its label and summary read. */
 type ToolLike = Pick<ToolCall, 'name'> & { input?: unknown }
@@ -10,14 +11,20 @@ type ToolLike = Pick<ToolCall, 'name'> & { input?: unknown }
 /** A streamed item of the reply: text or thinking. */
 type StreamedTurnItem = Extract<TurnItem, { streaming: boolean }>
 
-/** A row of the timeline: a group of consecutive tool calls, or one other item. */
+/**
+ * A row of the timeline: a group of consecutive tool calls, a card Claude showed (a `show-card`
+ * call, ADR 0011), or one other item.
+ */
 export type TimelineRow =
   | { type: 'tools'; id: string; tools: ToolCall[]; summary: string }
+  | { type: 'card'; id: string; card: Card }
   | { type: Exclude<TurnItem['kind'], 'tool'>; id: string; item: Exclude<TurnItem, ToolCall> }
 
 export interface Timeline {
   /** The work before the final answer, folded under its label; `null` when nothing folds. */
   fold: { label: string; rows: TimelineRow[] } | null
+  /** The cards of the folded work: they never fold, and show between the fold and the answer. */
+  cards: TimelineRow[]
   /** The final answer, once the turn has ended with one. */
   final: StreamedTurnItem | null
   /** The rows shown as they are: after the final answer, or all of them when nothing folds. */
@@ -127,12 +134,18 @@ const STATUS_ICONS: Record<ToolStatus, string> = {
 /** The icon of a tool call in `status`. */
 export const toolStatusIcon = (status: ToolStatus): string => STATUS_ICONS[status]
 
-// Consecutive tool calls become one group row; everything else is a row of its own.
+/** The card of `item` when it is a `show-card` call with a card of the catalog. */
+const cardOfItem = (item: TurnItem): Card | undefined =>
+  item.kind === 'tool' && item.name === SHOW_CARD_TOOL ? cardOf(item.input) : undefined
+
+// Consecutive tool calls become one group row; a card, and everything else, is a row of its own.
 function toRows(items: readonly TurnItem[]): TimelineRow[] {
   const rows: TimelineRow[] = []
   for (const item of items) {
     const last = rows.at(-1)
-    if (item.kind === 'tool' && last?.type === 'tools') last.tools.push(item)
+    const card = cardOfItem(item)
+    if (card) rows.push({ type: 'card', id: item.id, card })
+    else if (item.kind === 'tool' && last?.type === 'tools') last.tools.push(item)
     else if (item.kind === 'tool') rows.push({ type: 'tools', id: item.id, tools: [item], summary: '' })
     else rows.push({ type: item.kind, id: item.id, item })
   }
@@ -153,18 +166,20 @@ export function buildTimeline(turn: Turn): Timeline {
     startedAt === undefined ||
     endedAt === undefined
   ) {
-    return { fold: null, final: null, rows: toRows(turn.items) }
+    return { fold: null, cards: [], final: null, rows: toRows(turn.items) }
   }
   const duration = formatDuration(endedAt - startedAt)
   const before = turn.items.slice(0, finalIndex)
+  const work = before.filter((item) => !cardOfItem(item))
   return {
     fold:
-      before.length > 0
+      work.length > 0
         ? {
             label: turn.status === 'stopped' ? `Stopped after ${duration}` : `Worked for ${duration}`,
-            rows: toRows(before)
+            rows: toRows(work)
           }
         : null,
+    cards: toRows(before.filter((item) => cardOfItem(item))),
     final: turn.items[finalIndex] as StreamedTurnItem,
     rows: toRows(turn.items.slice(finalIndex + 1))
   }

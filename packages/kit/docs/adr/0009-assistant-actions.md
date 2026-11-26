@@ -57,6 +57,7 @@ main code is also there, but plugins cannot reach each other's handlers.
 - Commands (ADR 0006) stay renderer-only, and the assistant cannot run them yet (done since in ADR 0010). Doing that needs a
   main-to-renderer request with an answer, which the host does not have.
 - Generative UI, meaning cards the agent renders in the chat (agent-native's `chatUI`, Google's
-  A2UI), is not part of this. Actions return JSON data, and a renderer catalog can come later.
+  A2UI), is not part of this. Actions return JSON data, and a renderer catalog can come later
+  (done since in ADR 0011).
 - UI refresh after a change is up to the plugin, through its own pushes. agent-native's change
   events are not ported.

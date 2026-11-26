@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // A chat's messages: the user's text and images, the reply as markdown with its thinking,
-// tools, errors, approval and question cards and changed files, and copy actions. Shown by the
-// chat page and the assistant panel.
+// tools, errors, approval and question cards, Claude's cards (ADR 0011) and changed files, and
+// copy actions. Shown by the chat page and the assistant panel.
 import type { CardReply } from '../../question-card'
-import type { ApprovalData, ChangesData, Conversation, FoldData, QuestionData, ToolsData } from '../../conversation'
+import type { ApprovalData, CardData, ChangesData, Conversation, FoldData, QuestionData, ToolsData } from '../../conversation'
 import { finalReplyText, sentText } from '../../reply'
 import ApprovalCard from './ApprovalCard.vue'
 import ChangedFiles from './ChangedFiles.vue'
+import ChatCard from './ChatCard.vue'
 import ChatCopyButton from './ChatCopyButton.vue'
 import ChatMarkdown from './ChatMarkdown.vue'
 import ChatToolGroup from './ChatToolGroup.vue'
@@ -25,6 +26,8 @@ const props = defineProps<{
   answer: (requestId: string, replies: CardReply[]) => Promise<void>
   /** The diff of the files a turn changed: of the file at `path`, or of all of them. */
   loadDiff: (from: string, to: string, path?: string) => Promise<string>
+  /** Sends a card button's label as the user's next message. */
+  reply?: (text: string) => Promise<void>
 }>()
 
 /** Whether `id` is the reply of the running turn. */
@@ -100,6 +103,12 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
           v-else-if="part.type === 'data-tools'"
           :group="part.data as ToolsData"
           class="my-1"
+        />
+        <ChatCard
+          v-else-if="part.type === 'data-card'"
+          :card="(part.data as CardData).card"
+          :reply="status === 'ready' ? reply : undefined"
+          class="my-2"
         />
         <UAlert
           v-else-if="part.type === 'data-error'"

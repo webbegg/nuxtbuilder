@@ -3,6 +3,7 @@
 // (ADR 0010). Main-process only.
 import { z } from 'zod'
 import { defineAction, type DesktopAction, type DesktopAssistant } from '@nuxtbuilder/kit/main'
+import { CARD_INPUT } from './card'
 
 /** The pages of `assistant` as the model reads them: `/tasks (Tasks), /board (Board)`. */
 const pageList = (assistant: DesktopAssistant): string =>
@@ -49,6 +50,25 @@ export function openActions(assistant: DesktopAssistant): DesktopAction[] {
       }
     })
   ]
+}
+
+/**
+ * The action that shows a card in the chat (`show-card`, ADR 0011). The card is its input, which
+ * the chat draws; it changes nothing, so it is read-only.
+ */
+export function cardAction(): DesktopAction {
+  return defineAction({
+    name: 'show-card',
+    title: 'Show a card',
+    description:
+      'Shows a card in this chat, drawn by the app: a title, then blocks of markdown text, label and value fields, a list of items (each with an optional subtitle, badge and link) and buttons. ' +
+      'Use one when structure helps the user more than prose: several items, details of one thing, or a choice to make. Skip it for a short answer. ' +
+      'Do not repeat what the card shows in your text; a line around it is enough. ' +
+      'A link or a button with "open" goes to an app page (such as "/tasks") or an https page. A button without "open" sends its label as the user\'s next message, so word it as the user would.',
+    input: z.object(CARD_INPUT),
+    readOnly: true,
+    run: () => ({ shown: true })
+  })
 }
 
 /**

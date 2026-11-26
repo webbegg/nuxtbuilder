@@ -64,6 +64,11 @@ _Avoid_: Permission prompt, confirmation
 A choice Claude puts to the user during a turn, answered or dismissed on a card like an approval.
 _Avoid_: Prompt (what the user writes), poll
 
+**Card**:
+What Claude shows in the chat with `show-card`: a title, then text, fields, a list and buttons from
+a fixed catalog. Its buttons only open a page or send a reply; they never change anything.
+_Avoid_: Widget, generative UI (agent-native's HTML), approval card (an approval)
+
 ### Changes
 
 **Changed files**:

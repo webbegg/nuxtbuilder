@@ -148,6 +148,11 @@ chat page, gets them as tools (`app-tools.ts`):
 - It also adds `list-commands` (read-only) and `run-command`, for the commands of the page in
   the main window, as in its ⌘K palette (kit ADR 0010). `run-command` shows the approval card,
   like any action that changes something.
+- And `show-card` (read-only), which shows a card in the chat (kit ADR 0011), A2UI-style: Claude
+  builds it from a small catalog (title, then text, fields, a list and buttons) that the chat draws
+  with Nuxt UI, never HTML. A link or a button with `open` goes to an app page or an https page; any
+  other button sends its label as the user's next message. The card shows in place of the tool
+  call and never folds under "Worked for".
 - A linked chat gets no app server: its tools work on its folder. `plugin:ai-chat:ask` gets none
   either.
 

@@ -184,6 +184,17 @@ describe('ai-chat’s own actions', () => {
     expect(runCommand).toHaveBeenCalledExactlyOnceWith('tasks.new', { signal })
   })
 
+  it('lets the assistant show a card without asking, checking it against the catalog', async () => {
+    const { ctx } = await setup(agent())
+    const show = ctx.actions.get('show-card')!
+    expect(show.readOnly).toBe(true)
+    expect(show.description).toMatch(/card/)
+
+    const card = { title: 'Today', blocks: [{ type: 'text', text: 'Two meetings.' }] }
+    await expect(ctx.runAction('show-card', card)).resolves.toEqual({ shown: true })
+    await expect(ctx.runAction('show-card', { title: 'Today', blocks: [{ type: 'html' }] })).rejects.toThrow()
+  })
+
   it('adds none in an app without an assistant panel', async () => {
     const { ctx } = await setup(agent(), null)
     expect(ctx.actions.size).toBe(0)

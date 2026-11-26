@@ -7,6 +7,7 @@ import type { ChatEvent, StreamedItem, ToolItem, TurnStatus } from './events'
 import type { ApprovalRequestEvent, QuestionRequestEvent } from './approval'
 import type { FilesChangedEvent } from './changes'
 import { buildTimeline, type TimelineRow } from './timeline'
+import type { Card } from './card'
 
 /** One turn: the user's message and what the reply holds so far. */
 export interface Turn {
@@ -40,6 +41,11 @@ export interface ToolsData {
 export interface FoldData {
   label: string
   parts: UIMessage['parts']
+}
+
+/** The `data-card` part: a card Claude showed (ADR 0011). */
+export interface CardData {
+  card: Card
 }
 
 /** A pending approval of a linked chat's turn: the action Claude asks to take. */
@@ -187,19 +193,22 @@ export function createConversation(turns: Turn[] = []): Conversation {
   }
 
   const rowParts = (rows: TimelineRow[]): UIMessage['parts'] =>
-    rows.map((row) =>
-      row.type === 'tools'
-        ? { type: 'data-tools', data: { summary: row.summary, tools: row.tools } satisfies ToolsData }
-        : toPart(row.item)
-    )
+    rows.map((row) => {
+      if (row.type === 'tools') {
+        return { type: 'data-tools', data: { summary: row.summary, tools: row.tools } satisfies ToolsData }
+      }
+      if (row.type === 'card') return { type: 'data-card', data: { card: row.card } satisfies CardData }
+      return toPart(row.item)
+    })
 
-  /** The reply's parts: the folded work, the final answer, then what came after it. */
+  /** The reply's parts: the folded work, its cards, the final answer, then what came after it. */
   function replyParts(turn: Turn): UIMessage['parts'] {
-    const { fold, final, rows } = buildTimeline(turn)
+    const { fold, cards, final, rows } = buildTimeline(turn)
     return [
       ...(fold
         ? [{ type: 'data-fold' as const, data: { label: fold.label, parts: rowParts(fold.rows) } satisfies FoldData }]
         : []),
+      ...rowParts(cards),
       ...(final ? [toPart(final)] : []),
       ...rowParts(rows)
     ]
