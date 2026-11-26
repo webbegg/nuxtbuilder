@@ -31,7 +31,9 @@ describe('the preload page commands', () => {
     const desktop = await exposedApi()
     electron.invoke.mockClear()
     await desktop.setCommands([{ id: 'tasks.new', label: 'New task' }])
-    expect(electron.invoke).toHaveBeenCalledWith('desktop:set-commands', [{ id: 'tasks.new', label: 'New task' }])
+    expect(electron.invoke).toHaveBeenCalledWith('desktop:set-commands', [
+      { id: 'tasks.new', label: 'New task' }
+    ])
     expect(desktop.onRunCommand(vi.fn())).toEqual(expect.any(Function))
   })
 })
