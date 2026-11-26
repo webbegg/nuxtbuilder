@@ -29,8 +29,14 @@ declare module '#desktop/app-config' {
 }
 
 declare module '#desktop/shell' {
-  /** The plugin that fills the shell's assistant panel, or `null` when none does. */
-  const shell: { readonly assistantPanel: string | null }
+  const shell: {
+    /** The plugin that fills the shell's assistant panel, or `null` when none does. */
+    readonly assistantPanel: string | null
+    /** The app's nav items, for that plugin's `ctx.assistant`; absent in an older `shell.mjs`. */
+    readonly pages?: readonly { readonly label: string; readonly path: string }[]
+    /** The ids of the Settings sections; absent in an older `shell.mjs`. */
+    readonly settingsSections?: readonly string[]
+  }
   export default shell
 }
 

@@ -294,7 +294,9 @@ describe('registerPluginContributions', () => {
       'devSeed',
       'dataDirectory',
       'pickFolder',
-      'options'
+      'options',
+      'addAction',
+      'assistant'
     ])
   })
 

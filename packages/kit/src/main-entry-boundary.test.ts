@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 // module graph must not reach Nuxt (or Electron, which it describes structurally).
 // `@nuxtbuilder/kit/testing` builds on it and must not reach a test runner either.
 // `@nuxtbuilder/kit/shared` also runs in the renderer, so it imports nothing at all.
-const GRAPH = ['main.ts', 'types.ts', 'testing.ts', 'shared.ts', 'oauth-session.ts']
+const GRAPH = ['main.ts', 'types.ts', 'testing.ts', 'shared.ts', 'oauth-session.ts', 'action.ts']
 
 function importSpecifiers(file: string): string[] {
   const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
@@ -17,7 +17,7 @@ function importSpecifiers(file: string): string[] {
 describe('@nuxtbuilder/kit/main module graph', () => {
   it.each(GRAPH)('%s only imports from within the nuxt-free graph', (file) => {
     for (const specifier of importSpecifiers(file)) {
-      expect(specifier, `${file} imports ${specifier}`).toMatch(/^\.\/(main|types|shared|oauth-session)$/)
+      expect(specifier, `${file} imports ${specifier}`).toMatch(/^\.\/(main|types|shared|oauth-session|action)$/)
     }
   })
 })

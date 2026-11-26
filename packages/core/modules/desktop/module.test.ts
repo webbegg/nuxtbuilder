@@ -113,7 +113,7 @@ describe('desktop collector module', () => {
     expect(await read('settings-sections.mjs')).toContain('export default []')
     expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
     expect(await read('assistant-panel.mjs')).toContain('export default null')
-    expect(await read('shell.mjs')).toContain('{"assistantPanel":null}')
+    expect(await read('shell.mjs')).toContain('{"assistantPanel":null,"pages":[],"settingsSections":["general","appearance","integrations","notifications"]}')
     expect(await read('settings-pages.mjs')).toContain('export default []')
   }, 60_000)
 
@@ -121,12 +121,19 @@ describe('desktop collector module', () => {
     const read = await generate(panelPlugin('ai-chat', 'Claude'))
     expect(await read('assistant-panel.mjs')).toContain('import("/plugins/ai-chat/Panel.vue")')
     expect(await read('assistant-panel.d.ts')).toContain('declare const panel: PluginAssistantPanel | null')
-    expect(await read('shell.mjs')).toContain('{"assistantPanel":"ai-chat"}')
+    expect(await read('shell.mjs')).toContain('{"assistantPanel":"ai-chat"')
   }, 60_000)
 
   it('refuses a second assistant panel', async () => {
     await expect(generate(panelPlugin('ai-chat', 'Claude'), panelPlugin('helper', 'Helper'))).rejects.toThrow(
       /one assistant panel/
+    )
+  }, 60_000)
+
+  it('gives the Electron host the app\'s pages and Settings sections, for the assistant', async () => {
+    const read = await generate(navPlugin('calendar', 'Agenda'), settingsPagePlugin('calendar', 'Calendar'))
+    expect(await read('shell.mjs')).toContain(
+      '"pages":[{"label":"Agenda","path":"/calendar"}],"settingsSections":["general","appearance","integrations","notifications","calendar"]'
     )
   }, 60_000)
 

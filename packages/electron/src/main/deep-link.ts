@@ -22,7 +22,15 @@ export function parseDeepLink(url: string, scheme: string): DeepLink | undefined
   if (url.length > MAX_LENGTH) return undefined
   const match = LINK.exec(url)
   if (!match || match[1]!.toLowerCase() !== scheme) return undefined
-  const rest = match[2]!.replace(/^\//, '').replace(/\/$/, '')
+  return linkOfPath(match[2]!)
+}
+
+/**
+ * What the path part of a link opens, such as `jira/tickets` or `settings/general`, or `undefined`
+ * when it is not plain segments. A leading and a trailing `/` are ignored.
+ */
+function linkOfPath(path: string): DeepLink | undefined {
+  const rest = path.replace(/^\//, '').replace(/\/$/, '')
   if (rest === '') return { kind: 'page', path: '/' }
   const segments = rest.split('/')
   if (!segments.every((segment) => SEGMENT.test(segment))) return undefined
@@ -33,6 +41,24 @@ export function parseDeepLink(url: string, scheme: string): DeepLink | undefined
   if (segments.length > 2) return undefined
   const section = segments[1]?.toLowerCase()
   return section === undefined ? { kind: 'settings' } : { kind: 'settings', section }
+}
+
+/**
+ * `link` as the host sends it to the main window, when the assistant panel's plugin may open it
+ * (`DesktopAssistant.open`): a page whose path is plain segments, or Settings at a section, with the
+ * same rules and the same case folding as a deep link. `undefined` for anything else.
+ */
+export function assistantLinkOf(link: unknown): DeepLink | undefined {
+  if (typeof link !== 'object' || link === null) return undefined
+  const { kind, path, section } = link as Record<string, unknown>
+  if (kind === 'page') {
+    return typeof path === 'string' && path.length <= MAX_LENGTH ? linkOfPath(path) : undefined
+  }
+  if (kind !== 'settings') return undefined
+  if (section === undefined) return { kind: 'settings' }
+  if (typeof section !== 'string' || section.length > MAX_LENGTH) return undefined
+  const opened = linkOfPath(`settings/${section}`)
+  return opened?.kind === 'settings' ? opened : undefined
 }
 
 /**

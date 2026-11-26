@@ -123,8 +123,10 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 | `pickFolder(options?)` | Asks the user for a folder with the system's folder dialog (which also lets them create one). Takes `DesktopFolderPickerOptions` `{ title?, defaultPath? }`, resolves with the chosen folder's absolute path, or with `undefined` when the user cancels |
 | `devSeed` | `true` when the plugin should load its development sample data: its id is listed in `NUXTBUILDER_DEV_SEED`. Always `false` in a packaged app (see [Development seed](#development-seed)) |
 | `options` | The plugin options from the app's build, as a JSON object (`{}` when there are none), typed `DesktopPluginOptionValues` (`Readonly<Record<string, unknown>>`, exported by `@nuxtbuilder/kit` and `@nuxtbuilder/kit/main`). Check each value's type before using it |
+| `addAction(action)` | Adds a `DesktopAction` the assistant may run (ADR 0009), typed with `defineAction({ name, title?, description, input, readOnly?, run })`. `input` is an object schema with `shape` and `safeParse`, such as Zod's `z.object(...)` (the kit does not depend on Zod), and `run` gets the parsed input. The id is `<plugin id>__<name>`, at most 54 characters (`actionId`, `MAX_ACTION_ID_LENGTH`). `readOnly: true` means it changes nothing. Leave it out and the user approves each run. `checkDesktopAction` is the check behind it, and a name added twice throws |
+| `assistant` | `DesktopAssistant`, for the plugin that fills the assistant panel only (`undefined` for every other plugin): `actions()` lists every plugin's `DesktopActionInfo`, `runAction(id, input)` checks the input against the schema and runs the action, `pages` and `settingsSections` describe the app, and `open(link)` shows a page or Settings in the main window as a deep link would. The host asks the user nothing, so that plugin must ask before each action that is not `readOnly` |
 
-`handle` and the `on*` hooks may only be called while `register` runs; `push`, `tray`, `alerts`,
+`handle`, `addAction` and the `on*` hooks may only be called while `register` runs; `push`, `tray`, `alerts`,
 `badge`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`, `dataDirectory`, `pickFolder` and `options` work
 at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
@@ -278,7 +280,9 @@ unless given, `pickFolder` answers from the `folderPicks` queue a test fills (`u
 cancel, once it is empty), `dataDirectory` is a path that does not exist unless given
 (`fakeDesktopMainContext({ dataDirectory: tmp })`, such as a folder from `mkdtemp`, to let the
 plugin write files), `devSeed` is `false` unless given (`fakeDesktopMainContext({ devSeed: true })`), and
-`options` is `{}` unless given (`fakeDesktopMainContext({ options: { ... } })`).
+`options` is `{}` unless given (`fakeDesktopMainContext({ options: { ... } })`). `addAction` checks each
+action and records it in `actions` by name, `runAction(name, input)` runs one with its input checked as
+the host does, and `assistant` is `undefined` unless given.
 `fakeDesktopMainContext(overrides)` replaces any member, such as a mock. See
 [Writing a plugin](../../docs/writing-a-plugin.md#testing).
 
@@ -290,6 +294,7 @@ plugin write files), `devSeed` is `false` unless given (`fakeDesktopMainContext(
 | `storedValues` | The same for `storage`, a `Map<string, unknown>`. `storage` still stores and returns JSON copies |
 | `spy` | A `FakeSpy`, such as `vi.fn` or `jest.fn`, that wraps each `secrets` and `storage` method. The methods keep working on the maps, and a test can count, inspect and replace their calls through the spy. The kit imports no test runner: the test passes its own |
 | `clock` | A `FakeClock` (see below) whose `clockChanged()` runs this context's `onClockChange` hooks |
+| `pluginId` | The plugin id `addAction` checks action ids with; `plugin` when left out |
 
 ```ts
 const storedValues = new Map<string, unknown>([['handled', ['standup']]])

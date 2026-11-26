@@ -270,9 +270,20 @@ describe('renderSettingsSections', () => {
 // Read by the Electron main and preload builds: data only, no import.
 describe('renderShell', () => {
   it('names the plugin that fills the assistant panel, or null', () => {
-    expect(renderShell({ assistantPanel: 'ai-chat' })).toContain('export default Object.freeze({"assistantPanel":"ai-chat"})')
-    expect(renderShell({ assistantPanel: null })).toContain('export default Object.freeze({"assistantPanel":null})')
+    expect(renderShell({ assistantPanel: 'ai-chat' })).toContain('export default Object.freeze({"assistantPanel":"ai-chat",')
+    expect(renderShell({ assistantPanel: null })).toContain('export default Object.freeze({"assistantPanel":null,')
     expect(renderShell({ assistantPanel: 'ai-chat' })).not.toContain('import')
+  })
+
+  it('lists the app\'s pages and Settings sections for the assistant, empty when none are given', () => {
+    const source = renderShell({
+      assistantPanel: 'ai-chat',
+      pages: [{ label: 'Say "hi"', path: '/hello' }],
+      settingsSections: ['general', 'ai-chat']
+    })
+    expect(source).toContain('"pages":[{"label":"Say \\"hi\\"","path":"/hello"}]')
+    expect(source).toContain('"settingsSections":["general","ai-chat"]')
+    expect(renderShell({ assistantPanel: null })).toContain('"pages":[],"settingsSections":[]')
   })
 })
 

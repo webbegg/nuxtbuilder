@@ -2,6 +2,7 @@
 // tests. Like `@nuxtbuilder/kit/main`, it depends on neither a test runner nor Electron.
 
 import type {
+  DesktopAction,
   DesktopAlertOptions,
   DesktopAlertSize,
   DesktopLifecycleHook,
@@ -11,7 +12,7 @@ import type {
   DesktopTimers,
   DesktopTrayItem
 } from './main'
-import { checkBadgeCount, checkDesktopNotification } from './main'
+import { checkBadgeCount, checkDesktopAction, checkDesktopNotification, runDesktopAction } from './main'
 
 /** A `DesktopMainContext` that works in memory and records what the plugin did with it. */
 export interface FakeDesktopMainContext extends DesktopMainContext {
@@ -57,6 +58,13 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
    * the user cancels. Push the folders a test expects the user to choose.
    */
   folderPicks: (string | undefined)[]
+  /** The actions `addAction` added, by name. */
+  actions: Map<string, DesktopAction>
+  /**
+   * Runs the added action `name` with `input` checked against its schema, as the host's
+   * `assistant.runAction` does; rejects for an unknown name or a refused input.
+   */
+  runAction(name: string, input: unknown): Promise<unknown>
 }
 
 /** What `fakeDesktopMainContext` starts from, besides the members it replaces. */
@@ -79,6 +87,8 @@ export interface FakeDesktopMainContextOptions {
    * does when the wall clock or the time zone changes.
    */
   clock?: FakeClock
+  /** The plugin id `addAction` checks action ids with; `plugin` when left out. */
+  pluginId?: string
 }
 
 /** A function wrapper such as `vi.fn` or `jest.fn`: returns a function to call instead. */
@@ -140,6 +150,19 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     secretValues: options.secretValues ?? new Map(),
     storedValues: options.storedValues ?? new Map(),
     folderPicks: [],
+    actions: new Map(),
+    addAction: (action) => {
+      checkDesktopAction(options.pluginId ?? 'plugin', action)
+      if (ctx.actions.has(action.name)) {
+        throw new Error(`Plugin "${options.pluginId ?? 'plugin'}" added the action "${action.name}" twice.`)
+      }
+      ctx.actions.set(action.name, action)
+    },
+    runAction: (name, input) => {
+      const action = ctx.actions.get(name)
+      if (!action) return Promise.reject(new Error(`The plugin added no action "${name}".`))
+      return runDesktopAction(action, input, name)
+    },
     handle: (channel, handler) => void ctx.handlers.set(channel, handler),
     push: (channel, data) => void ctx.pushed.push({ channel, data: structuredClone(data) }),
     onStart: (hook) => void ctx.hooks.start.push(hook),

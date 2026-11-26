@@ -167,8 +167,10 @@ the rest is optional.
 | `pickFolder(options?)` | Asks the user for a folder; resolves with its path, or `undefined` when the user cancels (see below) |
 | `devSeed` | `true` when the plugin should load its development sample data (see [Development seed](#development-seed)) |
 | `options` | The plugin options from the app's build (see [Plugin options](#plugin-options)) |
+| `addAction(action)` | Adds an action the assistant may run (see [Actions for the assistant](#actions-for-the-assistant)) |
+| `assistant` | Every plugin's actions and the app's pages, for the plugin that fills the assistant panel only |
 
-`handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
+`handle`, `addAction`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called while `register`
 runs; afterwards they throw. `push`, `tray`, `alerts`, `notify`, `openExternal`, `signIn`, `secrets`,
 `storage`, `dataDirectory`, `pickFolder` and `options` work at any time, from `register`, a hook, a
 handler or a timer.
@@ -203,6 +205,42 @@ id, so setting or clearing items changes only that plugin's group and never anot
 tray exists in background mode only (`desktop.backgroundMode`); elsewhere `tray` calls are accepted
 and nothing is shown. When several parts of a plugin each own some items, split the group with the
 kit's `createTrayParts(tray)`: each tray part sets and clears only its own items, in a stable order.
+
+### Actions for the assistant
+
+An action is something the plugin lets the assistant do for the user, such as listing their
+tickets (ADR 0009). Add it while `register` runs, often next to the channel the page calls, and
+have both call the same function:
+
+```ts
+import { defineAction, defineDesktopMain } from '@nuxtbuilder/kit/main'
+import { z } from 'zod'
+
+export default defineDesktopMain(({ handle, addAction }) => {
+  handle('plugin:jira:tickets', () => listTickets())
+  addAction(defineAction({
+    name: 'tickets',
+    title: 'List my Jira tickets',
+    description: 'The Jira tickets assigned to the user that are not done: key, summary, status and URL.',
+    input: z.object({}),
+    readOnly: true,
+    run: () => listTickets()
+  }))
+})
+```
+
+- `description` is written for the model: say when to use the action, what it returns and what
+  each field means (Zod's `.describe()`).
+- `input` is the schema: `run` gets the parsed value, and input the schema refuses never reaches it.
+- `readOnly: true` says the action changes nothing, so the assistant runs it without asking. Leave it
+  out for anything that changes data or sends something. The assistant (ai-chat) then shows an
+  approval card with the action and its input before each run.
+- What `run` returns goes to the model as JSON. Keep it small, leave secrets out, and remember it
+  may hold text other people wrote, such as a ticket's description.
+- The plugin depends on `zod` itself; the kit only needs an object with `shape` and `safeParse`.
+
+In a test, `fakeDesktopMainContext().runAction(name, input)` runs an added action with its input
+checked, as the host does.
 
 ### Development seed
 

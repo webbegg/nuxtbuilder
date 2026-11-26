@@ -34,6 +34,7 @@ import {
   renderPackagedFiles,
   renderTailwindSources
 } from './render'
+import { SETTINGS_SECTIONS } from '../../app/utils/settings-sections'
 
 // The framework's collector. Plugins push their main-process contribution through
 // the `desktop:main-contributions` hook (declared by `@nuxtbuilder/kit`); this
@@ -198,11 +199,16 @@ export default defineNuxtModule<DesktopAppConfig>({
     })
 
     // For the Electron main and preload builds: the plugin whose pushes reach the main window
-    // on every page, since its assistant panel is there.
+    // on every page, since its assistant panel is there, and the pages and Settings sections the
+    // host gives that plugin (ADR 0009).
     addTemplate({
       filename: 'desktop/shell.mjs',
       write: true,
-      getContents: async () => renderShell({ assistantPanel: (await collectPanel())?.id ?? null })
+      getContents: async () => renderShell({
+        assistantPanel: (await collectPanel())?.id ?? null,
+        pages: (await collectNavItems()).map(item => ({ label: item.label, path: item.to })),
+        settingsSections: [...SETTINGS_SECTIONS.map(section => section.id), ...(await collectPages()).map(page => page.id)]
+      })
     })
 
     // Imported by the shell's assistant panel (`#build/desktop/assistant-panel`).
