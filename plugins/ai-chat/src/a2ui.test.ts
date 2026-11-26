@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest'
+import {
+  A2UI_CATALOG_ID,
+  actionOf,
+  actionOfPrompt,
+  actionPrompt,
+  childScopes,
+  failingChecks,
+  readPointer,
+  resolveValue,
+  surfaceOf,
+  writePointer,
+  type A2uiError
+} from './a2ui'
+
+const create = (components: unknown[], dataModel: unknown = {}, extra: Record<string, unknown> = {}) => ({
+  version: '1.0',
+  createSurface: { surfaceId: 'leave', catalogId: A2UI_CATALOG_ID, components, dataModel, ...extra }
+})
+
+// A2UI's own form example, in our catalog.
+const FORM = [
+  { id: 'root', component: 'Card', title: 'Request leave', children: ['reason', 'notify', 'send'] },
+  {
+    id: 'reason',
+    component: 'Input',
+    label: 'Reason',
+    value: { '@path': '/form/reason' },
+    '@checks': [{ condition: { '@call': 'required', args: { value: { '@path': '/form/reason' } } }, message: 'Required.' }]
+  },
+  { id: 'notify', component: 'Checkbox', label: 'Notify team', value: { '@path': '/form/notify' } },
+  {
+    id: 'send',
+    component: 'Button',
+    label: 'Send',
+    variant: 'primary',
+    action: {
+      event: {
+        name: 'submit_leave',
+        userMessage: 'Sent the leave request',
+        context: { reason: { '@path': '/form/reason' }, notify: { '@path': '/form/notify' } }
+      }
+    }
+  }
+]
+
+/** The errors of `messages`, as `path: message`. */
+function errorsOf(messages: unknown[]): string[] {
+  const result = surfaceOf({ messages })
+  if (!('errors' in result)) throw new Error('expected errors')
+  return result.errors.map((error) => `${error.path}: ${error.message}`)
+}
+
+describe('surfaceOf', () => {
+  it('takes a createSurface with its components and data model', () => {
+    const result = surfaceOf({ messages: [create(FORM, { form: { notify: true } })] })
+    expect(result).toEqual({
+      surface: {
+        surfaceId: 'leave',
+        catalogId: A2UI_CATALOG_ID,
+        components: Object.fromEntries(FORM.map((component) => [component.id, component])),
+        dataModel: { form: { notify: true } }
+      }
+    })
+  })
+
+  it('applies later updates to the same surface, in order', () => {
+    const result = surfaceOf({
+      messages: [
+        create([{ id: 'root', component: 'Text', text: 'Draft' }], { a: 1, b: { c: 2 } }),
+        { version: '1.0', updateComponents: { surfaceId: 'leave', components: [{ id: 'root', component: 'Text', text: 'Final' }] } },
+        { version: '1.0', updateDataModel: { surfaceId: 'leave', path: '/b/c', value: 3 } },
+        { version: '1.0', updateDataModel: { surfaceId: 'leave', path: '/a', value: null } }
+      ]
+    })
+    expect(result).toMatchObject({
+      surface: { components: { root: { text: 'Final' } }, dataModel: { b: { c: 3 } } }
+    })
+  })
+
+  it('reports errors in A2UI\'s format, with the path of the offending value', () => {
+    const result = surfaceOf({ messages: [create([{ id: 'root', component: 'Marquee' }])] })
+    expect(result).toEqual({
+      errors: [
+        {
+          code: 'VALIDATION_FAILED',
+          surfaceId: 'leave',
+          path: '/messages/0/createSurface/components/0/component',
+          message: expect.stringContaining('Unknown component "Marquee"')
+        } satisfies A2uiError
+      ]
+    })
+  })
+
+  it('wants version 1.0, a createSurface first, our catalog, and one surface', () => {
+    expect(errorsOf([{ version: '0.9', createSurface: {} }])[0]).toMatch(/^\/messages\/0\/version: /)
+    expect(errorsOf([{ version: '1.0', updateComponents: { surfaceId: 'leave', components: [] } }])[0]).toMatch(
+      /createSurface/
+    )
+    expect(errorsOf([create(FORM, {}, { catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json' })])[0]).toMatch(
+      /^\/messages\/0\/createSurface\/catalogId: /
+    )
+    expect(errorsOf([create(FORM), create(FORM)])[0]).toMatch(/^\/messages\/1: .*one surface/)
+    expect(errorsOf([create(FORM), { version: '1.0', deleteSurface: { surfaceId: 'leave' } }])[0]).toMatch(/^\/messages\/1: /)
+    expect(
+      errorsOf([create(FORM), { version: '1.0', updateDataModel: { surfaceId: 'other', value: {} } }])[0]
+    ).toMatch(/^\/messages\/1\/updateDataModel\/surfaceId: /)
+  })
+
+  it('wants a root, existing children, no cycle and no deeper than 10', () => {
+    expect(errorsOf([create([{ id: 'main', component: 'Text', text: 'x' }])])[0]).toMatch(/root/)
+    expect(errorsOf([create([{ id: 'root', component: 'Column', children: ['gone'] }])])[0]).toMatch(
+      /^\/messages\/0\/createSurface\/components\/0\/children: .*"gone"/
+    )
+    expect(
+      errorsOf([
+        create([
+          { id: 'root', component: 'Column', children: ['a'] },
+          { id: 'a', component: 'Column', children: ['root'] }
+        ])
+      ])[0]
+    ).toMatch(/cycle/)
+    const deep = Array.from({ length: 12 }, (_, index) => ({
+      id: index === 0 ? 'root' : `c${index}`,
+      component: 'Column',
+      children: index === 11 ? [] : [`c${index + 1}`]
+    }))
+    expect(errorsOf([create(deep)])[0]).toMatch(/deeper than 10/)
+  })
+
+  it('caps the components and the data model', () => {
+    const many = [
+      { id: 'root', component: 'Column', children: [] },
+      ...Array.from({ length: 100 }, (_, index) => ({ id: `t${index}`, component: 'Separator' }))
+    ]
+    expect(errorsOf([create(many)])[0]).toMatch(/100 components/)
+    expect(errorsOf([create(FORM, { big: 'x'.repeat(20_001) })])[0]).toMatch(/^\/messages\/0\/createSurface\/dataModel: /)
+  })
+
+  it('wants identifier ids, unique in a message', () => {
+    expect(errorsOf([create([{ id: 'root', component: 'Column', children: ['send-button'] }, { id: 'send-button', component: 'Separator' }])])).toContainEqual(
+      expect.stringMatching(/^\/messages\/0\/createSurface\/components\/1\/id: /)
+    )
+    expect(errorsOf([create([...FORM, FORM[2]])])).toContainEqual(expect.stringMatching(/^\/messages\/0\/createSurface\/components\/4\/id: .*twice/))
+  })
+
+  it('checks every prop against the catalog', () => {
+    const errors = errorsOf([
+      create([
+        { id: 'root', component: 'Column', children: ['a', 'b', 'c'] },
+        { id: 'a', component: 'Alert', title: 'Hi', colour: 'red' },
+        { id: 'b', component: 'Input', label: 'Name', value: 'typed' },
+        { id: 'c', component: 'Badge', label: 7 }
+      ])
+    ])
+    expect(errors).toContainEqual(expect.stringMatching(/^\/messages\/0\/createSurface\/components\/1: .*colour/))
+    expect(errors).toContainEqual(expect.stringMatching(/^\/messages\/0\/createSurface\/components\/2\/value: /))
+    expect(errors).toContainEqual(expect.stringMatching(/^\/messages\/0\/createSurface\/components\/3\/label: /))
+  })
+
+  it('refuses unknown directives, undeclared functions and unsafe patterns', () => {
+    const text = (value: unknown) => [create([{ id: 'root', component: 'Text', text: value }])]
+    expect(errorsOf(text({ '@pathh': '/a' }))[0]).toMatch(/^\/messages\/0\/createSurface\/components\/0\/text: .*@pathh/)
+    expect(errorsOf(text({ '@call': 'fetch', args: {} }))[0]).toMatch(/"fetch"/)
+    expect(errorsOf(text({ '@call': 'regex', args: { value: 'a', pattern: '(a+)+$' } }))[0]).toMatch(/pattern/)
+    expect(errorsOf(text({ '@call': 'length', args: { value: 'a', size: 2 } }))[0]).toMatch(/size/)
+  })
+
+  it('takes only app pages and https pages as links', () => {
+    const link = (to: string) => [create([{ id: 'root', component: 'Link', label: 'Go', to }])]
+    expect(surfaceOf({ messages: link('/tasks') })).toHaveProperty('surface')
+    expect(surfaceOf({ messages: link('https://nuxt.com') })).toHaveProperty('surface')
+    expect(errorsOf(link('javascript:alert(1)'))[0]).toMatch(/^\/messages\/0\/createSurface\/components\/0\/to: /)
+  })
+
+  it('refuses what is no batch', () => {
+    expect(surfaceOf(undefined)).toHaveProperty('errors')
+    expect(surfaceOf({ messages: [] })).toHaveProperty('errors')
+  })
+})
+
+describe('JSON Pointers', () => {
+  it('reads and writes nested values, creating what is missing', () => {
+    const model: Record<string, unknown> = { list: [{ name: 'a' }], 'a/b': 1 }
+    expect(readPointer(model, '/list/0/name')).toBe('a')
+    expect(readPointer(model, '/a~1b')).toBe(1)
+    expect(readPointer(model, '/')).toBe(model)
+    expect(readPointer(model, '/missing/x')).toBeUndefined()
+    writePointer(model, '/form/reason', 'Holiday')
+    writePointer(model, '/list/0/name', 'b')
+    writePointer(model, '/a~1b', null)
+    expect(model).toEqual({ list: [{ name: 'b' }], form: { reason: 'Holiday' } })
+  })
+
+  it('never writes through a prototype key', () => {
+    const model: Record<string, unknown> = {}
+    writePointer(model, '/__proto__/polluted', true)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+})
+
+describe('resolveValue', () => {
+  const model = { form: { email: 'ana@example.com', name: '' }, items: [{ title: 'One' }] }
+
+  it('resolves literals, absolute paths and paths relative to a template item', () => {
+    expect(resolveValue('Hi', model)).toBe('Hi')
+    expect(resolveValue({ '@path': '/form/email' }, model)).toBe('ana@example.com')
+    expect(resolveValue({ '@path': 'title' }, model, '/items/0')).toBe('One')
+  })
+
+  it('calls the catalog functions', () => {
+    const call = (name: string, args: Record<string, unknown>) => resolveValue({ '@call': name, args }, model)
+    expect(call('required', { value: { '@path': '/form/name' } })).toBe(false)
+    expect(call('required', { value: false })).toBe(true)
+    expect(call('email', { value: { '@path': '/form/email' } })).toBe(true)
+    expect(call('length', { value: 'abc', min: 1, max: 2 })).toBe(false)
+    expect(call('regex', { value: 'AB-12', pattern: '^[A-Z]+-\\d+$' })).toBe(true)
+    expect(call('and', { values: [true, { '@call': 'not', args: { value: false } }] })).toBe(true)
+    expect(call('or', { values: [false, ''] })).toBe(false)
+  })
+
+  it('lists the failing checks\' messages', () => {
+    const checks = [
+      { condition: { '@call': 'required', args: { value: { '@path': '/form/name' } } }, message: 'Name is required.' },
+      { condition: { '@call': 'email', args: { value: { '@path': '/form/email' } } }, message: 'Not an email.' }
+    ]
+    expect(failingChecks(checks, model)).toEqual(['Name is required.'])
+  })
+})
+
+describe('childScopes', () => {
+  it('lists children by id in the same scope, or one per item of a template', () => {
+    const model = { rows: [{ a: 1 }, { a: 2 }] }
+    expect(childScopes(['x', 'y'], model, '/p')).toEqual([
+      { id: 'x', scope: '/p' },
+      { id: 'y', scope: '/p' }
+    ])
+    expect(childScopes({ componentId: 'row', path: '/rows' }, model, '')).toEqual([
+      { id: 'row', scope: '/rows/0' },
+      { id: 'row', scope: '/rows/1' }
+    ])
+  })
+
+  it('draws at most 100 items of a template', () => {
+    const model = { rows: Array.from({ length: 150 }, () => ({})) }
+    expect(childScopes({ componentId: 'row', path: '/rows' }, model, '')).toHaveLength(100)
+  })
+})
+
+describe('actions', () => {
+  const button = FORM[3] as Parameters<typeof actionOf>[0]['button']
+
+  it('builds the A2UI action of a button, its context read from the data model', () => {
+    const action = actionOf({
+      surfaceId: 'leave',
+      button,
+      model: { form: { reason: 'Holiday', notify: true } },
+      at: Date.UTC(2026, 10, 26, 10)
+    })
+    expect(action).toEqual({
+      version: '1.0',
+      action: {
+        name: 'submit_leave',
+        surfaceId: 'leave',
+        sourceComponentId: 'send',
+        timestamp: '2026-11-26T10:00:00.000Z',
+        userMessage: 'Sent the leave request',
+        context: { reason: 'Holiday', notify: true }
+      }
+    })
+  })
+
+  it('sends it as a message that reads as its text and carries the action', () => {
+    const action = actionOf({ surfaceId: 'leave', button, model: { form: { reason: 'Holiday' } }, at: 0 })
+    const prompt = actionPrompt(action, 'Send')
+    expect(prompt.startsWith('Sent the leave request\n\n```a2ui-action\n')).toBe(true)
+    expect(actionOfPrompt(prompt)).toEqual({ text: 'Sent the leave request', action })
+  })
+
+  it('reads no action from an ordinary message or a broken block', () => {
+    expect(actionOfPrompt('Hello')).toBeUndefined()
+    expect(actionOfPrompt('Hi\n\n```a2ui-action\n{oops\n```')).toBeUndefined()
+    expect(actionOfPrompt('Hi\n\n```a2ui-action\n{"version":"1.0"}\n```')).toBeUndefined()
+  })
+})
