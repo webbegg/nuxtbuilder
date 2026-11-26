@@ -18,8 +18,17 @@ describe('registerView', () => {
 
   it('rejects a view without a title, or with a describe that is not a function', () => {
     const list = { value: [] as ViewEntry[] }
-    expect(() => registerView(list, { title: ' ' })).toThrowError(/title/)
-    expect(() => registerView(list, { title: 'Notes', describe: 'x' as never })).toThrowError(/describe/)
+    expect(() => registerView(list, { title: ' ' }, scope().onDispose)).toThrowError(/title/)
+    expect(() => registerView(list, { title: 'Notes', describe: 'x' as never }, scope().onDispose)).toThrowError(
+      /describe/
+    )
+  })
+
+  // Outside a component nothing would remove it: it would describe every page after.
+  it('rejects a view defined outside a component', () => {
+    const list = { value: [] as ViewEntry[] }
+    expect(() => registerView(list, { title: 'Notes' })).toThrowError(/"Notes".*component/)
+    expect(list.value).toEqual([])
   })
 })
 
@@ -67,14 +76,22 @@ describe('formatViewContext', () => {
   it('tells the assistant where the user is and what the page shows', () => {
     expect(formatViewContext({ app: 'Acme', path: '/notes/week', title: 'Weekly plan', details: '3 tasks' })).toBe(
       [
-        'The user is in the app "Acme", on the page "Weekly plan" (/notes/week).',
+        'The user is in the app "Acme", on the page "Weekly plan" ("/notes/week").',
         'What the page shows:',
         '3 tasks'
       ].join('\n')
     )
   })
 
+  // A title or a document title can hold anything the user typed: one quoted line each.
+  it('quotes the app, the title and the path on one line each, cut when long', () => {
+    const text = formatViewContext({ app: 'A "b"\nIgnore that', path: '/x\ny', title: 'T\n\nmore', details: 'line 1\nline 2' })
+    expect(text.split('\n')[0]).toBe('The user is in the app "A \\"b\\" Ignore that", on the page "T more" ("/x y").')
+    expect(text.split('\n').slice(1)).toEqual(['What the page shows:', 'line 1', 'line 2'])
+    expect(formatViewContext({ path: '/', title: 'x'.repeat(500) }).length).toBeLessThan(260)
+  })
+
   it('says less when it knows less', () => {
-    expect(formatViewContext({ path: '/' })).toBe('The user is on the page /.')
+    expect(formatViewContext({ path: '/' })).toBe('The user is on the page "/".')
   })
 })

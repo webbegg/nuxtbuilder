@@ -12,18 +12,27 @@ shows, and nothing could sit beside every page.
 ## Decision
 
 - Core owns the panel's chrome, `AppAssistantPanel`:
-  - It is a right-side `UDashboardSidebar` in the shell's dashboard group, so it is resizable and
-    its width and open state persist like the left sidebar's.
-  - Below `lg` it becomes a slideover.
+  - It is the shell's own `<aside>` on the right of the dashboard row: resizable from its left
+    edge, with its open state and width persisted under `nuxtbuilder-assistant-panel`.
+  - Below `lg` it shows over the page.
   - A navbar toggle and ⌘J (`useCommands`) show and hide it.
-  - Hidden, it stays mounted at zero width, so the panel keeps its state, such as a running reply.
+  - It is mounted once and stays mounted while hidden, so the panel keeps its state, such as a
+    running reply.
+  - It is not a Nuxt UI `UDashboardSidebar`, because every dashboard sidebar answers the global
+    `dashboard:sidebar:toggle` and `dashboard:sidebar:collapse` hooks: the left sidebar's collapse
+    button would collapse it too. Its slideover also mounts the content a second time.
+    `UDashboardPanel` puts its resize handle on its right edge, which for this panel is the
+    window's edge.
 - A plugin fills it: `ctx.addAssistantPanel({ label, icon? }, component)`.
   - One per plugin and one per app. A second panel fails the build, naming both plugins.
   - The component renders in an error boundary with Try again, and a load that hangs fails after
     15 s.
 - Core owns the view context:
-  - A page calls `useViewContext().define({ title, describe })`. The definition lives with the
-    component, and the last one defined wins.
+  - A page calls `useViewContext().define({ title, describe })` in a component's setup. The
+    definition lives with the component, and the last one defined wins. Outside a component it
+    throws, since nothing would remove it.
+  - The app name, the title and the path go in quoted, on one line each and cut when long, so text
+    the user typed cannot read as more instructions.
   - The panel reads `snapshot()` or `text()`: the app's name (the document title), the page's
     path, the view's title, and `describe()`'s text.
   - `describe()` is read at that moment, cut at 8000 characters, and skipped if it throws.

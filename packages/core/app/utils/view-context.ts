@@ -29,6 +29,7 @@ export const VIEW_DETAILS_LIMIT = 8000
 /**
  * Checks `view` and adds it to `list`; returns the function that removes it. `onDispose` is the
  * registering scope's (`onScopeDispose`): the view goes when the page that defined it unmounts.
+ * Without one (outside a component) it throws, since nothing would remove the view.
  */
 export function registerView(
   list: { value: ViewEntry[] },
@@ -39,11 +40,14 @@ export function registerView(
   if (view.describe !== undefined && typeof view.describe !== 'function') {
     throw new Error(`View context "${view.title}": describe must be a function.`)
   }
+  if (!onDispose) {
+    throw new Error(`View context "${view.title}": define it in a component's setup, so it goes away with the component.`)
+  }
   list.value = [...list.value, view]
   const remove = (): void => {
     list.value = list.value.filter(item => item !== view)
   }
-  onDispose?.(remove)
+  onDispose(remove)
   return remove
 }
 
@@ -80,10 +84,17 @@ export function snapshotViewContext({
   }
 }
 
+/**
+ * `text` as one quoted line, cut at `max`: a title can hold anything the user typed, which must
+ * not read as more instructions.
+ */
+const quoted = (text: string, max: number): string => JSON.stringify(text.replace(/\s+/g, ' ').trim().slice(0, max))
+
 /** The snapshot as text for the assistant's instructions. */
 export function formatViewContext({ app, path, title, details }: ViewContextSnapshot): string {
-  const page = title ? `the page "${title}" (${path})` : `the page ${path}`
-  const lines = [app ? `The user is in the app "${app}", on ${page}.` : `The user is on ${page}.`]
+  const where = quoted(path, 300)
+  const page = title ? `the page ${quoted(title, 200)} (${where})` : `the page ${where}`
+  const lines = [app ? `The user is in the app ${quoted(app, 100)}, on ${page}.` : `The user is on ${page}.`]
   if (details) lines.push('What the page shows:', details)
   return lines.join('\n')
 }

@@ -1,24 +1,29 @@
 import assistantPanel from '#build/desktop/assistant-panel'
-import { ASSISTANT_PANEL_STORAGE_KEY, assistantPanelOpenFrom } from '../utils/assistant-panel'
-
-// Below this width the panel is a slideover with its own open state (Nuxt UI's `lg`).
-const WIDE = '(min-width: 1024px)'
+import {
+  ASSISTANT_PANEL_DEFAULT_WIDTH,
+  ASSISTANT_PANEL_STORAGE_KEY,
+  readAssistantPanelState,
+  type AssistantPanelState
+} from '../utils/assistant-panel'
 
 /**
  * The shell's assistant panel (`ctx.addAssistantPanel`): whether the app has one, its label and
- * icon, and whether it shows. The navbar's toggle and ⌘J call `toggle()`; a page can `open()` it.
- * Wide windows show it beside the page (its open state persists); narrow ones as a slideover.
+ * icon, whether it shows and its width (rem). The navbar's toggle and ⌘J call `toggle()`; a page
+ * can `open()` it. The open state and the width persist (`localStorage`).
  */
 export function useAssistantPanel() {
-  const open = useState('assistant-panel-open', () =>
-    import.meta.client ? assistantPanelOpenFrom(localStorage.getItem(ASSISTANT_PANEL_STORAGE_KEY)) : false
+  const state = useState<AssistantPanelState>('assistant-panel', () =>
+    import.meta.client
+      ? readAssistantPanelState(localStorage.getItem(ASSISTANT_PANEL_STORAGE_KEY))
+      : { open: false, width: ASSISTANT_PANEL_DEFAULT_WIDTH }
   )
-  const narrowOpen = useState('assistant-panel-narrow-open', () => false)
-  const wide = (): boolean => !import.meta.client || window.matchMedia(WIDE).matches
 
-  const setOpen = (value: boolean): void => {
-    if (wide()) open.value = value
-    else narrowOpen.value = value
+  const save = (): void => {
+    if (import.meta.client) localStorage.setItem(ASSISTANT_PANEL_STORAGE_KEY, JSON.stringify(state.value))
+  }
+  const setOpen = (open: boolean): void => {
+    state.value = { ...state.value, open }
+    save()
   }
 
   return {
@@ -26,12 +31,15 @@ export function useAssistantPanel() {
     available: assistantPanel !== null,
     label: assistantPanel?.label,
     icon: assistantPanel?.icon,
-    /** Shown beside the page (wide windows). */
-    isOpen: open,
-    /** Shown as a slideover (narrow windows). */
-    narrowOpen,
+    isOpen: computed(() => state.value.open),
+    width: computed(() => state.value.width),
     open: () => setOpen(true),
     close: () => setOpen(false),
-    toggle: () => setOpen(!(wide() ? open.value : narrowOpen.value))
+    toggle: () => setOpen(!state.value.open),
+    /** Sets the width while the user drags; `save()` keeps it once they let go. */
+    setWidth: (width: number): void => {
+      state.value = { ...state.value, width }
+    },
+    save
   }
 }
