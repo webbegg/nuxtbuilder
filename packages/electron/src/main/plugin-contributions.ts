@@ -1,5 +1,9 @@
 import type {
+  DesktopAction,
+  DesktopActionInfo,
   DesktopAlerts,
+  DesktopAppPage,
+  DesktopAssistant,
   DesktopLifecycleHook,
   DesktopMainContext,
   DesktopMainHandler,
@@ -10,7 +14,15 @@ import type {
   DesktopTrayItem,
   IpcMainInvokeEventLike
 } from '@nuxtbuilder/kit/main'
-import { checkBadgeCount, checkDesktopNotification, errorMessage } from '@nuxtbuilder/kit/main'
+import {
+  actionId,
+  checkBadgeCount,
+  checkDesktopAction,
+  checkDesktopNotification,
+  errorMessage,
+  runDesktopAction
+} from '@nuxtbuilder/kit/main'
+import { assistantLinkOf, type DeepLink } from './deep-link'
 import type { HostNotification } from './notifications'
 import { withTimeout } from './timeout'
 import type { TrayMenuGroup } from './tray-menu'
@@ -53,6 +65,23 @@ export interface RegisterPluginsOptions<E extends IpcMainInvokeEventLike> {
    * A service it leaves out fails every call as not available in this host.
    */
   servicesFor?: (pluginId: string) => Partial<PluginServices>
+  /**
+   * The plugin that fills the assistant panel, and what the host gives it besides the actions
+   * (`ctx.assistant`, ADR 0009); left out when the app has no panel, so no plugin gets one.
+   */
+  assistant?: AssistantHost
+}
+
+/** What the host knows of the assistant panel, for `ctx.assistant`. */
+export interface AssistantHost {
+  /** The plugin that fills the panel: the only one that gets `ctx.assistant`. */
+  pluginId: string
+  /** The app's nav items. */
+  pages: readonly DesktopAppPage[]
+  /** The ids of the Settings sections. */
+  settingsSections: readonly string[]
+  /** Shows a checked link in the main window, as a deep link; `false` when there is no main window. */
+  open: (link: DeepLink) => boolean
 }
 
 /** What the host provides a plugin beyond its handlers, hooks and tray. */
@@ -126,6 +155,8 @@ interface PluginState {
   clockChange: DesktopLifecycleHook[]
   tray: TrayMenuGroup['items']
   badge: number
+  /** The plugin's actions, by name; listed once its registration has succeeded. */
+  actions: Map<string, DesktopAction>
 }
 
 /** A plugin broke the registration contract; the message already names the plugin. */
@@ -164,6 +195,10 @@ class PluginContributionError extends Error {
  * `dataDirectory` is the plugin's own folder, created before its `register` runs (a failure
  * to create it fails the registration like a failing `register`); `pickFolder` works at any
  * time.
+ *
+ * `addAction` follows the same rule as `handle`: a plugin's actions join the registry once its
+ * `register` has settled in time. Only the plugin `assistant` names gets `ctx.assistant`, which
+ * lists and runs every registered plugin's actions and opens pages (ADR 0009).
  */
 export async function registerPluginContributions<E extends IpcMainInvokeEventLike>({
   contributions,
@@ -171,13 +206,40 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   guard,
   timeoutMs = PLUGIN_REGISTER_TIMEOUT_MS,
   log = console,
-  servicesFor = () => ({})
+  servicesFor = () => ({}),
+  assistant: assistantHost
 }: RegisterPluginsOptions<E>): Promise<RegisteredPlugins> {
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
   const trayChanged = (): void => trayListeners.forEach((listener) => listener())
   const badgeListeners: (() => void)[] = []
   const badgeChanged = (): void => badgeListeners.forEach((listener) => listener())
+
+  // Every registered plugin's actions, by id: only plugins whose registration succeeded.
+  const actions = new Map<string, { pluginId: string; action: DesktopAction }>()
+  const assistant: DesktopAssistant | undefined = assistantHost && {
+    actions: () =>
+      [...actions.entries()].map(([id, { pluginId, action }]): DesktopActionInfo => ({
+        id,
+        pluginId,
+        name: action.name,
+        ...(action.title !== undefined && { title: action.title }),
+        description: action.description,
+        readOnly: action.readOnly === true,
+        input: action.input
+      })),
+    runAction: async (id, input) => {
+      const entry = actions.get(id)
+      if (!entry) throw new Error(`The app has no action ${JSON.stringify(id)}.`)
+      return runDesktopAction(entry.action, input, id)
+    },
+    pages: Object.freeze(assistantHost.pages.map((page) => Object.freeze({ ...page }))),
+    settingsSections: Object.freeze([...assistantHost.settingsSections]),
+    open: (link) => {
+      const checked = assistantLinkOf(link)
+      return checked !== undefined && assistantHost.open(checked)
+    }
+  }
 
   for (const { id, channels, options = {}, load } of contributions) {
     const state: PluginState = {
@@ -187,7 +249,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       resume: [],
       clockChange: [],
       tray: [],
-      badge: 0
+      badge: 0,
+      actions: new Map()
     }
     const declared = new Set(channels)
     const handlers = new Map<string, DesktopMainHandler>()
@@ -210,6 +273,24 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         )
       }
       handlers.set(channel, handler)
+    }
+    const addAction = (action: DesktopAction): void => {
+      const name = (action as { name?: unknown } | null)?.name
+      if (!open) {
+        throw new PluginContributionError(
+          `Plugin "${id}" called addAction(${JSON.stringify(name)}) after registration ended.`
+        )
+      }
+      try {
+        checkDesktopAction(id, action)
+      } catch (error) {
+        throw new PluginContributionError(errorMessage(error))
+      }
+      if (state.actions.has(action.name)) {
+        throw new PluginContributionError(`Plugin "${id}" added the action "${action.name}" twice.`)
+      }
+      // A copy: the plugin cannot change an action, such as its `readOnly`, once added.
+      state.actions.set(action.name, Object.freeze({ ...action }))
     }
     const hook =
       (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>
@@ -317,7 +398,9 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         return dataDirectory
       },
       pickFolder: (options) => pickFolder(options),
-      options
+      options,
+      addAction,
+      assistant: assistantHost?.pluginId === id ? assistant : undefined
     }
     try {
       await withTimeout(
@@ -339,6 +422,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       )
       open = false
       plugins.push(state)
+      for (const [name, action] of state.actions)
+        actions.set(actionId(id, name), { pluginId: id, action })
       for (const [channel, handler] of handlers) {
         ipcMain.handle(channel, (event, ...args) => {
           guard(event)

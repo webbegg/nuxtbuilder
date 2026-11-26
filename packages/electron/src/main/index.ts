@@ -352,6 +352,20 @@ async function registerIpcHandlers(
     contributions,
     ipcMain,
     guard,
+    // The assistant panel's plugin runs the plugins' actions and opens pages as deep links do
+    // (ADR 0009). The page applies the deep link's rules again (core's `handleOpenLinks`).
+    ...(desktopShell.assistantPanel !== null && {
+      assistant: {
+        pluginId: desktopShell.assistantPanel,
+        pages: desktopShell.pages ?? [],
+        settingsSections: desktopShell.settingsSections ?? [],
+        open: (link) => {
+          if (!focusMainWindow()) return false
+          sendToMainWindow(DEEP_LINK_CHANNEL, link)
+          return true
+        }
+      }
+    }),
     servicesFor: (pluginId) => ({
       alerts: alerts.forPlugin(pluginId),
       notify: (notification) => notifications.show(notification),

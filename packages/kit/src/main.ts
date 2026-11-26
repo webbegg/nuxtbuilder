@@ -2,6 +2,7 @@
 // main-process code. It is bundled into the Electron main process, so it must
 // stay free of `nuxt` imports and of any dependency on `electron`.
 
+import type { DesktopAction, DesktopAssistant } from './action'
 import type { DesktopPluginOptionValues } from './types'
 
 export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
@@ -23,6 +24,21 @@ export {
   type OAuthSessionContext,
   type OAuthSessionOptions
 } from './oauth-session'
+export {
+  actionId,
+  checkDesktopAction,
+  defineAction,
+  inputProblem,
+  MAX_ACTION_ID_LENGTH,
+  runDesktopAction,
+  type DesktopAction,
+  type DesktopActionInfo,
+  type DesktopActionInput,
+  type DesktopActionParse,
+  type DesktopAppPage,
+  type DesktopAssistant,
+  type DesktopOpenLink
+} from './action'
 
 /**
  * The part of Electron's `IpcMainInvokeEvent` a plugin handler may rely on.
@@ -393,10 +409,23 @@ export interface DesktopMainContext {
    * The host always sets it; it is optional only so contexts built by hand still type-check.
    */
   options?: DesktopPluginOptionValues
+  /**
+   * Adds an action the assistant may run (ADR 0009): what the plugin lets it do, such as listing
+   * the user's tickets. Its id is `<plugin id>__<name>`. Throws for an invalid action (see
+   * `checkDesktopAction`) and for a name added twice. Only while `register` runs; a plugin whose
+   * registration fails leaves no action behind.
+   */
+  addAction(action: DesktopAction): void
+  /**
+   * Every plugin's actions and the app's pages, for the plugin that fills the assistant panel
+   * (`ctx.addAssistantPanel`); `undefined` for every other plugin. That plugin asks the user before
+   * each action that is not `readOnly`. Usable at any time, and lists actions added later too.
+   */
+  assistant?: DesktopAssistant
 }
 
 /**
- * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
+ * A plugin's `register`. `handle`, `addAction`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
  * while it runs; `push`, `tray`, `alerts`, `badge`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`,
  * `dataDirectory`, `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
  */

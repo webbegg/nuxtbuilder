@@ -57,11 +57,23 @@ export function renderAppConfig(config: DesktopAppConfig): string {
   return `${HEADER}\nexport default Object.freeze(${JSON.stringify(config)})\n`
 }
 
+/** What `shell.mjs` holds. */
+export interface ShellData {
+  /** The plugin that fills the assistant panel, or `null`. */
+  assistantPanel: string | null
+  /** The app's nav items, for the assistant (ADR 0009); none when left out. */
+  pages?: readonly { label: string, path: string }[]
+  /** The ids of the Settings sections, built-in ones first; none when left out. */
+  settingsSections?: readonly string[]
+}
+
 /**
  * `shell.mjs`: what the Electron host needs to know about the shell, data only (the preload
- * reads it too): the plugin that fills the assistant panel, or `null`.
+ * reads it too): the plugin that fills the assistant panel, or `null`, and the app's pages and
+ * Settings sections, which the host gives that plugin (`ctx.assistant`).
  */
-export function renderShell(shell: { assistantPanel: string | null }): string {
+export function renderShell({ assistantPanel, pages = [], settingsSections = [] }: ShellData): string {
+  const shell = { assistantPanel, pages: pages.map(({ label, path }) => ({ label, path })), settingsSections }
   return `${HEADER}\nexport default Object.freeze(${JSON.stringify(shell)})\n`
 }
 
