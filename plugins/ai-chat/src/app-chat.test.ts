@@ -94,14 +94,23 @@ async function setup(query: AgentQuery, actions: DesktopActionInfo[] | null = [L
 }
 
 describe('the app’s actions in a chat with no folder', () => {
-  it('serves them on the app MCP server, the read-only ones allowed without asking', async () => {
+  it('serves them on the app MCP server, every call going through canUseTool', async () => {
     const { send, options } = await setup(agent())
     await send()
 
     expect(options().tools).toEqual([])
     expect(options().mcpServers).toEqual({ app: expect.objectContaining({ type: 'sdk', name: 'app' }) })
-    expect(options().allowedTools).toEqual(['mcp__app__tasks__list'])
+    // An allowed-tools entry would skip canUseTool for the whole tool, and the SDK warns about it.
+    expect(options().allowedTools).toBeUndefined()
     expect(options().canUseTool).toEqual(expect.any(Function))
+  })
+
+  it('runs a read-only action without a card', async () => {
+    const decisions: unknown[] = []
+    const { send, events } = await setup(agent(decisions, { toolName: 'mcp__app__tasks__list', input: {} }))
+    expect(await send()).toEqual({ status: 'completed' })
+    expect(decisions).toEqual([{ behavior: 'allow', updatedInput: {} }])
+    expect(events().some((event) => event.type === 'approval-request')).toBe(false)
   })
 
   it('shows an approval card before an action that changes something, and runs it once allowed', async () => {

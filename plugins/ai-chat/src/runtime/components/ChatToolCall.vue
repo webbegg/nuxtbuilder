@@ -2,7 +2,7 @@
 // One tool call of a linked chat: its name, its most useful input and its status; expanded,
 // its full input and its output.
 import type { ToolCall } from '../../conversation'
-import { toolDetail, toolLabel, toolStatusIcon } from '../../timeline'
+import { toolDetail, toolLabel, toolStatusIcon, toolTitle } from '../../timeline'
 
 const props = defineProps<{ tool: ToolCall }>()
 
@@ -11,7 +11,7 @@ const failed = computed(() => props.tool.status === 'error' || props.tool.status
 
 <template>
   <UChatTool
-    :text="tool.name"
+    :text="toolTitle(tool.name)"
     :suffix="toolLabel(tool)"
     :icon="toolStatusIcon(tool.status)"
     :loading="tool.status === 'running'"

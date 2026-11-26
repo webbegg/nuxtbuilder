@@ -23,7 +23,7 @@ import type { ChatLink } from './linking'
 import type { PendingApprovals } from './pending-approvals'
 import { workingFolderOf } from './workspace'
 import { snapshot, turnChanges } from './checkpoint'
-import { APP_SERVER, appToolName, appToolPermission, type AppToolSet } from './app-tools'
+import { APP_SERVER, appToolPermission, type AppToolSet } from './app-tools'
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -159,7 +159,8 @@ export function createChatEngine({
       tools: [],
       ...(app && {
         mcpServers: { [APP_SERVER]: app.server },
-        allowedTools: app.actions.filter((action) => action.readOnly).map((action) => appToolName(action.id)),
+        // No `allowedTools`: an entry there skips `canUseTool` for the whole tool. `canUseTool`
+        // allows the read-only actions itself.
         permissionMode: 'default',
         canUseTool: appToolPermission(app.actions, ask)
       }),

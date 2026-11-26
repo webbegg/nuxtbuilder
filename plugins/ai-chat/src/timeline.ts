@@ -82,14 +82,21 @@ const inputOf = (tool: ToolLike): Record<string, unknown> =>
 /** `mcp__app__<plugin id>__<name>`: one of the app's actions (see `app-tools.ts`). */
 const APP_ACTION = /^mcp__app__([a-z0-9-]+)__(.+)$/
 
+/** A tool's name as a row shows it: an app action as `<plugin id>: <name>`, any other tool as is. */
+export function toolTitle(name: string): string {
+  const action = APP_ACTION.exec(name)
+  return action ? `${action[1]}: ${action[2]}` : name
+}
+
 /**
  * The most useful input of a tool call (its command, file, pattern…), or else its name. An app
- * action reads as `<plugin id>: <name>`: its input holds the action's own fields.
+ * action's input holds its own fields: its first text value, or nothing.
  */
 export function toolLabel(tool: ToolLike): string {
-  const action = APP_ACTION.exec(tool.name)
-  if (action) return `${action[1]}: ${action[2]}`
   const input = inputOf(tool)
+  if (APP_ACTION.test(tool.name)) {
+    return (Object.values(input).find((value) => typeof value === 'string' && value !== '') as string | undefined) ?? ''
+  }
   const label =
     input.command ??
     input.file_path ??

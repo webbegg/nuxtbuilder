@@ -134,7 +134,8 @@ chat page, gets them as tools (`app-tools.ts`):
 - Each turn gets its own SDK MCP server, `app`, with one tool per action: `mcp__app__<plugin
   id>__<name>`. Its description is the action's title and description, and its input is the
   action's schema. The host checks the input again before `run`.
-- A read-only action runs without asking (`allowedTools`). Any other action shows the approval
+- A read-only action runs without asking: `canUseTool` allows it (an `allowedTools` entry would
+  skip `canUseTool` for the whole tool). Any other action shows the approval
   card first, "Claude wants to: <title> (<plugin>)", with its input, through the same
   `canUseTool` and `plugin:ai-chat:approve` as a linked chat's tools. Any other tool is denied.
 - The result goes to the model as JSON, cut at 20,000 characters. A failing action gives the
