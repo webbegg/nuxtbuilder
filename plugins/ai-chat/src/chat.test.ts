@@ -105,6 +105,38 @@ describe('ai-chat turns', () => {
     ])
   })
 
+  // The assistant panel sends what the user is looking at (core's useViewContext).
+  it("puts the page context a message carries in its turn's system prompt, and none without one", async () => {
+    const query = replying('Hello!')
+    const { call, send } = await setup(query)
+
+    await call('plugin:ai-chat:send', { chatId: CHAT, prompt: 'What is this?', context: 'The user is on the page "/notes".' })
+    await send('And now?')
+
+    const [withContext, without] = query.mock.calls.map(([params]) => params.options.systemPrompt)
+    expect(withContext).toMatch(/\nVIEW-[0-9a-f]{32}\nThe user is on the page "\/notes"\.\nVIEW-[0-9a-f]{32}$/)
+    expect(without).toBeUndefined()
+  })
+
+  // A linked chat has tools: text a page shows, which others may have written, must not steer them.
+  it('refuses the page context for a chat linked to a folder, before Claude runs', async () => {
+    const query = replying('Hello!')
+    const { ctx, call, events } = await setup(query)
+    const folder = await mkdtemp(join(tmpdir(), 'ai-chat-context-folder-'))
+    try {
+      ctx.folderPicks.push(folder)
+      await call('plugin:ai-chat:link-folder', CHAT)
+
+      const result = await call('plugin:ai-chat:send', { chatId: CHAT, prompt: 'Hi', context: 'The user is on "/".' })
+
+      expect(result).toEqual({ status: 'error' })
+      expect(query).not.toHaveBeenCalled()
+      expect(events()).toContainEqual({ type: 'error', text: expect.stringMatching(/no folder/) })
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
   it('runs an unlinked chat with no tools, in an empty folder of its own in the data directory', async () => {
     const query = replying('Hello!')
     const { send } = await setup(query)

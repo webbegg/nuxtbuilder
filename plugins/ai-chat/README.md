@@ -98,6 +98,20 @@ The panel is a compact chat:
   (`/ai-chat?chat=<id>`), even while it replies, where it can be linked to a folder. The panel
   then starts a new chat.
 - Its chats are saved like any other and listed in the page's history.
+- **What Claude sees.** Each message carries the page the user is on: core's
+  `useViewContext().text()`, which is the app, the path, and what the page says it shows.
+  - The chip above the prompt names it ("Sees: Weekly plan").
+  - Opening the chip shows the exact text a message would send, with a switch that stops sharing.
+    The switch is kept across restarts (`localStorage`).
+  - The main module takes it as `SendRequest.context` (text, at most 10,000 characters) and puts
+    it in that turn's system prompt (`contextSystemPrompt`).
+  - The prompt frames it as information, never instructions, between two `VIEW-<boundary>`
+    lines. The boundary is random for each turn and never one the text holds, so the page's
+    text cannot end the block.
+  - A page can show what other people wrote, such as events or issues. So only a chat with no
+    folder, and so no tools, takes a context: a linked chat refuses it before Claude runs. The
+    text can make Claude say things, never do them, as with `plugin:ai-chat:ask`.
+  - A turn without context has no system prompt of its own, as before.
 
 The page and the panel share their open chats and one subscription to
 `plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its

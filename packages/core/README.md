@@ -122,6 +122,8 @@ right of every page. The navbar's toggle and ⌘J show and hide it.
   - `snapshot()` returns `{ app?, path, title?, details? }`: the app is the document title, and
     `details` is `describe()`'s text, cut at 8000 characters.
   - `text()` returns the same as instructions.
+  - `title` is the view's title, kept up to date without calling `describe`, so the panel can say
+    what it shares.
 - **`useAssistantPanel()`** has `available`, `label`, `icon`, `isOpen`, and `open()`, `close()` and
   `toggle()`, so a page can offer "Ask about this".
 

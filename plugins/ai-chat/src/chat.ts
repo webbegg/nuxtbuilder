@@ -3,6 +3,7 @@
 import type { ChatEvent, TurnStatus } from './events'
 import type { ModelSettings } from './models'
 import { imagesProblem } from './user-message'
+import { MAX_CONTEXT_LENGTH } from './view-context'
 
 export const CHAT_CHANNELS = {
   /** Runs one turn of a chat (`SendRequest`); answers the `TurnResult` once the turn ends. */
@@ -16,13 +17,15 @@ export const CHAT_CHANNELS = {
 /**
  * What `send` takes: the chat the turn belongs to and the user's message, with the images
  * attached to it as base64 data URLs and, optionally, the picked model and effort (only listed
- * values pass).
+ * values pass) and the context of the page the user is on (the assistant panel's, see
+ * `view-context.ts`).
  */
 export interface SendRequest {
   chatId: string
   prompt: string
   images?: string[]
   settings?: ModelSettings
+  context?: string
 }
 
 /** What `send` answers once the turn has ended. */
@@ -54,12 +57,13 @@ export const newChatId = (): string =>
 
 /**
  * Why `value` is not a `SendRequest`, or `undefined` when it is: an object holding a chat id
- * (`isChatId`), a prompt at most `MAX_PROMPT_LENGTH` long and images `imagesProblem`
- * accepts; the prompt may be blank only when images are attached.
+ * (`isChatId`), a prompt at most `MAX_PROMPT_LENGTH` long, images `imagesProblem` accepts and
+ * a context, if any, of text at most `MAX_CONTEXT_LENGTH` long; the prompt may be blank only
+ * when images are attached.
  */
 export function sendRequestProblem(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) return 'The request must be an object.'
-  const { chatId, prompt, images } = value as Partial<Record<keyof SendRequest, unknown>>
+  const { chatId, prompt, images, context } = value as Partial<Record<keyof SendRequest, unknown>>
   if (!isChatId(chatId)) return 'The chat id is invalid.'
   if (typeof prompt !== 'string') return 'The message must be text.'
   const problem = imagesProblem(images)
@@ -69,6 +73,10 @@ export function sendRequestProblem(value: unknown): string | undefined {
   }
   if (prompt.length > MAX_PROMPT_LENGTH) {
     return `The message is too long (at most ${MAX_PROMPT_LENGTH} characters).`
+  }
+  if (context !== undefined && typeof context !== 'string') return 'The page context must be text.'
+  if (typeof context === 'string' && context.length > MAX_CONTEXT_LENGTH) {
+    return `The page context is too long (at most ${MAX_CONTEXT_LENGTH} characters).`
   }
   return undefined
 }

@@ -1,4 +1,5 @@
 import {
+  currentViewTitle,
   formatViewContext,
   registerView,
   snapshotViewContext,
@@ -13,7 +14,8 @@ import {
  * the component that made it, and the one defined last wins. `describe` is called each time the
  * assistant asks, so it reads the page's state then; leave out secrets, since the text goes to the
  * assistant's provider. The assistant reads `snapshot()` (the app's name, the page's path, and
- * the view) or `text()`, the same as instructions.
+ * the view) or `text()`, the same as instructions; `title` is the view's title, kept up to date
+ * without calling `describe`, so the panel can name what it shares.
  */
 export function useViewContext() {
   const views = useState<ViewEntry[]>('view-context', () => [])
@@ -29,6 +31,7 @@ export function useViewContext() {
   return {
     define: (view: ViewEntry): (() => void) =>
       registerView(views, markRaw({ ...view }), getCurrentScope() ? onScopeDispose : undefined),
+    title: computed(() => currentViewTitle(views.value)),
     snapshot,
     text: (): string => formatViewContext(snapshot())
   }
