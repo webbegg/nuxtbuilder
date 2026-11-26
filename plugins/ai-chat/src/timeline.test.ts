@@ -13,6 +13,7 @@ import {
   toolTitle,
   toolStatusIcon
 } from './timeline'
+import { SHOW_CARD_TOOL } from './card'
 
 /** The turn `events` build after `turn-start` at 1000, ended at 5000 with `status` if given. */
 function turnFrom(events: ChatEvent[], status?: Turn['status']): Turn {
@@ -29,6 +30,13 @@ const tool = (id: string, name: string, input: Record<string, unknown> = {}): Ch
   type: 'tool-start',
   item: { id, kind: 'tool', name, input, status: 'running' }
 })
+const CARD = { title: 'Today', blocks: [{ type: 'text', text: 'Two meetings.' }] }
+const showCard = (id: string, input: unknown = CARD): ChatEvent => ({
+  type: 'tool-start',
+  item: { id, kind: 'tool', name: SHOW_CARD_TOOL, input, status: 'running' }
+})
+/** A show-card call that ran: the card is shown. */
+const shownCard = (id: string): ChatEvent[] => [showCard(id), { type: 'tool-end', id, status: 'done', output: '{"shown":true}' }]
 const text = (id: string, value: string): ChatEvent[] => [
   { type: 'item-start', item: { id, kind: 'text', text: '' } },
   { type: 'item-delta', id, text: value },
@@ -178,6 +186,41 @@ describe('buildTimeline', () => {
   })
 })
 
+describe('cards in the timeline', () => {
+  it('shows a show-card call as a card of its own, between the tool groups', () => {
+    const timeline = buildTimeline(turnFrom([tool('t1', 'Read'), showCard('c1'), tool('t2', 'Read')]))
+
+    expect(timeline.rows.map((row) => row.type)).toEqual(['tools', 'card', 'tools'])
+    const card = timeline.rows[1]
+    expect(card?.type === 'card' && card.card).toEqual(CARD)
+  })
+
+  it('keeps the cards out of the fold, after it and before the final answer', () => {
+    const timeline = buildTimeline(
+      turnFrom([tool('t1', 'Read'), ...shownCard('c1'), ...text('a', 'Checking'), ...shownCard('c2'), ...text('b', 'Done')], 'completed')
+    )
+
+    expect(timeline.fold?.rows.map((row) => row.type)).toEqual(['tools', 'text'])
+    expect(timeline.cards.map((row) => row.id)).toEqual(['c1', 'c2'])
+    expect(timeline.final?.id).toBe('b')
+    expect(buildTimeline(turnFrom([showCard('c1')], 'running')).cards).toEqual([])
+  })
+
+  it('draws no card for a show-card call that failed or was stopped', () => {
+    const failed = buildTimeline(turnFrom([showCard('c1'), { type: 'tool-end', id: 'c1', status: 'error', output: 'x' }]))
+    expect(failed.rows.map((row) => row.type)).toEqual(['tools'])
+    const stopped = buildTimeline(turnFrom([showCard('c1')], 'stopped'))
+    expect(stopped.rows.map((row) => row.type)).toEqual(['tools'])
+    const shown = buildTimeline(turnFrom([showCard('c1'), { type: 'tool-end', id: 'c1', status: 'done', output: '{}' }]))
+    expect(shown.rows.map((row) => row.type)).toEqual(['card'])
+  })
+
+  it('leaves a show-card call whose card the catalog refuses as a tool call', () => {
+    const timeline = buildTimeline(turnFrom([showCard('c1', { title: 'x', blocks: [{ type: 'html' }] })]))
+    expect(timeline.rows.map((row) => row.type)).toEqual(['tools'])
+  })
+})
+
 describe('summarizeTools', () => {
   it('counts tools per category in first-seen order', () => {
     const summary = summarizeTools(
@@ -311,5 +354,12 @@ describe('the timeline in the conversation messages', () => {
       { type: 'text', text: 'Done', state: 'done' },
       { type: 'data-error', data: 'late warning' }
     ])
+  })
+
+  it('puts the cards of folded work between the fold and the final answer', () => {
+    const parts = partsOf([tool('t1', 'Read'), ...shownCard('c1'), ...text('b', 'Done')], 'completed')
+
+    expect(parts.map((part) => part.type)).toEqual(['data-fold', 'data-card', 'text'])
+    expect(parts[1]).toEqual({ type: 'data-card', data: { card: CARD } })
   })
 })

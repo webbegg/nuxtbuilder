@@ -244,9 +244,20 @@ async function send(): Promise<void> {
   if (!desktop || !canSend.value || status.value !== 'ready') return
   input.value = ''
   mentions.close()
+  await sendPrompt(prompt, attachments.take())
+}
+
+/** A card's button: sends its label as the user's message, leaving the draft alone. */
+async function reply(text: string): Promise<void> {
+  // Not `canSend`: that is about the draft, which a reply leaves alone.
+  if (!desktop || status.value !== 'ready') return
+  await sendPrompt(text, [])
+}
+
+async function sendPrompt(prompt: string, images: string[]): Promise<void> {
+  if (!desktop) return
   const id = chatId.value
   const chat = openChats.open(id)
-  const images = attachments.take()
   chat.send(prompt, images)
   try {
     // Resolves once the turn has ended; its events arrive meanwhile.
@@ -541,6 +552,7 @@ async function addDroppedReferences(files: File[]): Promise<void> {
           :decide="decide"
           :answer="answer"
           :load-diff="(from, to, path) => loadDiff(chatId, from, to, path)"
+          :reply="reply"
         />
 
         <UEmpty
