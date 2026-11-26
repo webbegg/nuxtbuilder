@@ -228,10 +228,10 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         readOnly: action.readOnly === true,
         input: action.input
       })),
-    runAction: async (id, input) => {
+    runAction: async (id, input, { signal } = {}) => {
       const entry = actions.get(id)
       if (!entry) throw new Error(`The app has no action ${JSON.stringify(id)}.`)
-      return runDesktopAction(entry.action, input, id)
+      return runDesktopAction(entry.action, input, id, signal)
     },
     pages: Object.freeze(assistantHost.pages.map((page) => Object.freeze({ ...page }))),
     settingsSections: Object.freeze([...assistantHost.settingsSections]),

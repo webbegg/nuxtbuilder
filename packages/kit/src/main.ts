@@ -35,6 +35,7 @@ export {
   type DesktopActionInfo,
   type DesktopActionInput,
   type DesktopActionParse,
+  type DesktopActionRun,
   type DesktopAppPage,
   type DesktopAssistant,
   type DesktopOpenLink

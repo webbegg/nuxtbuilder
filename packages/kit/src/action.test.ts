@@ -22,7 +22,7 @@ const tickets = defineAction({
 describe('defineAction', () => {
   it('returns the action unchanged', () => {
     expect(tickets.name).toBe('tickets')
-    expect(tickets.run({})).toEqual({ limit: 10 })
+    expect(tickets.run({}, { signal: new AbortController().signal })).toEqual({ limit: 10 })
   })
 
   it('types run with the schema output', () => {
@@ -108,6 +108,22 @@ describe('fakeDesktopMainContext actions', () => {
     await expect(ctx.runAction('tickets', { limit: 3 })).resolves.toEqual({ limit: 3 })
     await expect(ctx.runAction('tickets', { limit: -1 })).rejects.toThrow(/invalid input.*limit/i)
     await expect(ctx.runAction('missing', {})).rejects.toThrow(/no action "missing"/)
+  })
+
+  it('hands run a signal that aborts when the caller stops, and runs nothing once stopped', async () => {
+    const ctx = fakeDesktopMainContext()
+    const seen: AbortSignal[] = []
+    ctx.addAction(defineAction({ ...tickets, run: (_input, { signal }) => void seen.push(signal) }))
+    const controller = new AbortController()
+
+    await ctx.runAction('tickets', {}, { signal: controller.signal })
+    expect(seen).toEqual([controller.signal])
+    await ctx.runAction('tickets', {})
+    expect(seen[1]!.aborted).toBe(false)
+
+    controller.abort()
+    await expect(ctx.runAction('tickets', {}, { signal: controller.signal })).rejects.toThrow(/stopped/)
+    expect(seen).toHaveLength(2)
   })
 
   it('gives no assistant unless one is passed', () => {

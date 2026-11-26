@@ -232,6 +232,8 @@ export default defineDesktopMain(({ handle, addAction }) => {
 - `description` is written for the model: say when to use the action, what it returns and what
   each field means (Zod's `.describe()`).
 - `input` is the schema: `run` gets the parsed value, and input the schema refuses never reaches it.
+- `run`'s second argument has a `signal` that aborts when the user stops the reply. Pass it to
+  `fetch` and other slow work, so that work stops too.
 - `readOnly: true` says the action changes nothing, so the assistant runs it without asking. Leave it
   out for anything that changes data or sends something. The assistant (ai-chat) then shows an
   approval card with the action and its input before each run.

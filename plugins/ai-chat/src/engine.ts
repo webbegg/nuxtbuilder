@@ -101,7 +101,7 @@ export interface ChatEngineDependencies {
    * The app's actions as tools for a turn of a chat with no folder (see `app-tools.ts`), or
    * `undefined` when the app has none; left out when the plugin does not fill the assistant panel.
    */
-  appTools?: () => AppToolSet | undefined
+  appTools?: (signal: AbortSignal) => AppToolSet | undefined
   /** How long `ask` waits for an answer, in milliseconds; 3 minutes when unset. */
   askDeadlineMs?: number
 }
@@ -148,12 +148,13 @@ export function createChatEngine({
   async function unlinkedOptions(
     chatId: string,
     apiKey: string | undefined,
-    ask: NonNullable<Options['canUseTool']>
+    ask: NonNullable<Options['canUseTool']>,
+    signal: AbortSignal
   ): Promise<Options> {
     const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
-    const app = appTools()
+    const app = appTools(signal)
     return {
       cwd,
       tools: [],
@@ -270,7 +271,7 @@ export function createChatEngine({
       const ask = approvals.canUseTool(chatId, emitEvent)
       const options = link
         ? await linkedOptions(link, apiKey, ask)
-        : await unlinkedOptions(chatId, apiKey, ask)
+        : await unlinkedOptions(chatId, apiKey, ask, controller.signal)
       if (controller.signal.aborted) return 'stopped'
 
       // The chat's saved session, so the agent keeps its context.

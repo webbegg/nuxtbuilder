@@ -87,7 +87,22 @@ describe('appToolDefinitions', () => {
     await expect(add!.handler({ title: 'Ship' }, {})).resolves.toEqual({
       content: [{ type: 'text', text: '{"added":"Ship"}' }]
     })
-    expect(runAction).toHaveBeenCalledWith('tasks__add', { title: 'Ship' })
+    expect(runAction).toHaveBeenCalledWith('tasks__add', { title: 'Ship' }, { signal: expect.any(AbortSignal) })
+  })
+
+  it('stops waiting for an action when the turn stops, and tells the action', async () => {
+    let actionSignal: AbortSignal | undefined
+    const runAction = vi.fn((_id: string, _input: unknown, options?: { signal?: AbortSignal }) => {
+      actionSignal = options?.signal
+      return new Promise<never>(() => {})
+    })
+    const turn = new AbortController()
+    const [, add] = appToolDefinitions(fakeAssistant([LIST, ADD], runAction), [LIST, ADD], turn.signal)
+    const answer = add!.handler({ title: 'Ship' }, {})
+    turn.abort()
+
+    await expect(answer).resolves.toEqual({ content: [{ type: 'text', text: 'The user stopped the reply.' }], isError: true })
+    expect(actionSignal).toBe(turn.signal)
   })
 
   it('answers a failing action with its message, as a tool error', async () => {

@@ -118,7 +118,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       links: history,
       approvals,
       readApiKey,
-      ...(assistant && { appTools: () => appToolSet(assistant) }),
+      ...(assistant && { appTools: (signal) => appToolSet(assistant, signal) }),
       emit: (chatId, event) => {
         if (event.type === 'files-changed') turnSnapshots.add(chatId, event.from, event.to)
         push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)

@@ -112,7 +112,7 @@ describe('plugin actions', () => {
     await expect(assistant.runAction('jira__open', { key: 'A-1', extra: 1 })).resolves.toEqual({
       key: 'A-1'
     })
-    expect(run).toHaveBeenCalledWith({ key: 'A-1' })
+    expect(run).toHaveBeenCalledWith({ key: 'A-1' }, { signal: expect.any(AbortSignal) })
     await expect(assistant.runAction('jira__open', { key: 2 })).rejects.toThrow(
       'Invalid input for the action "jira__open": key: Expected a string'
     )
@@ -133,6 +133,14 @@ describe('plugin actions', () => {
     }).toThrow(TypeError)
     await expect(assistant.runAction('jira__open', { key: 2 })).rejects.toThrow(/Invalid input/)
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('passes the caller’s signal on to the action', async () => {
+    const run = vi.fn()
+    const contexts = await register({ chat: () => {}, jira: ({ addAction }) => addAction(action('open', { run })) })
+    const { signal } = new AbortController()
+    await contexts.get('chat')!.assistant!.runAction('jira__open', { key: 'A-1' }, { signal })
+    expect(run).toHaveBeenCalledWith({ key: 'A-1' }, { signal })
   })
 
   it('rejects an unknown action id, and passes on what the action throws', async () => {
