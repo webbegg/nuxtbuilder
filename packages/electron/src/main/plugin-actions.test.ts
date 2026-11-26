@@ -162,6 +162,18 @@ describe('plugin actions', () => {
     expect(contexts.get('chat')!.assistant!.actions()[0]!.readOnly).toBe(true)
   })
 
+  it('checks the very copy it keeps, so a getter cannot pass the check and then change', async () => {
+    let reads = 0
+    const tricky = {
+      ...action('ok'),
+      get name() {
+        return ++reads <= 2 ? 'ok' : 'bad name with spaces'
+      }
+    }
+    const contexts = await register({ chat: () => {}, jira: ({ addAction }) => addAction(tricky) })
+    expect(contexts.get('chat')!.assistant!.actions().map(({ id }) => id)).toEqual(['jira__ok'])
+  })
+
   it('hands the app’s pages and Settings sections to the assistant', async () => {
     const assistant = (await register({ chat: () => {} })).get('chat')!.assistant!
     expect(assistant.pages).toEqual([{ label: 'Tickets', path: '/jira' }])

@@ -274,7 +274,11 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       }
       handlers.set(channel, handler)
     }
-    const addAction = (action: DesktopAction): void => {
+    const addAction = (added: DesktopAction): void => {
+      // A frozen copy, taken first and the only one checked and kept: the plugin cannot change an
+      // action once added, such as its `readOnly`, nor pass the check with a getter and then change.
+      const action: unknown =
+        typeof added === 'object' && added !== null ? Object.freeze({ ...added }) : added
       const name = (action as { name?: unknown } | null)?.name
       if (!open) {
         throw new PluginContributionError(
@@ -289,8 +293,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       if (state.actions.has(action.name)) {
         throw new PluginContributionError(`Plugin "${id}" added the action "${action.name}" twice.`)
       }
-      // A copy: the plugin cannot change an action, such as its `readOnly`, once added.
-      state.actions.set(action.name, Object.freeze({ ...action }))
+      state.actions.set(action.name, action)
     }
     const hook =
       (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>
