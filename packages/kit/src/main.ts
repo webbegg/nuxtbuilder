@@ -320,7 +320,9 @@ export interface DesktopMainContext {
    * Pushes `data` on `channel` to the plugin's pages: the host sends it to every window
    * that shows one of the plugin's own pages (`/<id>` and below) on the app's origin, and
    * the page receives it through `window.desktop.onPush`. Other windows, and pages of other
-   * plugins, never receive it. Use it to stream data to a page without polling.
+   * plugins, never receive it. Use it to stream data to a page without polling. The plugin
+   * that adds the assistant panel (`ctx.addAssistantPanel`) is the exception: the main
+   * window gets its pushes on any page, since the panel is beside every page.
    *
    * `channel` must be one the plugin declared in `main.channels`; any other channel
    * throws. `data` must survive structured cloning (plain objects, arrays, strings,

@@ -28,7 +28,8 @@ export function desktopAliases(appRoot: string): Record<string, string> {
   return {
     '#desktop/main-contributions': manifestPath(appRoot),
     '#desktop/app-config': join(generatedDir(appRoot), 'app-config.mjs'),
-    '#desktop/channels': join(generatedDir(appRoot), 'channels.mjs')
+    '#desktop/channels': join(generatedDir(appRoot), 'channels.mjs'),
+    '#desktop/shell': join(generatedDir(appRoot), 'shell.mjs')
   }
 }
 
@@ -68,6 +69,15 @@ export function assertManifestExists(appRoot: string, exists = existsSync): void
       `Cannot find the generated desktop manifest ${path}. ` +
         `Run \`nuxt prepare\` (or \`nuxt build\`) in ${appRoot} first.`
     )
+  }
+  // The other generated files the build imports; an older `nuxt prepare` may lack the newer ones.
+  for (const file of Object.values(desktopAliases(appRoot))) {
+    if (!exists(file)) {
+      throw new Error(
+        `Cannot find the generated desktop file ${file}. ` +
+          `Run \`nuxt prepare\` (or \`nuxt build\`) in ${appRoot} again to regenerate it.`
+      )
+    }
   }
 }
 
@@ -135,9 +145,10 @@ export interface DefineDesktopConfigOptions {
  * electron-vite config for a NuxtBuilder app. There is no renderer build: the window
  * loads the Nuxt app.
  *
- * - `#desktop/main-contributions` and `#desktop/app-config` (main) and `#desktop/channels`
- *   (preload) resolve to the files generated under `<appRoot>/.nuxt/desktop`. The preload
- *   gets only the channel list, so no plugin main-process code can end up in it.
+ * - `#desktop/main-contributions` and `#desktop/app-config` (main), `#desktop/channels`
+ *   (preload) and `#desktop/shell` (both) resolve to the files generated under
+ *   `<appRoot>/.nuxt/desktop`. The preload gets only the channel list and the shell's data,
+ *   so no plugin main-process code can end up in it.
  * - The main build gets the app's own app ID as `__NUXTBUILDER_APP_ID__`, read from the
  *   project's `electron-builder.yml` unless `appId` is given.
  * - `@nuxtbuilder/*` packages and plugin entries are bundled, not externalized.
@@ -168,7 +179,8 @@ export function defineDesktopConfig({
         resolve: {
           alias: {
             '#desktop/main-contributions': aliases['#desktop/main-contributions'],
-            '#desktop/app-config': aliases['#desktop/app-config']
+            '#desktop/app-config': aliases['#desktop/app-config'],
+            '#desktop/shell': aliases['#desktop/shell']
           }
         },
         define: { __NUXTBUILDER_APP_ID__: JSON.stringify(resolvedAppId) },
@@ -178,7 +190,12 @@ export function defineDesktopConfig({
     ) as MainViteConfig,
     preload: mergeConfig(
       {
-        resolve: { alias: { '#desktop/channels': aliases['#desktop/channels'] } },
+        resolve: {
+          alias: {
+            '#desktop/channels': aliases['#desktop/channels'],
+            '#desktop/shell': aliases['#desktop/shell']
+          }
+        },
         build: {
           lib: { entry: preloadEntry },
           rollupOptions: { output: cjsOutput },

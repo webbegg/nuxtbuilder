@@ -141,6 +141,42 @@ describe('onPush', () => {
     expect(listener).toHaveBeenCalledExactlyOnceWith('back')
   })
 
+  describe('the plugin that owns the assistant panel', () => {
+    // The panel sits beside every page of the main window.
+    function withPanelAt(path: string): ReturnType<typeof onPushAt> {
+      const fake = fakeIpcRenderer()
+      let current = path
+      const onPush = createOnPush(CHANNELS, fake.ipcRenderer, () => current, 'chat')
+      return { ...fake, onPush, navigate: (to: string) => void (current = to) }
+    }
+
+    it.each(['/', '/notes', '/settings', '/chat-extra'])(
+      'gets its pushes on %s, and as the page changes',
+      (path) => {
+        const { onPush, emit, navigate } = withPanelAt(path)
+        const listener = vi.fn()
+        onPush('plugin:chat:event', listener)
+        emit('plugin:chat:event', 1)
+        navigate('/notes/other')
+        emit('plugin:chat:event', 2)
+        expect(listener.mock.calls).toEqual([[1], [2]])
+      }
+    )
+
+    it("leaves the other plugins' channels to their own pages", () => {
+      const { onPush, count } = withPanelAt('/chat')
+      expect(() => onPush('plugin:notes:event', vi.fn())).toThrow(
+        'Channel not allowed on this page: plugin:notes:event'
+      )
+      expect(count()).toBe(0)
+    })
+
+    it('still refuses its channels that were not declared', () => {
+      const { onPush } = withPanelAt('/notes')
+      expect(() => onPush('plugin:chat:undeclared', vi.fn())).toThrow('Channel not allowed')
+    })
+  })
+
   it('snapshots the declared channels, so later changes to the input do not widen them', () => {
     const list = ['plugin:chat:event']
     const { ipcRenderer } = fakeIpcRenderer()

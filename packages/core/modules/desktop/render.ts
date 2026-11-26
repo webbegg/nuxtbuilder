@@ -58,6 +58,14 @@ export function renderAppConfig(config: DesktopAppConfig): string {
 }
 
 /**
+ * `shell.mjs`: what the Electron host needs to know about the shell, data only (the preload
+ * reads it too): the plugin that fills the assistant panel, or `null`.
+ */
+export function renderShell(shell: { assistantPanel: string | null }): string {
+  return `${HEADER}\nexport default Object.freeze(${JSON.stringify(shell)})\n`
+}
+
+/**
  * `packaged-files.json`: the files the host loads from the app's own folder at runtime, as
  * electron-builder `files` globs relative to the app root. Today that is the tray icon and its
  * `@<n>x` variants (Electron picks the one for the display's scale factor). Read by the base

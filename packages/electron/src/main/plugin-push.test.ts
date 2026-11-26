@@ -3,11 +3,18 @@ import { createPluginPush, type PushTargetLike } from './plugin-push'
 
 const ORIGIN = 'http://127.0.0.1:4000'
 
+let nextId = 1
 function page(
   url: string,
-  destroyed = false
+  destroyed = false,
+  id = nextId++
 ): PushTargetLike & { send: Mock<PushTargetLike['send']> } {
-  return { isDestroyed: () => destroyed, getURL: () => url, send: vi.fn<PushTargetLike['send']>() }
+  return {
+    id,
+    isDestroyed: () => destroyed,
+    getURL: () => url,
+    send: vi.fn<PushTargetLike['send']>()
+  }
 }
 
 describe('createPluginPush', () => {
@@ -77,5 +84,81 @@ describe('createPluginPush', () => {
   it('does nothing when no window shows a page of the plugin', () => {
     const push = createPluginPush({ origin: ORIGIN, targets: () => [] }).forPlugin('chat')
     expect(() => push('plugin:chat:event', {})).not.toThrow()
+  })
+})
+
+// The shell shows the assistant panel beside every page of the main window, so the plugin that
+// fills it gets its pushes there whatever the page.
+describe('createPluginPush, for the plugin that owns the assistant panel', () => {
+  const withPanel = (
+    main: PushTargetLike | undefined,
+    targets: PushTargetLike[]
+  ): ReturnType<typeof createPluginPush> =>
+    createPluginPush({
+      origin: ORIGIN,
+      targets: () => targets,
+      assistantPanel: { pluginId: 'chat', mainWindow: () => main }
+    })
+
+  it.each([`${ORIGIN}/`, `${ORIGIN}/notes`, `${ORIGIN}/settings`, `${ORIGIN}/chat-extra`])(
+    'sends its pushes to the main window on %s',
+    (url) => {
+      const main = page(url)
+      withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+      expect(main.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+    }
+  )
+
+  // Electron may hand out another wrapper for the same page: what counts is the page's id.
+  it('knows the main window by its id, not by the object', () => {
+    const main = page(`${ORIGIN}/notes`)
+    const sameMain = { ...page('ignored', false, main.id), getURL: main.getURL }
+    const other = page(`${ORIGIN}/notes`)
+    withPanel(sameMain, [main, other]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+    expect(other.send).not.toHaveBeenCalled()
+  })
+
+  it('sends once to the main window showing its own page', () => {
+    const main = page(`${ORIGIN}/chat`)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+  })
+
+  it('reaches other windows only on its own pages, as before', () => {
+    const main = page(`${ORIGIN}/notes`)
+    const ownAlert = page(`${ORIGIN}/chat/alert`)
+    const otherAlert = page(`${ORIGIN}/notes/alert`)
+    withPanel(main, [main, ownAlert, otherAlert]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+    expect(ownAlert.send).toHaveBeenCalledOnce()
+    expect(otherAlert.send).not.toHaveBeenCalled()
+  })
+
+  it("leaves the other plugins' pushes to their own pages", () => {
+    const main = page(`${ORIGIN}/chat`)
+    withPanel(main, [main]).forPlugin('notes')('plugin:notes:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['another origin', 'http://127.0.0.1:5000/'],
+    ['a remote site', 'https://example.com/notes'],
+    ['a blank page', 'about:blank'],
+    ['no URL yet', ''],
+    ['a file URL', 'file:///notes'],
+    // Its origin reads as the app's, but it is not a page the app serves.
+    ['a blob URL of the origin', `blob:${ORIGIN}/0b6c2f`]
+  ])('never sends to the main window showing %s', (_name, url) => {
+    const main = page(url)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+  })
+
+  it('skips a destroyed main window, and does nothing without one', () => {
+    const main = page(`${ORIGIN}/notes`, true)
+    withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).not.toHaveBeenCalled()
+    expect(() => withPanel(undefined, []).forPlugin('chat')('plugin:chat:event', 1)).not.toThrow()
   })
 })

@@ -74,8 +74,9 @@ interface DesktopApi {
 
   /**
    * Calls `listener` with each event a plugin's main module pushes on `channel`
-   * (`ctx.push`). Only channels declared by the plugin whose page is shown are accepted.
-   * Returns the unsubscribe function.
+   * (`ctx.push`). Only channels declared by the plugin whose page is shown are accepted, and
+   * those of the plugin that fills the assistant panel, on any page. Returns the unsubscribe
+   * function.
    */
   onPush(
     channel: import('#build/desktop/channels').DesktopChannel,

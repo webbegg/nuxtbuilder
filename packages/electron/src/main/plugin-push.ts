@@ -2,6 +2,8 @@ import { isPluginPagePath } from '@nuxtbuilder/kit/main'
 
 /** The slice of a window's `webContents` a push needs. */
 export interface PushTargetLike {
+  /** The page's id (Electron's `webContents.id`), unique among open windows. */
+  readonly id: number
   isDestroyed(): boolean
   /** The URL of the page the window shows now (Electron's `webContents.getURL`). */
   getURL(): string
@@ -13,6 +15,12 @@ export interface PluginPushOptions {
   origin: string
   /** The pages of every open window, alert windows included, looked up on each push. */
   targets: () => readonly PushTargetLike[]
+  /**
+   * The plugin that fills the shell's assistant panel (`ctx.addAssistantPanel`) and the main
+   * window, looked up on each push: the panel is beside every page there, so that plugin's
+   * pushes reach the main window on any page of the origin. Absent when no plugin adds a panel.
+   */
+  assistantPanel?: { pluginId: string; mainWindow: () => PushTargetLike | undefined }
 }
 
 export interface PluginPush {
@@ -23,20 +31,44 @@ export interface PluginPush {
 /**
  * The host side of the plugin push channel. A plugin's push goes to every window whose
  * page is, at that moment, one of the plugin's own pages (`/<id>` and below) on the Nuxt
- * origin; any other window gets nothing. The channel is not checked here: the main-module
+ * origin; any other window gets nothing. The one exception is the plugin that fills the
+ * assistant panel: the main window gets its pushes on any page of the origin.
+ * The channel is not checked here: the main-module
  * context only lets the plugin push on its declared channels. A push that cannot be sent
  * (data that does not survive structured cloning) throws to the plugin, as Electron's
  * `send` does.
  */
-export function createPluginPush({ origin, targets }: PluginPushOptions): PluginPush {
+export function createPluginPush({
+  origin,
+  targets,
+  assistantPanel
+}: PluginPushOptions): PluginPush {
   return {
     forPlugin: (pluginId) => (channel, data) => {
+      const panelWindow =
+        assistantPanel?.pluginId === pluginId ? assistantPanel.mainWindow() : undefined
       for (const target of targets()) {
-        if (!target.isDestroyed() && showsPluginPage(target.getURL(), origin, pluginId)) {
-          target.send(channel, data)
-        }
+        if (target.isDestroyed()) continue
+        const url = target.getURL()
+        const reaches =
+          showsPluginPage(url, origin, pluginId) ||
+          (target.id === panelWindow?.id && onOrigin(url, origin))
+        if (reaches) target.send(channel, data)
       }
     }
+  }
+}
+
+/**
+ * Whether `url` is a page served by `origin`. A `blob:` URL the origin created reports that
+ * origin too, but is not one of its pages.
+ */
+function onOrigin(url: string, origin: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.origin === origin && parsed.href.startsWith(`${origin}/`)
+  } catch {
+    return false
   }
 }
 

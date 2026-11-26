@@ -28,6 +28,12 @@ declare module '#desktop/app-config' {
   export default config
 }
 
+declare module '#desktop/shell' {
+  /** The plugin that fills the shell's assistant panel, or `null` when none does. */
+  const shell: { readonly assistantPanel: string | null }
+  export default shell
+}
+
 declare module '#desktop/channels' {
   const channels: readonly string[]
   export default channels

@@ -23,17 +23,27 @@ afterEach(() => {
 function appRoot(
   options: {
     manifest?: boolean
+    /** A generated file left out, as from a `nuxt prepare` of an older version. */
+    without?: string
     dependencies?: Record<string, string>
     /** Content of `electron-builder.yml`; `null` writes none. */
     builderConfig?: string | null
   } = {}
 ): string {
-  const { manifest = true, dependencies, builderConfig = 'appId: com.acme.notes\n' } = options
+  const {
+    manifest = true,
+    without,
+    dependencies,
+    builderConfig = 'appId: com.acme.notes\n'
+  } = options
   const root = mkdtempSync(join(tmpdir(), 'desktop-config-'))
   dirs.push(root)
   if (manifest) {
     mkdirSync(join(root, '.nuxt', 'desktop'), { recursive: true })
-    writeFileSync(join(root, '.nuxt', 'desktop', 'main-contributions.mjs'), 'export default []\n')
+    for (const file of ['main-contributions.mjs', 'app-config.mjs', 'channels.mjs', 'shell.mjs']) {
+      if (file !== without)
+        writeFileSync(join(root, '.nuxt', 'desktop', file), 'export default []\n')
+    }
   }
   if (dependencies) writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }))
   if (builderConfig !== null) writeFileSync(join(root, 'electron-builder.yml'), builderConfig)
@@ -52,7 +62,8 @@ describe('generated paths', () => {
     expect(desktopAliases('/apps/q')).toEqual({
       '#desktop/main-contributions': resolve('/apps/q/.nuxt/desktop/main-contributions.mjs'),
       '#desktop/app-config': resolve('/apps/q/.nuxt/desktop/app-config.mjs'),
-      '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs')
+      '#desktop/channels': resolve('/apps/q/.nuxt/desktop/channels.mjs'),
+      '#desktop/shell': resolve('/apps/q/.nuxt/desktop/shell.mjs')
     })
   })
 })
@@ -68,6 +79,17 @@ describe('assertManifestExists', () => {
       new RegExp(`main-contributions\\.mjs.*nuxt prepare.*${root.replace(/[\\/]/g, '.')}`, 's')
     )
   })
+
+  // An app prepared by an older version lacks the files added since, such as shell.mjs.
+  it.each(['shell.mjs', 'channels.mjs', 'app-config.mjs'])(
+    'tells the developer to run nuxt prepare when %s is missing',
+    (file) => {
+      const root = appRoot({ without: file })
+      expect(() => assertManifestExists(root)).toThrow(
+        new RegExp(`${file.replace('.', '\\.')}.*nuxt prepare`, 's')
+      )
+    }
+  )
 })
 
 describe('externalizeExclude', () => {
@@ -104,15 +126,17 @@ describe('defineDesktopConfig', () => {
     )
   })
 
-  it('gives main the manifest and app config aliases and preload only the channels alias', () => {
+  it('gives main the manifest, app config and shell aliases, and preload the channels and shell aliases', () => {
     const root = appRoot()
     const config = defineDesktopConfig({ appRoot: root, projectRoot: root })
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
-      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
     expect(config.preload?.resolve?.alias).toEqual({
-      '#desktop/channels': join(generatedDir(root), 'channels.mjs')
+      '#desktop/channels': join(generatedDir(root), 'channels.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
   })
 
@@ -121,7 +145,8 @@ describe('defineDesktopConfig', () => {
     const config = defineDesktopConfig({ projectRoot: root })
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
-      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs')
+      '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs')
     })
   })
 
@@ -168,6 +193,7 @@ describe('defineDesktopConfig', () => {
     expect(config.main?.resolve?.alias).toEqual({
       '#desktop/main-contributions': manifestPath(root),
       '#desktop/app-config': join(generatedDir(root), 'app-config.mjs'),
+      '#desktop/shell': join(generatedDir(root), 'shell.mjs'),
       '@': '/src'
     })
     expect(config.main?.build?.sourcemap).toBe(true)
