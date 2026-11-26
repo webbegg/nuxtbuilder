@@ -228,6 +228,28 @@ describe('approval cards', () => {
   })
 })
 
+describe('the app icon badge', () => {
+  it('counts the approvals and questions waiting on the user, across chats', async () => {
+    const { query } = asking([BASH, QUESTION])
+    const { ctx, send, requests, decide, answer } = await setup(query, [CHAT, 'chat-2'])
+    expect(ctx.badgeCount).toBe(0)
+
+    const turns = [send(), send('chat-2')]
+    const [bash, question] = await requests(2)
+    await requests(2, 'chat-2')
+    expect(ctx.badgeCount).toBe(4)
+
+    await decide(bash!.requestId, true)
+    expect(ctx.badgeCount).toBe(3)
+    await answer(question!.requestId, [{ selected: ['date-fns'] }])
+    expect(ctx.badgeCount).toBe(2)
+
+    await ctx.handlers.get('plugin:ai-chat:stop')!(EVENT, 'chat-2')
+    await Promise.all(turns)
+    expect(ctx.badgeCount).toBe(0)
+  })
+})
+
 describe('stopping a turn with pending approvals', () => {
   it('denies every pending approval when the user stops the reply', async () => {
     const { query, decisions } = asking([BASH, EDIT])

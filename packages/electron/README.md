@@ -312,6 +312,13 @@ menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, th
 plugin that set items through its context's `tray`, in manifest order. The menu is rebuilt
 whenever a plugin sets or clears its items.
 
+### App icon badge
+
+Each plugin sets its own count with its context's `badge`. `startMain` shows the total of every
+registered plugin's count on the app icon (`app.setBadgeCount`, through `StartupDeps.setBadgeCount`)
+whenever one changes. 0 takes the count off. macOS shows it on the Dock icon and Linux in a launcher
+that supports counts. Windows shows none.
+
 ### Open at login
 
 `startMain` receives the app's login item (`createLoginItem` in `src/main/login-item.ts`):

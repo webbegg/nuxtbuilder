@@ -231,6 +231,7 @@ function setup(options: SetupOptions = {}): Ctx {
       }),
       send: vi.fn((link: unknown) => calls.push(`deepLink:${JSON.stringify(link)}`))
     },
+    setBadgeCount: vi.fn((count: number) => calls.push(`badge:${count}`)),
     onMainWindowClosed: vi.fn((listener: Listener) => {
       listeners['mainWindow:closed'] = listener
     }),
@@ -1262,6 +1263,46 @@ describe('startup: deep links', () => {
     openUrl(ctx, 'notes://ai-chat/../settings')
     openUrl(ctx, 'https://example.com')
     expect(ctx.calls.slice(before)).toEqual([])
+  })
+})
+
+describe('startup: badge', () => {
+  it("shows the plugins' total count on the app icon, with or without background mode", async () => {
+    for (const desktop of [{}, BACKGROUND]) {
+      const badges: Record<string, DesktopMainContext['badge']> = {}
+      const ctx = await started({
+        desktop,
+        plugins: ['a', 'b'].map((id) => plugin(id, ({ badge }) => void (badges[id] = badge)))
+      })
+
+      badges.a?.set(2)
+      badges.b?.set(1)
+      badges.a?.clear()
+
+      expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([
+        'badge:2',
+        'badge:3',
+        'badge:1'
+      ])
+    }
+  })
+})
+
+describe('startup: badge set while plugins register and start', () => {
+  it('shows a count set in register or in a start hook', async () => {
+    const ctx = await started({
+      plugins: [
+        plugin('a', ({ badge }) => badge.set(2)),
+        plugin('b', ({ badge, onStart }) => onStart(() => badge.set(1)))
+      ]
+    })
+
+    expect(ctx.calls.filter((call) => call.startsWith('badge:')).at(-1)).toBe('badge:3')
+  })
+
+  it('shows nothing at start when no plugin set a count', async () => {
+    const ctx = await started({ plugins: [plugin('a', () => {})] })
+    expect(ctx.calls.filter((call) => call.startsWith('badge:'))).toEqual([])
   })
 })
 

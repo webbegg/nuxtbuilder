@@ -105,6 +105,13 @@ A URL of the app's own scheme (`desktop.protocol`) that opens the app at a page 
 section, and does nothing else.
 _Avoid_: URL handler, custom protocol action
 
+### App icon
+
+**Badge count**:
+A plugin's count on the app icon (`ctx.badge`), such as approvals waiting on the user. The icon
+shows the total of every plugin's count.
+_Avoid_: Unread count, notification count, dock count
+
 ### Tray
 
 **Tray part**:

@@ -285,6 +285,7 @@ describe('registerPluginContributions', () => {
       'onClockChange',
       'tray',
       'alerts',
+      'badge',
       'notify',
       'openExternal',
       'signIn',
@@ -813,6 +814,42 @@ describe('registerPluginContributions: tray items', () => {
     plugins.onTrayChange(listener)
     expect(labels(plugins.trayGroups())).toEqual(['a:A'])
     expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerPluginContributions: badge', () => {
+  it('shows nothing until a plugin sets a count', async () => {
+    const { plugins } = await registered([plugin('a', [], () => {})])
+    expect(plugins.badgeCount()).toBe(0)
+  })
+
+  it("adds up every plugin's count, each plugin setting and clearing its own", async () => {
+    const badges: DesktopMainContext['badge'][] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ badge }) => void badges.push(badge)),
+      plugin('b', [], ({ badge }) => void badges.push(badge))
+    ])
+    const changes = vi.fn()
+    plugins.onBadgeChange(changes)
+
+    badges[0]?.set(2)
+    badges[1]?.set(3)
+    expect(plugins.badgeCount()).toBe(5)
+    badges[0]?.set(1)
+    expect(plugins.badgeCount()).toBe(4)
+    badges[1]?.clear()
+    expect(plugins.badgeCount()).toBe(1)
+    expect(changes).toHaveBeenCalledTimes(4)
+  })
+
+  it('refuses a count that is not a non-negative integer, naming the plugin', async () => {
+    const badges: DesktopMainContext['badge'][] = []
+    const { plugins } = await registered([plugin('a', [], ({ badge }) => void badges.push(badge))])
+
+    expect(() => badges[0]?.set(-2)).toThrow(
+      'Plugin "a": Badge count must be a non-negative integer, got -2.'
+    )
+    expect(plugins.badgeCount()).toBe(0)
   })
 })
 

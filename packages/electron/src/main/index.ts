@@ -423,6 +423,8 @@ app.whenReady().then(async () => {
       onOpenUrl: (listener) => void (openUrlListener = listener),
       send: (link) => sendToMainWindow(DEEP_LINK_CHANNEL, link)
     },
+    // Linux shows it only in a launcher that supports counts; Windows has no app-icon count.
+    setBadgeCount: (count) => void app.setBadgeCount(count),
     onMainWindowClosed: (listener) => mainWindowClosedListeners.push(listener),
     tray: { create: createTray },
     powerMonitor,

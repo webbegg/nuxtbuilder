@@ -29,8 +29,24 @@ interface Pending {
 
 export type PendingApprovals = ReturnType<typeof createPendingApprovals>
 
-export function createPendingApprovals({ newId = randomUUID }: { newId?: () => string } = {}) {
+export function createPendingApprovals({
+  newId = randomUUID,
+  onCountChange = () => {}
+}: {
+  newId?: () => string
+  /** Called with how many requests wait whenever one starts or settles, such as for a badge. */
+  onCountChange?: (count: number) => void
+} = {}) {
   const pending = new Map<string, Pending>()
+
+  // Never in the way of a request: one the listener fails on still waits and settles.
+  const reportCount = (): void => {
+    try {
+      onCountChange(pending.size)
+    } catch {
+      // Only the count is out of date until the next change.
+    }
+  }
 
   /** Settles `requestId` with `result`; does nothing once it has settled. */
   function settle(requestId: string, result: PermissionResult): void {
@@ -39,6 +55,7 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
     pending.delete(requestId)
     request.release()
     request.resolve(result)
+    reportCount()
     try {
       request.emit({ type: 'approval-resolved', requestId, allow: result.behavior === 'allow' })
     } catch {
@@ -84,6 +101,7 @@ export function createPendingApprovals({ newId = randomUUID }: { newId?: () => s
             emit,
             release: () => signal.removeEventListener('abort', onAbort)
           })
+          reportCount()
           try {
             if (questions) {
               emit({ type: 'question-request', requestId, toolUseId: toolUseID, questions })

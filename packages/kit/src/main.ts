@@ -158,6 +158,29 @@ export function checkDesktopNotification(value: unknown): asserts value is Deskt
   }
 }
 
+/**
+ * A plugin's count on the app icon (the macOS Dock badge, or the Linux launcher's count):
+ * how many things wait for the user, such as unread messages. The icon shows the total of
+ * every plugin's count, and nothing when it is 0.
+ */
+export interface DesktopBadge {
+  /** Sets the plugin's count; 0 takes it off. Throws unless it is a non-negative integer. */
+  set(count: number): void
+  /** Takes the plugin's count off, as `set(0)`. */
+  clear(): void
+}
+
+/**
+ * Throws unless `value` is a count `DesktopBadge.set` accepts: a non-negative integer. The host
+ * and `fakeDesktopMainContext` both check with it.
+ */
+export function checkBadgeCount(value: unknown): asserts value is number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    const shown = typeof value === 'number' ? String(value) : JSON.stringify(value)
+    throw new TypeError(`Badge count must be a non-negative integer, got ${shown}.`)
+  }
+}
+
 /** The size an alert opens at, in pixels; see `DesktopAlerts.open`. */
 export interface DesktopAlertSize {
   width?: number
@@ -310,6 +333,11 @@ export interface DesktopMainContext {
   /** The plugin's own alert window; usable at any time. */
   alerts: DesktopAlerts
   /**
+   * The plugin's own count on the app icon, added to the other plugins' counts; usable at any
+   * time. A background app's Dock icon, and so its badge, shows only while its main window is open.
+   */
+  badge: DesktopBadge
+  /**
    * Shows an OS notification. Returns `false`, showing nothing, when the user turned
    * desktop notifications off in Settings → Notifications or the system cannot show them;
    * `true` once shown. Throws for a missing or empty `title`, a `body` that is not a string
@@ -366,7 +394,7 @@ export interface DesktopMainContext {
 
 /**
  * A plugin's `register`. `handle`, `onStart`, `onStop`, `onResume` and `onClockChange` may only be called
- * while it runs; `push`, `tray`, `alerts`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`,
+ * while it runs; `push`, `tray`, `alerts`, `badge`, `notify`, `openExternal`, `signIn`, `secrets`, `storage`,
  * `dataDirectory`, `pickFolder` and `options` work at any time. `devSeed` is fixed for the whole run.
  */
 export type DesktopMainRegister = (ctx: DesktopMainContext) => void | Promise<void>
