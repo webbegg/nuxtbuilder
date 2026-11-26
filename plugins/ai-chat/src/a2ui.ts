@@ -61,7 +61,7 @@ export type ButtonComponent = A2uiComponent & {
   action: { event: { name: string; userMessage?: string; context?: Record<string, unknown> } }
 }
 
-const LIMITS = { messages: 20, components: 100, depth: 10, rows: 100, dataModel: 20_000, errors: 20 }
+const LIMITS = { messages: 20, components: 100, depth: 10, rows: 100, drawn: 1000, dataModel: 20_000, errors: 20 }
 
 // UAX #31 identifiers, ASCII only: `send_button`, not `send-button` or `1st`.
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -201,12 +201,12 @@ export const A2UI_COMPONENTS = Object.keys(CATALOG) as [string, ...string[]]
 /** The catalog as the model reads it: one signature per line. */
 export const catalogSignatures = (): string => A2UI_COMPONENTS.map((name) => CATALOG[name]!.signature).join('\n')
 
-// The functions `@call` may use (A2UI's basic catalog names and arguments), all checks.
+// The functions `@call` may use (A2UI's basic catalog names and arguments), all checks. No
+// `regex`: a pattern the model writes can backtrack for minutes, and no heuristic rules that out.
 const FUNCTIONS: Record<string, { required: string[]; optional: string[] }> = {
   required: { required: ['value'], optional: [] },
   email: { required: ['value'], optional: [] },
   length: { required: ['value'], optional: ['min', 'max'] },
-  regex: { required: ['value', 'pattern'], optional: [] },
   and: { required: ['values'], optional: [] },
   or: { required: ['values'], optional: [] },
   not: { required: ['value'], optional: [] }
@@ -224,33 +224,29 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const escapeToken = (token: string | number | symbol): string =>
   String(token).replace(/~/g, '~0').replace(/\//g, '~1')
 
-/** Why `pattern` is no safe `regex` pattern (A2UI's dialect limits, and no ReDoS shapes); none when it is. */
-function unsafePattern(pattern: string): string | undefined {
-  if (pattern.length > 256) return 'A pattern has at most 256 characters.'
-  if (/\\[1-9]|\\k</.test(pattern)) return 'A pattern has no backreferences.'
-  if (/\([^)]*[+*}][^)]*\)\s*[+*{]/.test(pattern)) return 'A pattern repeats no group that repeats itself.'
-  try {
-    new RegExp(pattern, 'u')
-  } catch {
-    return 'Not a valid pattern.'
-  }
-  return undefined
-}
+// How deep a prop's value may nest.
+const MAX_NESTING = 32
 
 /**
  * The directive errors in `value`, a component's props: every key with one leading `@` must be a
  * `{"@path"}` or a `{"@call", "args"}` of a declared function.
  */
-function directiveErrors(value: unknown, path: string, fail: (path: string, message: string) => void): void {
+function directiveErrors(
+  value: unknown,
+  path: string,
+  fail: (path: string, message: string) => void,
+  nesting = 0
+): void {
+  if (nesting > MAX_NESTING) return fail(path, `A value nests at most ${MAX_NESTING} levels.`)
   if (Array.isArray(value)) {
-    value.forEach((item, index) => directiveErrors(item, `${path}/${index}`, fail))
+    value.forEach((item, index) => directiveErrors(item, `${path}/${index}`, fail, nesting + 1))
     return
   }
   if (!isRecord(value)) return
   const keys = Object.keys(value)
   const directives = keys.filter((key) => key.startsWith('@') && !key.startsWith('@@'))
   if (directives.length === 0) {
-    for (const key of keys) directiveErrors(value[key], `${path}/${escapeToken(key)}`, fail)
+    for (const key of keys) directiveErrors(value[key], `${path}/${escapeToken(key)}`, fail, nesting + 1)
     return
   }
   if (keys.length === 1 && directives[0] === '@path' && typeof value['@path'] === 'string') return
@@ -268,23 +264,19 @@ function directiveErrors(value: unknown, path: string, fail: (path: string, mess
       }
     }
     for (const key of declared.required) if (!(key in args)) fail(`${path}/args`, `"${String(name)}" needs "${key}".`)
-    if (name === 'regex') {
-      const why = typeof args.pattern === 'string' ? unsafePattern(args.pattern) : 'The pattern is a literal string.'
-      if (why) fail(`${path}/args/pattern`, why)
-    }
-    for (const key of Object.keys(args)) directiveErrors(args[key], `${path}/args/${escapeToken(key)}`, fail)
+    for (const key of Object.keys(args)) directiveErrors(args[key], `${path}/args/${escapeToken(key)}`, fail, nesting + 1)
     return
   }
   fail(path, `Unknown directive ${directives.map((key) => JSON.stringify(key)).join(', ')}: use {"@path": "/a/b"} or {"@call": "required", "args": {…}}.`)
 }
 
-/** The ids a component's props refer to, by the prop that holds them. */
-function childIds(component: A2uiComponent): Array<{ prop: string; ids: string[] }> {
-  const refs: Array<{ prop: string; ids: string[] }> = []
+/** The ids a component's props refer to, by the prop that holds them; a template's with its path. */
+function childIds(component: A2uiComponent): Array<{ prop: string; ids: string[]; template?: string }> {
+  const refs: Array<{ prop: string; ids: string[]; template?: string }> = []
   const { children, items } = component
   if (Array.isArray(children)) refs.push({ prop: 'children', ids: children as string[] })
   else if (isRecord(children) && typeof children.componentId === 'string') {
-    refs.push({ prop: 'children', ids: [children.componentId] })
+    refs.push({ prop: 'children', ids: [children.componentId], template: String(children.path) })
   }
   if ((component.component === 'Tabs' || component.component === 'Accordion') && Array.isArray(items)) {
     refs.push({ prop: 'items', ids: items.map((item) => (item as { child: string }).child) })
@@ -295,11 +287,28 @@ function childIds(component: A2uiComponent): Array<{ prop: string; ids: string[]
 const MESSAGE_KINDS = 'createSurface, updateComponents or updateDataModel'
 const CREATE_KEYS = ['surfaceId', 'catalogId', 'components', 'dataModel', 'sendDataModel', 'metadata']
 
+// The most JSON a `show-ui` input may hold, checked before anything else.
+const MAX_INPUT = 200_000
+
 /**
  * The surface a `show-ui` input (`{ messages }`) creates, checked whole against A2UI v1.0 and our
- * catalog; or its errors, in A2UI's format, so the model can fix the call.
+ * catalog; or its errors, in A2UI's format, so the model can fix the call. Never throws.
  */
 export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2uiError[] } {
+  const tooBig = (message: string): { errors: A2uiError[] } => ({
+    errors: [{ code: 'VALIDATION_FAILED', surfaceId: '', path: '/messages', message }]
+  })
+  try {
+    if ((JSON.stringify(input) ?? '').length > MAX_INPUT) {
+      return tooBig(`A show-ui call holds at most ${MAX_INPUT} characters of JSON.`)
+    }
+    return checkBatch(input)
+  } catch {
+    return tooBig('The surface nests too deep or is too large to check.')
+  }
+}
+
+function checkBatch(input: unknown): { surface: Surface } | { errors: A2uiError[] } {
   const errors: A2uiError[] = []
   let surfaceId = ''
   const fail = (path: string, message: string): void => {
@@ -314,6 +323,7 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
   let dataModel: DataModel = {}
   let dataModelAt = ''
   let created = false
+  let tooMany = false
 
   const addComponents = (list: unknown, at: string): void => {
     if (!Array.isArray(list)) return fail(at, 'Components are an array.')
@@ -326,6 +336,10 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
       }
       if (seen.has(item.id)) return fail(`${itemAt}/id`, `"${item.id}" is twice in this message.`)
       seen.add(item.id)
+      if (components.size >= LIMITS.components && !components.has(item.id)) {
+        tooMany = true
+        return
+      }
       if (typeof item.component !== 'string') return fail(`${itemAt}/component`, 'Name the component from the catalog.')
       components.set(item.id, { component: copyJson(item) as A2uiComponent, origin: itemAt })
     })
@@ -381,21 +395,20 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
       if (body.value === null) dataModel = {}
       else if (isRecord(body.value)) dataModel = copyJson(body.value) as DataModel
       else fail(`${bodyAt}/value`, 'The data model is an object.')
-    } else {
-      writePointer(dataModel, path, copyJson(body.value))
+    } else if (!writePointer(dataModel, path, copyJson(body.value))) {
+      fail(`${bodyAt}/path`, 'This path cannot be written: an array grows one item at a time, at its end, and takes only indexes.')
     }
   })
   if (!created) return { errors }
 
-  if (components.size > LIMITS.components) {
-    fail('/messages', `A surface has at most ${LIMITS.components} components; this one has ${components.size}.`)
-  }
+  if (tooMany) fail('/messages', `A surface has at most ${LIMITS.components} components.`)
   if (JSON.stringify(dataModel).length > LIMITS.dataModel) {
     fail(dataModelAt, `The data model is at most ${LIMITS.dataModel} characters of JSON.`)
   }
   if (!components.has('root')) fail('/messages', 'One component must have "id": "root"; the surface draws from it.')
 
   const shaped = new Set<string>()
+  const parents = new Map<string, string>()
   for (const [id, { component, origin }] of components) {
     const name = component.component
     const entry = Object.hasOwn(CATALOG, name) ? CATALOG[name] : undefined
@@ -403,14 +416,24 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
       fail(`${origin}/component`, `Unknown component "${name}": this catalog has ${A2UI_COMPONENTS.join(', ')}.`)
       continue
     }
-    const { '@checks': checks, '@accessibility': accessibility, ...rest } = component
+    const { '@checks': checks, '@accessibility': accessibility, '@catalogId': catalog, '@metadata': metadata, ...rest } =
+      component
     const props = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== 'id' && key !== 'component'))
+    if (catalog !== undefined && catalog !== A2UI_CATALOG_ID) fail(`${origin}/@catalogId`, `Use "${A2UI_CATALOG_ID}".`)
+    if (metadata !== undefined && (!isRecord(metadata) || JSON.stringify(metadata).length > 2000)) {
+      fail(`${origin}/@metadata`, 'Metadata is an object of at most 2000 characters of JSON.')
+    }
     // Directives first: their errors say more than the schema's.
     for (const key of Object.keys(props)) directiveErrors(props[key], `${origin}/${escapeToken(key)}`, fail)
     const parsed = z.strictObject(entry.props).safeParse(props)
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
-        fail(`${origin}${issue.path.map((token) => `/${escapeToken(token)}`).join('')}`, issue.message)
+        const at = `${origin}${issue.path.map((token) => `/${escapeToken(token)}`).join('')}`
+        if (issue.code === 'unrecognized_keys') {
+          for (const key of issue.keys) fail(`${at}/${escapeToken(key)}`, `${name} has no "${key}".`)
+        } else {
+          fail(at, issue.message)
+        }
       }
     }
     if (checks !== undefined) {
@@ -429,20 +452,46 @@ export function surfaceOf(input: unknown): { surface: Surface } | { errors: A2ui
     }
     if (!parsed.success) continue
     shaped.add(id)
+    // A tree: each component is listed once, under one parent. That keeps checking and drawing it
+    // linear; shared children would multiply both.
     for (const { prop, ids } of childIds(component)) {
-      for (const child of ids) if (!components.has(child)) fail(`${origin}/${prop}`, `No component has id "${child}".`)
+      const listed = new Set<string>()
+      for (const child of ids) {
+        if (!components.has(child)) fail(`${origin}/${prop}`, `No component has id "${child}".`)
+        else if (listed.has(child)) fail(`${origin}/${prop}`, `"${child}" is listed twice; a component appears once.`)
+        else if (parents.has(child)) {
+          fail(`${origin}/${prop}`, `"${child}" already has a parent ("${parents.get(child)}"); a component appears once.`)
+        } else parents.set(child, id)
+        listed.add(child)
+      }
     }
   }
+  if (errors.length > 0) return { errors }
 
-  // Every component reached from `root`: no cycle, and no deeper than the limit.
-  const walk = (id: string, depth: number, path: readonly string[]): void => {
+  // From `root`: no cycle, no deeper than the limit, no template inside a template, and no more
+  // drawn components than the limit, counting each template's rows.
+  let drawn = 0
+  const walk = (id: string, depth: number, path: ReadonlySet<string>, rows: number, inTemplate: boolean): void => {
     const entry = components.get(id)
-    if (!entry || !shaped.has(id)) return
-    if (path.includes(id)) return fail(entry.origin, `"${path.at(-1)}" leads back to "${id}": a cycle.`)
+    if (!entry) return
+    if (path.has(id)) return fail(entry.origin, `"${id}" leads back to itself: a cycle.`)
     if (depth > LIMITS.depth) return fail(entry.origin, `Nesting goes deeper than ${LIMITS.depth} levels.`)
-    for (const { ids } of childIds(entry.component)) for (const child of ids) walk(child, depth + 1, [...path, id])
+    drawn += rows
+    const inside = new Set(path).add(id)
+    for (const { prop, ids, template } of childIds(entry.component)) {
+      if (template !== undefined && inTemplate) {
+        fail(`${entry.origin}/${prop}`, 'A template cannot hold another template.')
+        continue
+      }
+      const items = template === undefined ? undefined : readPointer(dataModel, absolutePath(template))
+      const count = template === undefined ? rows : Array.isArray(items) ? Math.min(items.length, LIMITS.rows) : 0
+      for (const child of ids) walk(child, depth + 1, inside, count, inTemplate || template !== undefined)
+    }
   }
-  walk('root', 1, [])
+  walk('root', 1, new Set(), 1, false)
+  if (drawn > LIMITS.drawn) {
+    fail('/messages', `A surface draws at most ${LIMITS.drawn} components, counting each template row; this one draws ${drawn}.`)
+  }
 
   if (errors.length > 0) return { errors }
   return {
@@ -477,10 +526,30 @@ export function readPointer(model: unknown, pointer: string): unknown {
 
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-/** Writes `value` at `pointer` in `model`, creating what is missing; `null` deletes the key. */
-export function writePointer(model: DataModel, pointer: string, value: unknown): void {
+const INDEX = /^(?:0|[1-9]\d{0,5})$/
+
+/**
+ * Writes `value` at `pointer` in `model`, creating what is missing; `null` deletes the key. An
+ * array takes only indexes and grows one item at a time, at its end. `false`, and nothing written,
+ * for any other path.
+ */
+export function writePointer(model: DataModel, pointer: string, value: unknown): boolean {
   const tokens = tokensOf(pointer)
-  if (tokens.length === 0 || tokens.some((token) => UNSAFE_KEYS.has(token))) return
+  if (tokens.length === 0 || tokens.some((token) => UNSAFE_KEYS.has(token))) return false
+  // Check the whole path before writing anything.
+  let probe: unknown = model
+  for (const token of tokens) {
+    if (Array.isArray(probe)) {
+      if (!INDEX.test(token) || Number(token) > probe.length) return false
+      probe = probe[Number(token)]
+    } else if (isRecord(probe)) {
+      probe = Object.hasOwn(probe, token) ? probe[token] : undefined
+    } else {
+      // A container to create: an array when the token is an index, which must be its first.
+      if (/^\d+$/.test(token) && token !== '0') return false
+      probe = undefined
+    }
+  }
   let parent: unknown = model
   for (const [index, token] of tokens.slice(0, -1).entries()) {
     const container = parent as Record<string, unknown>
@@ -490,13 +559,14 @@ export function writePointer(model: DataModel, pointer: string, value: unknown):
     parent = container[token]
   }
   const last = tokens.at(-1)!
-  if (Array.isArray(parent) && /^\d+$/.test(last)) {
+  if (Array.isArray(parent)) {
     if (value === null) parent.splice(Number(last), 1)
     else parent[Number(last)] = value
   } else if (isRecord(parent)) {
     if (value === null) delete parent[last]
     else parent[last] = value
   }
+  return true
 }
 
 /** `path` made absolute: a relative path reads from the template item at `scope`. */
@@ -524,18 +594,14 @@ function callFunction(name: string, args: Record<string, unknown>): unknown {
         (Array.isArray(value) && value.length === 0)
       )
     case 'email':
-      return typeof value === 'string' && EMAIL.test(value)
+      // An address has at most 254 characters, which also keeps the pattern quick.
+      return typeof value === 'string' && value.length <= 254 && EMAIL.test(value)
     case 'length': {
       const size = typeof value === 'string' || Array.isArray(value) ? value.length : undefined
       const { min, max } = args
       return (
         size !== undefined && (typeof min !== 'number' || size >= min) && (typeof max !== 'number' || size <= max)
       )
-    }
-    case 'regex': {
-      const { pattern } = args
-      if (typeof value !== 'string' || value.length > 4096 || typeof pattern !== 'string' || unsafePattern(pattern)) return false
-      return new RegExp(pattern, 'u').test(value)
     }
     case 'and':
       return Array.isArray(args.values) && args.values.every(truthy)
@@ -615,9 +681,13 @@ const ACTION = z.object({
   })
 })
 
-/** The user's message for `action`: its `userMessage` (else the button's `label`), then the action. */
+/**
+ * The user's message for `action`: the `label` of the button the user pressed, then the action.
+ * Not its `userMessage`, which the user never saw: what the user clicks is what they say. The
+ * model still reads `userMessage` in the action.
+ */
 export const actionPrompt = (action: A2uiAction, label: string): string =>
-  `${action.action.userMessage ?? label}\n\n\`\`\`a2ui-action\n${JSON.stringify(action)}\n\`\`\``
+  `${label}\n\n\`\`\`a2ui-action\n${JSON.stringify(action)}\n\`\`\``
 
 /** The values `action` sent, as the chat shows them under its message: name, then text. */
 export const actionSummary = (action: A2uiAction): Array<[string, string]> =>
@@ -638,34 +708,17 @@ export function actionOfPrompt(prompt: string): { text: string; action: A2uiActi
   }
 }
 
-/** The `show-ui` action's input: the envelopes typed, each component's props checked by the host. */
+/**
+ * The `show-ui` action's input: a list of message objects, kept whole. The host checks them with
+ * `surfaceOf`, so every mistake comes back as an A2UI error with its path, and the chat draws the
+ * same messages the host checked.
+ */
 export const SHOW_UI_INPUT = {
   messages: z
-    .array(
-      z.union([
-        z.object({
-          version: z.literal('1.0'),
-          createSurface: z.looseObject({
-            surfaceId: z.string(),
-            catalogId: z.literal(A2UI_CATALOG_ID),
-            components: z.array(z.looseObject({ id: z.string(), component: z.enum(A2UI_COMPONENTS) })).optional(),
-            dataModel: z.record(z.string(), z.unknown()).optional()
-          })
-        }),
-        z.object({
-          version: z.literal('1.0'),
-          updateComponents: z.object({
-            surfaceId: z.string(),
-            components: z.array(z.looseObject({ id: z.string(), component: z.enum(A2UI_COMPONENTS) }))
-          })
-        }),
-        z.object({
-          version: z.literal('1.0'),
-          updateDataModel: z.object({ surfaceId: z.string(), path: z.string().optional(), value: z.unknown() })
-        })
-      ])
-    )
+    .array(z.looseObject({ version: z.literal('1.0') }))
     .min(1)
     .max(LIMITS.messages)
-    .describe('A2UI v1.0 messages for one surface: a createSurface, then optional updates to it.')
+    .describe(
+      'A2UI v1.0 messages for one surface: {"version": "1.0", "createSurface": {surfaceId, catalogId, components, dataModel}}, then optional {"version": "1.0", "updateComponents": {surfaceId, components}} or {"version": "1.0", "updateDataModel": {surfaceId, path, value}}.'
+    )
 }

@@ -49,8 +49,9 @@ export interface CardData {
   card: Card
 }
 
-/** The `data-surface` part: an A2UI surface Claude showed (ADR 0012). */
+/** The `data-surface` part: an A2UI surface Claude showed (ADR 0012), by its tool call's `id`. */
 export interface SurfaceData {
+  id: string
   surface: Surface
 }
 
@@ -210,7 +211,7 @@ export function createConversation(turns: Turn[] = []): Conversation {
       }
       if (row.type === 'card') return { type: 'data-card', data: { card: row.card } satisfies CardData }
       if (row.type === 'surface') {
-        return { type: 'data-surface', data: { surface: row.surface } satisfies SurfaceData }
+        return { type: 'data-surface', data: { id: row.id, surface: row.surface } satisfies SurfaceData }
       }
       return toPart(row.item)
     })

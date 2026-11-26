@@ -66,9 +66,9 @@ export function uiAction(): DesktopAction {
       'Use it when structure helps more than prose: several items, details of one thing, a choice, or a form for the user to fill in. Skip it for a short answer, and do not repeat what it shows in your text. ' +
       `Use "catalogId": "${A2UI_CATALOG_ID}". One component has "id": "root". Ids are identifiers such as "send_button". ` +
       'Children are lists of ids, or a template {"componentId", "path"} drawn once per item of the array at path, where relative paths read from the item. ' +
-      'Any text or value may be a literal, {"@path": "/a/b"} (a JSON Pointer into the data model) or {"@call": fn, "args": {...}} with fn one of required, email, length (min, max), regex (pattern), and, or (values), not. ' +
+      'Any text or value may be a literal, {"@path": "/a/b"} (a JSON Pointer into the data model) or {"@call": fn, "args": {...}} with fn one of required, email, length (min, max), and, or (values), not. ' +
       'Inputs bind "value" to a path, which the user\'s typing updates. Any component may have "@checks": [{"condition", "message"}]; a button whose checks fail is disabled. ' +
-      'A button sends {"event": {"name", "userMessage", "context"}} as the user\'s next message, with the context read from the data model; word userMessage as the user would. A Link goes to an app page or an https page. Nothing here changes data: do that with actions after the user answers. ' +
+      'A button sends its label as the user\'s next message, with {"event": {"name", "userMessage", "context"}} and the context read from the data model, so label it as the user would answer. Each component appears once, under one parent; a template holds no template; a surface draws at most 1000 components counting template rows. A Link goes to an app page or an https page. Nothing here changes data: do that with actions after the user answers. ' +
       'Components (props, ? optional):\n' +
       catalogSignatures(),
     input: z.object(SHOW_UI_INPUT),

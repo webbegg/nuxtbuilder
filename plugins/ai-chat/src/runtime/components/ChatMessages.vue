@@ -71,7 +71,7 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
     <template #content="{ message }">
       <template
         v-for="(part, index) in message.parts"
-        :key="`${message.id}-${index}`"
+        :key="part.type === 'data-surface' ? `surface-${(part.data as SurfaceData).id}` : `${message.id}-${index}`"
       >
         <p
           v-if="part.type === 'text' && message.role === 'user'"

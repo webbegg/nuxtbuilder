@@ -29,15 +29,20 @@ is attack surface, so exposing all of them is out.
   - Input: `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, `RadioGroup`.
   - Action: `Button` (sends an action), `Link` (opens a page, ADR 0011's link rules).
 
-  Its functions are only `required`, `email`, `length`, `regex`, `and`, `or` and `not`, for
-  `@checks`. A `@call` to anything else is refused, so nothing falls back to the agent.
+  Its functions are only `required`, `email`, `length`, `and`, `or` and `not`, for `@checks`. A
+  `@call` to anything else is refused, so nothing falls back to the agent. There is no `regex`: a
+  pattern the model writes can backtrack for minutes in the page, and no check of the pattern
+  rules that out.
 - **A small core of our own, in ai-chat, pure TypeScript.** It validates a batch, applies it to a
   surface, resolves `@path` (JSON Pointer) and `@call`, and builds the `action`. No
   `@a2ui/web_core`.
 - **The host checks the whole batch before anything is drawn.** Envelopes, ids (UAX #31), one
-  `root`, every child id exists, no cycle, the props of each component against the catalog,
-  declared functions only, a safe `regex`. Limits: 100 components, depth 10, 100 rows a template
-  or table draws, 20 KB of data model, bounded strings. On failure the tool result is A2UI's
+  `root`, every child id exists, the props of each component against the catalog, declared
+  functions only. The components form a tree: each one is listed once, under one parent, with no
+  cycle, so checking and drawing stay linear. A template holds no template. Limits: 200 KB of
+  input, 100 components, depth 10, 100 rows a template or table draws, 1000 components drawn
+  counting template rows, 20 KB of data model, values nested 32 deep, bounded strings. A data path
+  grows an array one item at a time, at its end. The check never throws. On failure the tool result is A2UI's
   `VALIDATION_FAILED` errors with their paths, so Claude can fix the call, and the chat draws
   nothing. The renderer checks the batch again before it draws, as in ADR 0011.
 - **The tool's schema stays small.** It types the envelopes and gives each component only `id`
@@ -45,7 +50,8 @@ is attack surface, so exposing all of them is out.
   checks them. A full union of 21 components with recursive dynamic values would be large and
   sent with every request.
 - **A button sends an A2UI `action` as the user's next message.** The message text is the
-  button's `userMessage` (or its label), followed by the action JSON in an `a2ui-action` block.
+  button's label, what the user pressed, followed by the action JSON in an `a2ui-action` block.
+  Its `userMessage`, which the user never saw, travels only inside the action.
   The chat shows the text and a short summary of the values sent. Inputs bind both ways to the
   surface's data model, which stays in the page until an action sends it. A button whose
   `@checks` fail is disabled.
@@ -59,7 +65,8 @@ is attack surface, so exposing all of them is out.
 
 - We implement a stated subset of A2UI v1.0: `createSurface`, `updateComponents` and
   `updateDataModel` within a call, and `action` back. No `deleteSurface`, function RPC,
-  `sendDataModel`, streaming or `Modal`.
+  `sendDataModel`, streaming, `Modal`, `regex` or `@index`. The `@catalogId` and `@metadata`
+  mixins are accepted.
 - What a user types into a surface is lost when the chat reloads, unless an action sent it.
 - Another A2UI agent could target this renderer through our catalog id.
 - Later: updating an earlier surface from a later call; plugins adding catalog components (a

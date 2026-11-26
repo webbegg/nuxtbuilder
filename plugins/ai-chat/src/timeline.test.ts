@@ -314,6 +314,19 @@ describe('the timeline in the conversation messages', () => {
     return conversation.messages()[1]!.parts
   }
 
+  it('gives a surface its tool call id, so the chat keeps it mounted as the turn folds', () => {
+    const input = {
+      messages: [
+        { version: '1.0', createSurface: { surfaceId: 'day', catalogId: A2UI_CATALOG_ID, components: [{ id: 'root', component: 'Text', text: 'Hi' }] } }
+      ]
+    }
+    const parts = partsOf([
+      { type: 'tool-start', item: { id: 'u1', kind: 'tool', name: SHOW_UI_TOOL, input, status: 'running' } },
+      { type: 'tool-end', id: 'u1', status: 'done', output: '{}' }
+    ])
+    expect(parts).toContainEqual({ type: 'data-surface', data: { id: 'u1', surface: expect.objectContaining({ surfaceId: 'day' }) } })
+  })
+
   it('shows a message a button sent as its text, then the action it carries', () => {
     const action: A2uiAction = {
       version: '1.0',

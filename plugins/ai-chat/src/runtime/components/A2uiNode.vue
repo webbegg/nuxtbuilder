@@ -232,7 +232,7 @@ const layoutClass = computed(() => [GAPS[String(prop('gap'))] ?? 'gap-2', ALIGN[
               :key="column.key"
               class="max-w-64 truncate px-2.5 py-1.5"
             >
-              {{ text(row[column.key]) }}
+              {{ text(Object.hasOwn(row, column.key) ? row[column.key] : undefined) }}
             </td>
           </tr>
         </tbody>
@@ -288,24 +288,27 @@ const layoutClass = computed(() => [GAPS[String(prop('gap'))] ?? 'gap-2', ALIGN[
       />
     </UFormField>
 
-    <UCheckbox
-      v-else-if="node.component === 'Checkbox'"
-      v-model="bound as boolean"
-      :label="textOf('label')"
-    />
-
-    <USwitch
-      v-else-if="node.component === 'Switch'"
-      v-model="bound as boolean"
-      :label="textOf('label')"
-    />
-
-    <URadioGroup
-      v-else-if="node.component === 'RadioGroup'"
-      v-model="bound as string"
-      :legend="textOf('label')"
-      :items="prop<Array<{ label: string; value: string }>>('items') ?? []"
-    />
+    <UFormField
+      v-else-if="node.component === 'Checkbox' || node.component === 'Switch' || node.component === 'RadioGroup'"
+      :error="fieldError"
+    >
+      <UCheckbox
+        v-if="node.component === 'Checkbox'"
+        v-model="bound as boolean"
+        :label="textOf('label')"
+      />
+      <USwitch
+        v-else-if="node.component === 'Switch'"
+        v-model="bound as boolean"
+        :label="textOf('label')"
+      />
+      <URadioGroup
+        v-else
+        v-model="bound as string"
+        :legend="textOf('label')"
+        :items="prop<Array<{ label: string; value: string }>>('items') ?? []"
+      />
+    </UFormField>
 
     <UButton
       v-else-if="node.component === 'Button'"

@@ -136,6 +136,16 @@ const STATUS_ICONS: Record<ToolStatus, string> = {
 /** The icon of a tool call in `status`. */
 export const toolStatusIcon = (status: ToolStatus): string => STATUS_ICONS[status]
 
+// The check of each `show-ui` input, by the input: the timeline is rebuilt on every event, and a
+// surface keeps its identity between builds.
+const checked = new WeakMap<object, ReturnType<typeof surfaceOf>>()
+function checkedSurface(input: unknown): ReturnType<typeof surfaceOf> {
+  if (typeof input !== 'object' || input === null) return surfaceOf(input)
+  let result = checked.get(input)
+  if (!result) checked.set(input, (result = surfaceOf(input)))
+  return result
+}
+
 /**
  * The row `item` draws when it is a `show-ui` call with a surface the catalog takes, or a
  * `show-card` call with a card, running or done: a call that failed or was stopped showed the
@@ -144,7 +154,7 @@ export const toolStatusIcon = (status: ToolStatus): string => STATUS_ICONS[statu
 function visualOf(item: TurnItem): TimelineRow | undefined {
   if (item.kind !== 'tool' || (item.status !== 'running' && item.status !== 'done')) return undefined
   if (item.name === SHOW_UI_TOOL) {
-    const result = surfaceOf(item.input)
+    const result = checkedSurface(item.input)
     return 'surface' in result ? { type: 'surface', id: item.id, surface: result.surface } : undefined
   }
   const card = item.name === SHOW_CARD_TOOL ? cardOf(item.input) : undefined
