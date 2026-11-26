@@ -23,17 +23,27 @@ afterEach(() => {
 function appRoot(
   options: {
     manifest?: boolean
+    /** A generated file left out, as from a `nuxt prepare` of an older version. */
+    without?: string
     dependencies?: Record<string, string>
     /** Content of `electron-builder.yml`; `null` writes none. */
     builderConfig?: string | null
   } = {}
 ): string {
-  const { manifest = true, dependencies, builderConfig = 'appId: com.acme.notes\n' } = options
+  const {
+    manifest = true,
+    without,
+    dependencies,
+    builderConfig = 'appId: com.acme.notes\n'
+  } = options
   const root = mkdtempSync(join(tmpdir(), 'desktop-config-'))
   dirs.push(root)
   if (manifest) {
     mkdirSync(join(root, '.nuxt', 'desktop'), { recursive: true })
-    writeFileSync(join(root, '.nuxt', 'desktop', 'main-contributions.mjs'), 'export default []\n')
+    for (const file of ['main-contributions.mjs', 'app-config.mjs', 'channels.mjs', 'shell.mjs']) {
+      if (file !== without)
+        writeFileSync(join(root, '.nuxt', 'desktop', file), 'export default []\n')
+    }
   }
   if (dependencies) writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }))
   if (builderConfig !== null) writeFileSync(join(root, 'electron-builder.yml'), builderConfig)
@@ -69,6 +79,17 @@ describe('assertManifestExists', () => {
       new RegExp(`main-contributions\\.mjs.*nuxt prepare.*${root.replace(/[\\/]/g, '.')}`, 's')
     )
   })
+
+  // An app prepared by an older version lacks the files added since, such as shell.mjs.
+  it.each(['shell.mjs', 'channels.mjs', 'app-config.mjs'])(
+    'tells the developer to run nuxt prepare when %s is missing',
+    (file) => {
+      const root = appRoot({ without: file })
+      expect(() => assertManifestExists(root)).toThrow(
+        new RegExp(`${file.replace('.', '\\.')}.*nuxt prepare`, 's')
+      )
+    }
+  )
 })
 
 describe('externalizeExclude', () => {

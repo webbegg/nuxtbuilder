@@ -2,6 +2,8 @@ import { isPluginPagePath } from '@nuxtbuilder/kit/main'
 
 /** The slice of a window's `webContents` a push needs. */
 export interface PushTargetLike {
+  /** The page's id (Electron's `webContents.id`), unique among open windows. */
+  readonly id: number
   isDestroyed(): boolean
   /** The URL of the page the window shows now (Electron's `webContents.getURL`). */
   getURL(): string
@@ -50,17 +52,21 @@ export function createPluginPush({
         const url = target.getURL()
         const reaches =
           showsPluginPage(url, origin, pluginId) ||
-          (target === panelWindow && onOrigin(url, origin))
+          (target.id === panelWindow?.id && onOrigin(url, origin))
         if (reaches) target.send(channel, data)
       }
     }
   }
 }
 
-/** Whether `url` is a page served by `origin`. */
+/**
+ * Whether `url` is a page served by `origin`. A `blob:` URL the origin created reports that
+ * origin too, but is not one of its pages.
+ */
 function onOrigin(url: string, origin: string): boolean {
   try {
-    return new URL(url).origin === origin
+    const parsed = new URL(url)
+    return parsed.origin === origin && parsed.href.startsWith(`${origin}/`)
   } catch {
     return false
   }

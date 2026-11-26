@@ -191,9 +191,10 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
   `main` and `preload` options to build your own.
 - The factory is TypeScript source (`src/vite/index.mts`). electron-vite does not bundle it into the
   config, so Node loads it directly: use Node 22.18 or newer (native type stripping).
-- `#desktop/main-contributions` and `#desktop/app-config` (main) and `#desktop/channels` (preload)
-  resolve to the generated `main-contributions.mjs`, `app-config.mjs` and `channels.mjs`. The build
-  fails with a hint to run `nuxt prepare` when the manifest is missing.
+- `#desktop/main-contributions` and `#desktop/app-config` (main), `#desktop/channels` (preload) and
+  `#desktop/shell` (both) resolve to the generated `main-contributions.mjs`, `app-config.mjs`,
+  `channels.mjs` and `shell.mjs`. The build fails with a hint to run `nuxt prepare` when any of them
+  is missing, as after upgrading an app prepared by an older version.
 - The main build gets the app's own app ID, read from the top-level `appId` of the project's
   `electron-builder.yml` (pass the `appId` option to override it). The host registers it with the OS
   at startup (Windows app user model id: login-item naming, notifications, taskbar grouping). The

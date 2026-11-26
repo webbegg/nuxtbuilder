@@ -22,13 +22,21 @@ subscribe to the plugin's channels. A panel showing a reply on `/notes` would ge
 
 ## Consequences
 
-- Any page in the main window can now listen on the panel plugin's channels. Plugins' renderer
-  code already shares one page and one JavaScript realm, so the page rule never isolated plugins
-  from each other there: it kept pushes from reaching pages that had no use for them. This
-  exception follows where the panel is.
-- What the panel plugin pushes may be read by code on any page, so it must not push what it would
-  not show in the panel.
-- Alert windows are not the main window. They still get the panel plugin's pushes only on its own
-  pages.
+- We knowingly drop a filter for the panel plugin. Any code in the main window, on any page and
+  from any plugin, can now listen on its channels and read what it pushes. For ai-chat that is
+  the streamed replies, and later the turns that carry the page's context (ADR 0007).
+  - The page rule was a delivery filter in both main and preload. It was not a wall between
+    plugins: their renderer code already shares one page and one JavaScript realm, so any of
+    them could reach another's page state, its IPC calls (which have no page rule) and the DOM.
+  - The exception cannot be narrowed to the panel component, because the preload sees only the
+    page, not which component subscribes.
+- The panel plugin must not push what it would not show in the panel.
+- Alert windows are not the main window, so main still sends them the panel plugin's pushes only
+  on its own pages. They load the same preload, so another plugin's alert page can subscribe to
+  the panel plugin's channels without an error, but nothing arrives there.
+- A `blob:` URL the origin created reports the same origin but is not one of its pages, so the
+  main window gets nothing while showing one.
 - The owner is fixed at build time, as the panel is. A packaged app cannot be pointed at another
   plugin at runtime.
+- An app prepared by an older version has no `shell.mjs`. Its Electron build stops with the hint to
+  run `nuxt prepare` again.

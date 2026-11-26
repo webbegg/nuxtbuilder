@@ -3,11 +3,18 @@ import { createPluginPush, type PushTargetLike } from './plugin-push'
 
 const ORIGIN = 'http://127.0.0.1:4000'
 
+let nextId = 1
 function page(
   url: string,
-  destroyed = false
+  destroyed = false,
+  id = nextId++
 ): PushTargetLike & { send: Mock<PushTargetLike['send']> } {
-  return { isDestroyed: () => destroyed, getURL: () => url, send: vi.fn<PushTargetLike['send']>() }
+  return {
+    id,
+    isDestroyed: () => destroyed,
+    getURL: () => url,
+    send: vi.fn<PushTargetLike['send']>()
+  }
 }
 
 describe('createPluginPush', () => {
@@ -102,6 +109,16 @@ describe('createPluginPush, for the plugin that owns the assistant panel', () =>
     }
   )
 
+  // Electron may hand out another wrapper for the same page: what counts is the page's id.
+  it('knows the main window by its id, not by the object', () => {
+    const main = page(`${ORIGIN}/notes`)
+    const sameMain = { ...page('ignored', false, main.id), getURL: main.getURL }
+    const other = page(`${ORIGIN}/notes`)
+    withPanel(sameMain, [main, other]).forPlugin('chat')('plugin:chat:event', 1)
+    expect(main.send).toHaveBeenCalledOnce()
+    expect(other.send).not.toHaveBeenCalled()
+  })
+
   it('sends once to the main window showing its own page', () => {
     const main = page(`${ORIGIN}/chat`)
     withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)
@@ -129,7 +146,9 @@ describe('createPluginPush, for the plugin that owns the assistant panel', () =>
     ['a remote site', 'https://example.com/notes'],
     ['a blank page', 'about:blank'],
     ['no URL yet', ''],
-    ['a file URL', 'file:///notes']
+    ['a file URL', 'file:///notes'],
+    // Its origin reads as the app's, but it is not a page the app serves.
+    ['a blob URL of the origin', `blob:${ORIGIN}/0b6c2f`]
   ])('never sends to the main window showing %s', (_name, url) => {
     const main = page(url)
     withPanel(main, [main]).forPlugin('chat')('plugin:chat:event', 1)

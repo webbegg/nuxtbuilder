@@ -94,7 +94,7 @@ function build(options: {
           `const a = desktopAliases(${JSON.stringify(appRoot)})\n` +
           `export default {\n` +
           `  main: { resolve: { alias: { '#desktop/main-contributions': a['#desktop/main-contributions'] } } },\n` +
-          `  preload: { resolve: { alias: { '#desktop/channels': a['#desktop/channels'] } } }\n` +
+          `  preload: { resolve: { alias: { '#desktop/channels': a['#desktop/channels'], '#desktop/shell': a['#desktop/shell'] } } }\n` +
           `}\n`
   )
   const result = spawnSync(bin, ['build', '--config', config, '--outDir', join(out, 'out')], {

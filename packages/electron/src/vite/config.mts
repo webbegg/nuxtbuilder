@@ -70,6 +70,15 @@ export function assertManifestExists(appRoot: string, exists = existsSync): void
         `Run \`nuxt prepare\` (or \`nuxt build\`) in ${appRoot} first.`
     )
   }
+  // The other generated files the build imports; an older `nuxt prepare` may lack the newer ones.
+  for (const file of Object.values(desktopAliases(appRoot))) {
+    if (!exists(file)) {
+      throw new Error(
+        `Cannot find the generated desktop file ${file}. ` +
+          `Run \`nuxt prepare\` (or \`nuxt build\`) in ${appRoot} again to regenerate it.`
+      )
+    }
+  }
 }
 
 /**
