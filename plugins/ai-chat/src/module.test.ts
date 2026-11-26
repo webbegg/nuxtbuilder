@@ -55,11 +55,11 @@ describe('ai-chat plugin module', () => {
     expect(exists(pages[0]!.file)).toBe(true)
   })
 
-  it('adds no chat page with `page: false`, keeping the Settings section', async () => {
+  it('adds no chat page with `page: false`, keeping the Settings page', async () => {
     await aiChat({ page: false }, nuxt)
 
     expect(kit.extendPages).not.toHaveBeenCalled()
-    expect(await collect('desktop:general-settings-sections')).toHaveLength(1)
+    expect(await collect('desktop:settings-pages')).toHaveLength(1)
     expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:nav-items')
   })
 
@@ -71,14 +71,20 @@ describe('ai-chat plugin module', () => {
     ])
   })
 
-  it('adds a Settings → General section backed by a component file that exists', async () => {
+  it('adds its own Settings page, Claude, backed by a component file that exists', async () => {
     await aiChat({}, nuxt)
 
-    const sections = await collect<{ id: string; component: string }>(
-      'desktop:general-settings-sections'
-    )
-    expect(sections).toEqual([{ id: 'ai-chat', component: expect.stringMatching(/\.vue$/) }])
-    expect(exists(sections[0]!.component)).toBe(true)
+    const pages = await collect<{ id: string; component: string }>('desktop:settings-pages')
+    expect(pages).toEqual([
+      {
+        id: 'ai-chat',
+        label: 'Claude',
+        icon: 'i-lucide-message-circle',
+        component: expect.stringMatching(/SettingsPage\.vue$/)
+      }
+    ])
+    expect(exists(pages[0]!.component)).toBe(true)
+    expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:general-settings-sections')
   })
 
   it('contributes a main module that exists, with the API key, chat, ask, history, link, approval, mention and branch channels', async () => {

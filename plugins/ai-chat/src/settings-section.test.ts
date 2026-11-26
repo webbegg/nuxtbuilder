@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const section = readFileSync(
-  new URL('./runtime/settings/GeneralSection.vue', import.meta.url),
+  new URL('./runtime/settings/SettingsPage.vue', import.meta.url),
   'utf8'
 )
 const template = section.slice(section.indexOf('<template>'))

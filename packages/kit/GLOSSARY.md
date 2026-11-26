@@ -53,6 +53,11 @@ A link to one of the plugin's pages, added with `ctx.addNavItem`: an entry in th
 (when the app turns the sidebar shell on) and a "Go to" command in the command palette.
 _Avoid_: Menu item (the application menu is the host's), sidebar link, route entry
 
+**Settings page**:
+A plugin's own section of the Settings modal, added with `ctx.addSettingsPage` and named after
+the plugin. A **Settings section** (`ctx.addSettingsSection`) is a block inside a built-in one.
+_Avoid_: Plugin settings tab, settings panel
+
 **Alert page**:
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.

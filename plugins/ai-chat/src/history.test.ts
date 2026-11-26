@@ -131,7 +131,7 @@ describe('transcript turns', () => {
             id: 'a1',
             kind: 'error',
             text:
-              'Anthropic refused the API key. Check it in Settings → General. ' +
+              'Anthropic refused the API key. Check it in Settings → Claude. ' +
               '(Invalid API key · Fix external API key)'
           }
         ]
