@@ -473,3 +473,24 @@ describe('jira open channel', () => {
     expect(ctx.openedUrls).toEqual([])
   })
 })
+
+describe('jira actions for the assistant', () => {
+  it('lists the open tickets and the recent comments, read-only, as the channels do', async () => {
+    const { ctx, call } = await setup()
+    await call('plugin:jira:connect', CONNECT)
+
+    expect([...ctx.actions.values()].map(({ name, readOnly }) => [name, readOnly])).toEqual([
+      ['tickets', true],
+      ['comments', true]
+    ])
+    expect(await ctx.runAction('tickets', {})).toEqual(await call('plugin:jira:tickets'))
+    expect(await ctx.runAction('comments', {})).toEqual(await call('plugin:jira:comments'))
+  })
+
+  it('never answers the token', async () => {
+    const { ctx, call } = await setup()
+    await call('plugin:jira:connect', CONNECT)
+    const answers = [await ctx.runAction('tickets', {}), await ctx.runAction('comments', {})]
+    expect(JSON.stringify(answers)).not.toContain(TOKEN)
+  })
+})

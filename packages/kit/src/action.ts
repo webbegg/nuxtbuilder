@@ -38,9 +38,17 @@ export interface DesktopAction<T = unknown> {
   /**
    * Does the work, in the main process, with the input already checked. What it returns, or
    * resolves with, must survive `JSON.stringify`; it goes to the model as the action's result. A
-   * throw tells the model the action failed, with the error's message.
+   * throw tells the model the action failed, with the error's message. `context.signal` aborts when
+   * the caller stops waiting, such as the user stopping the assistant's reply: pass it to `fetch`
+   * and the like, so the work stops too.
    */
-  run(input: T): unknown
+  run(input: T, context: DesktopActionRun): unknown
+}
+
+/** What `run` gets besides its input. */
+export interface DesktopActionRun {
+  /** Aborts when the caller stops waiting for the result. */
+  signal: AbortSignal
 }
 
 /**
@@ -130,11 +138,17 @@ export function inputProblem(result: DesktopActionParse<unknown>): string | unde
  * Runs `action` with `input` once its schema accepts it; rejects with the fields it refused,
  * naming the action as `label`. What the host's `runAction` and the fake context do.
  */
-export async function runDesktopAction(action: DesktopAction, input: unknown, label: string): Promise<unknown> {
+export async function runDesktopAction(
+  action: DesktopAction,
+  input: unknown,
+  label: string,
+  signal: AbortSignal = new AbortController().signal
+): Promise<unknown> {
+  if (signal.aborted) throw new Error(`The action "${label}" was stopped before it ran.`)
   const parsed = action.input.safeParse(input)
   const problem = inputProblem(parsed)
   if (problem !== undefined) throw new Error(`Invalid input for the action "${label}": ${problem}`)
-  return await action.run((parsed as { data: unknown }).data)
+  return await action.run((parsed as { data: unknown }).data, { signal })
 }
 
 /** An action as the assistant panel's plugin sees it (`DesktopAssistant.actions`). */
@@ -171,8 +185,9 @@ export interface DesktopAssistant {
   /**
    * Runs the action `id` with `input`, checked against its schema; resolves with what it returns.
    * Rejects for an unknown id, for input the schema refuses, and when the action throws.
+   * `options.signal` reaches the action's `run`, to stop its work; an aborted one runs nothing.
    */
-  runAction(id: string, input: unknown): Promise<unknown>
+  runAction(id: string, input: unknown, options?: { signal?: AbortSignal }): Promise<unknown>
   /** The app's nav items, in order. */
   pages: readonly DesktopAppPage[]
   /** The ids of the Settings sections, built-in ones first. */

@@ -64,7 +64,7 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
    * Runs the added action `name` with `input` checked against its schema, as the host's
    * `assistant.runAction` does; rejects for an unknown name or a refused input.
    */
-  runAction(name: string, input: unknown): Promise<unknown>
+  runAction(name: string, input: unknown, options?: { signal?: AbortSignal }): Promise<unknown>
 }
 
 /** What `fakeDesktopMainContext` starts from, besides the members it replaces. */
@@ -158,10 +158,10 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       }
       ctx.actions.set(action.name, action)
     },
-    runAction: (name, input) => {
+    runAction: (name, input, { signal } = {}) => {
       const action = ctx.actions.get(name)
       if (!action) return Promise.reject(new Error(`The plugin added no action "${name}".`))
-      return runDesktopAction(action, input, name)
+      return runDesktopAction(action, input, name, signal)
     },
     handle: (channel, handler) => void ctx.handlers.set(channel, handler),
     push: (channel, data) => void ctx.pushed.push({ channel, data: structuredClone(data) }),

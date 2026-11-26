@@ -112,6 +112,15 @@ Google's special events (out of office, working location, focus time).
 - Pushes reach only the plugin's own pages (`/google-calendar/...`), so the component reads by
   invoke: on mount, on window focus and every 30 seconds, which also moves the marks along.
 
+## Actions for the assistant
+
+The assistant panel's chat can run these (kit ADR 0009). They only read, so they run without an
+approval card.
+
+| Action | What it answers |
+| --- | --- |
+| `agenda` | Today's agenda (the default), or tomorrow's with `{ day: 'tomorrow' }` |
+
 ## Timing
 
 Alert times come from the meetings' absolute start times (UTC) minus 60 seconds, never from a

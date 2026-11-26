@@ -56,6 +56,16 @@ Your open GitHub pull requests, from the GitHub CLI, for an app page such as Ind
 | `plugin:github:notification-settings` | `{ newPullRequests, repositories: [{ repo, newPullRequests, reviewRequests }], available }`; `available` while `gh` is signed in |
 | `plugin:github:set-notification-settings` | saves `{ newPullRequests, repositories }`, answers as above |
 
+## Actions for the assistant
+
+The assistant panel's chat can run these (kit ADR 0009). They only read, so they run without an
+approval card.
+
+| Action | What it answers |
+| --- | --- |
+| `pull-requests` | The pull requests to review and the user's own, as the `pull-requests` channel answers |
+| `notifications` | The unread notifications, as the `unread` channel answers |
+
 ## Tests
 
 `pnpm --filter @nuxtbuilder/plugin-github test`: the parser and grouping, the unread notification

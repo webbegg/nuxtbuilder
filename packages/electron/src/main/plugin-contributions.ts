@@ -228,10 +228,10 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         readOnly: action.readOnly === true,
         input: action.input
       })),
-    runAction: async (id, input) => {
+    runAction: async (id, input, { signal } = {}) => {
       const entry = actions.get(id)
       if (!entry) throw new Error(`The app has no action ${JSON.stringify(id)}.`)
-      return runDesktopAction(entry.action, input, id)
+      return runDesktopAction(entry.action, input, id, signal)
     },
     pages: Object.freeze(assistantHost.pages.map((page) => Object.freeze({ ...page }))),
     settingsSections: Object.freeze([...assistantHost.settingsSections]),
@@ -293,7 +293,15 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       if (state.actions.has(action.name)) {
         throw new PluginContributionError(`Plugin "${id}" added the action "${action.name}" twice.`)
       }
-      state.actions.set(action.name, action)
+      // The schema as read now, frozen: `assistant.actions()` hands it to the panel's plugin, which
+      // must not be able to swap the `safeParse` that `runAction` checks input with, nor a field of
+      // the shape that Zod checks with (it gets a frozen copy; the field schemas stay shared).
+      const { shape, safeParse } = action.input
+      const input = Object.freeze({
+        shape: Object.freeze({ ...shape }),
+        safeParse: safeParse.bind(action.input)
+      })
+      state.actions.set(action.name, Object.freeze({ ...action, input }))
     }
     const hook =
       (name: 'onStart' | 'onStop' | 'onResume' | 'onClockChange', into: DesktopLifecycleHook[]) =>

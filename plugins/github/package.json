@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nuxtbuilder/kit": "workspace:*"
+    "@nuxtbuilder/kit": "workspace:*",
+    "zod": "4.6.5"
   },
   "peerDependencies": {
     "nuxt": "^4.1.0"

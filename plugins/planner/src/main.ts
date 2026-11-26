@@ -1,6 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { defineDesktopMain } from '@nuxtbuilder/kit/main'
+import { z } from 'zod'
+import { defineAction, defineDesktopMain } from '@nuxtbuilder/kit/main'
 import { PLANNER_CHANNELS, parsePlacements, since, type Placements } from './planner'
 
 // Runs in the Electron main process. The placements live in `placements.json` in the plugin's data
@@ -14,7 +15,7 @@ export interface PlannerMainDeps {
 const startOfLocalDay = (at: number) => new Date(at).setHours(0, 0, 0, 0)
 
 export const createPlannerMain = ({ now }: PlannerMainDeps) =>
-  defineDesktopMain(({ handle, dataDirectory }) => {
+  defineDesktopMain(({ handle, dataDirectory, addAction }) => {
     const file = join(dataDirectory, 'placements.json')
     const current = (placements: Placements) => since(placements, startOfLocalDay(now()))
 
@@ -47,6 +48,26 @@ export const createPlannerMain = ({ now }: PlannerMainDeps) =>
       await write(placements)
       return placements
     })
+
+    // The plan for the assistant (kit ADR 0009): each spot with its times and tasks, earliest first.
+    addAction(
+      defineAction({
+        name: 'plan',
+        title: 'Read my day plan',
+        description:
+          'The tasks (Jira tickets, GitHub pull requests) the user placed on the free spots of today and later days, earliest spot first, with ISO start and end times.',
+        input: z.object({}),
+        readOnly: true,
+        run: async () =>
+          Object.values(await read())
+            .sort((a, b) => a.start - b.start)
+            .map(({ start, end, tasks }) => ({
+              start: new Date(start).toISOString(),
+              end: new Date(end).toISOString(),
+              tasks: tasks.map(({ source, label, title }) => ({ source, label, title }))
+            }))
+      })
+    )
   })
 
 export default createPlannerMain({ now: Date.now })

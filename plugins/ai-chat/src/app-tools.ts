@@ -54,10 +54,17 @@ export function appToolResult(value: unknown): AppToolResult {
   return { content: [{ type: 'text', text }] }
 }
 
-/** One tool per action of `actions`, each run through `assistant`, which checks its input. */
+const STOPPED = 'The user stopped the reply.'
+
+/**
+ * One tool per action of `actions`, each run through `assistant`, which checks its input. `signal`
+ * is the turn's: once it aborts, a call answers at once that the user stopped, and the action's own
+ * `run` gets the same signal to stop its work.
+ */
 export function appToolDefinitions(
   assistant: Pick<DesktopAssistant, 'runAction'>,
-  actions: readonly DesktopActionInfo[]
+  actions: readonly DesktopActionInfo[],
+  signal: AbortSignal = new AbortController().signal
 ): SdkMcpToolDefinition[] {
   return actions.map((action) =>
     tool(
@@ -66,10 +73,19 @@ export function appToolDefinitions(
       // The host checks the input with the same schema's `safeParse`.
       action.input.shape as AnyZodRawShape,
       async (args) => {
+        if (signal.aborted) return failure(STOPPED)
+        let onAbort = () => {}
+        const stopped = new Promise<AppToolResult>((resolve) => {
+          onAbort = () => resolve(failure(STOPPED))
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
         try {
-          return appToolResult(await assistant.runAction(action.id, args))
+          const ran = assistant.runAction(action.id, args, { signal }).then(appToolResult)
+          return await Promise.race([ran, stopped])
         } catch (error) {
           return failure(errorMessage(error))
+        } finally {
+          signal.removeEventListener('abort', onAbort)
         }
       },
       { annotations: { readOnlyHint: action.readOnly, ...(action.title !== undefined && { title: action.title }) } }
@@ -87,13 +103,13 @@ export interface AppToolSet {
  * The `app` server for a turn, built from the actions the plugins added; `undefined` when there
  * are none. Each turn gets its own server: an SDK server instance serves one query.
  */
-export function appToolSet(assistant: DesktopAssistant): AppToolSet | undefined {
+export function appToolSet(assistant: DesktopAssistant, signal?: AbortSignal): AppToolSet | undefined {
   const actions = assistant.actions()
   if (actions.length === 0) return undefined
   const server = createSdkMcpServer({
     name: APP_SERVER,
     instructions: APP_INSTRUCTIONS,
-    tools: appToolDefinitions(assistant, actions)
+    tools: appToolDefinitions(assistant, actions, signal)
   })
   return { server, actions }
 }

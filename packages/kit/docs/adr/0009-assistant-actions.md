@@ -21,7 +21,8 @@ main code is also there, but plugins cannot reach each other's handlers.
 - A plugin's main module adds actions while it registers: `ctx.addAction(defineAction({ name,
   title?, description, input, readOnly?, run }))`.
   - `input` is a schema object with `shape` and `safeParse`, such as a Zod `z.object(...)`. The
-    kit does not depend on Zod. `run` gets the parsed input, typed from the schema.
+    kit does not depend on Zod. `run` gets the parsed input, typed from the schema, and a
+    `signal` that aborts when the caller stops waiting (the user stopped the reply).
   - `name` follows the channel name rule. The action's id is `<plugin id>__<name>`, at most 54
     characters, so it stays a valid tool name under an MCP server prefix (`mcp__app__`).
   - `readOnly: true` says the action changes nothing. Leaving it out means it changes something.
@@ -32,7 +33,8 @@ main code is also there, but plugins cannot reach each other's handlers.
   `undefined`. It has:
   - `actions()`: every registered action's id, plugin, name, title, description, `readOnly` and
     input schema.
-  - `runAction(id, input)`: checks the input against the schema, then runs the action.
+  - `runAction(id, input, { signal }?)`: checks the input against the schema, then runs the
+    action with the signal.
   - `pages`: the app's nav items, as `{ label, path }`.
   - `settingsSections`: the ids of the Settings sections.
   - `open(link)`: shows a page, or Settings, in the main window as a deep link would (ADR 0003).

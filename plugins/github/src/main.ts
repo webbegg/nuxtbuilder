@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import {
+  defineAction,
   defineDesktopMain,
   errorMessage,
   nodeTimers,
@@ -83,7 +85,7 @@ export interface GithubMainDependencies {
  * and the pull requests the new pull request check has seen.
  */
 export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: GithubMainDependencies): DesktopMainRegister =>
-  defineDesktopMain(({ handle, onStart, onStop, onResume, storage, openExternal, notify }) => {
+  defineDesktopMain(({ handle, onStart, onStop, onResume, storage, openExternal, notify, addAction }) => {
     /** The CLI's JSON answer to `args`; `undefined` when it is not installed. */
     async function ghJson(args: readonly string[], action: string): Promise<unknown> {
       const program = await gh.find()
@@ -101,12 +103,14 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
       }
     }
 
-    handle(GITHUB_CHANNELS.pullRequests, async (): Promise<PullRequestList> => {
+    async function pullRequests(): Promise<PullRequestList> {
       const answer = await ghJson(GH_ARGS, 'list your pull requests')
       return answer === undefined ? { source: 'none' } : { source: 'gh', ...pullRequestsFrom(answer) }
-    })
+    }
 
-    handle(GITHUB_CHANNELS.unread, async (): Promise<GithubUnreadList> => {
+    handle(GITHUB_CHANNELS.pullRequests, () => pullRequests())
+
+    async function unread(): Promise<GithubUnreadList> {
       const answer = await ghJson(GH_UNREAD_ARGS, 'list your unread notifications')
       if (answer === undefined) return { source: 'none' }
       const entries = unreadEntriesFrom(answer)
@@ -124,7 +128,33 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
         })
       )
       return { source: 'gh', notifications }
-    })
+    }
+
+    handle(GITHUB_CHANNELS.unread, () => unread())
+
+    // The same reads for the assistant (kit ADR 0009). They never write to GitHub.
+    addAction(
+      defineAction({
+        name: 'pull-requests',
+        title: 'List my pull requests',
+        description:
+          'The open GitHub pull requests waiting for the user\'s review (toReview) and the user\'s own (mine): repo, number, title, author, review state, checks and URL. `source` is none when the GitHub CLI is not installed.',
+        input: z.object({}),
+        readOnly: true,
+        run: () => pullRequests()
+      })
+    )
+    addAction(
+      defineAction({
+        name: 'notifications',
+        title: 'Read my unread GitHub notifications',
+        description:
+          'The user\'s unread GitHub notifications, newest first, with the latest comment\'s text for the newest ones about a comment.',
+        input: z.object({}),
+        readOnly: true,
+        run: () => unread()
+      })
+    )
 
     handle(GITHUB_CHANNELS.open, async (_event, url) => {
       if (!isPullRequestUrl(url)) throw refusal('open the pull request', 'that is not a GitHub pull request URL.')

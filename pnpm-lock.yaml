@@ -544,6 +544,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -572,6 +575,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -628,6 +634,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -656,6 +665,9 @@ importers:
       '@nuxtbuilder/kit':
         specifier: workspace:*
         version: link:../../packages/kit
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1

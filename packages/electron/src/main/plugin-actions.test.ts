@@ -92,7 +92,8 @@ describe('plugin actions', () => {
       { id: 'github__pulls', pluginId: 'github', name: 'pulls', title: undefined, readOnly: true }
     ])
     expect(list[0]!.description).toBe('Does tickets.')
-    expect(list[0]!.input).toBe(keyInput)
+    expect(list[0]!.input.shape).toEqual(keyInput.shape)
+    expect(Object.isFrozen(list[0]!.input)).toBe(true)
   })
 
   it('gives no plugin an assistant when the app has no panel', async () => {
@@ -111,11 +112,45 @@ describe('plugin actions', () => {
     await expect(assistant.runAction('jira__open', { key: 'A-1', extra: 1 })).resolves.toEqual({
       key: 'A-1'
     })
-    expect(run).toHaveBeenCalledWith({ key: 'A-1' })
+    expect(run).toHaveBeenCalledWith({ key: 'A-1' }, { signal: expect.any(AbortSignal) })
     await expect(assistant.runAction('jira__open', { key: 2 })).rejects.toThrow(
       'Invalid input for the action "jira__open": key: Expected a string'
     )
     expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('lists each schema read-only, so the panel’s plugin cannot loosen another plugin’s checks', async () => {
+    const run = vi.fn()
+    const shape = { key: {} }
+    const contexts = await register({
+      chat: () => {},
+      jira: ({ addAction }) => addAction(action('open', { input: { ...keyInput, shape }, run }))
+    })
+    const assistant = contexts.get('chat')!.assistant!
+    const [listed] = assistant.actions()
+
+    // Zod checks with the fields of its own shape: the listed one is a frozen copy.
+    expect(() => {
+      ;(listed!.input.shape as Record<string, unknown>).key = 'anything'
+    }).toThrow(TypeError)
+    expect(shape.key).toEqual({})
+
+    expect(() => {
+      ;(listed!.input as { safeParse: unknown }).safeParse = () => ({ success: true, data: {} })
+    }).toThrow(TypeError)
+    await expect(assistant.runAction('jira__open', { key: 2 })).rejects.toThrow(/Invalid input/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('passes the caller’s signal on to the action', async () => {
+    const run = vi.fn()
+    const contexts = await register({
+      chat: () => {},
+      jira: ({ addAction }) => addAction(action('open', { run }))
+    })
+    const { signal } = new AbortController()
+    await contexts.get('chat')!.assistant!.runAction('jira__open', { key: 'A-1' }, { signal })
+    expect(run).toHaveBeenCalledWith({ key: 'A-1' }, { signal })
   })
 
   it('rejects an unknown action id, and passes on what the action throws', async () => {
@@ -171,7 +206,12 @@ describe('plugin actions', () => {
       }
     }
     const contexts = await register({ chat: () => {}, jira: ({ addAction }) => addAction(tricky) })
-    expect(contexts.get('chat')!.assistant!.actions().map(({ id }) => id)).toEqual(['jira__ok'])
+    expect(
+      contexts
+        .get('chat')!
+        .assistant!.actions()
+        .map(({ id }) => id)
+    ).toEqual(['jira__ok'])
   })
 
   it('hands the app’s pages and Settings sections to the assistant', async () => {

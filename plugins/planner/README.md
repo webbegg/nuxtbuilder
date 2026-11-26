@@ -37,6 +37,15 @@ Plans Jira tickets and GitHub pull requests on the free time of the day.
 | `plugin:planner:placements` | the placements of today on: `{ [spot key]: { start, end, tasks } }` |
 | `plugin:planner:save` | stores the placements sent, all of them, and answers with what it stored (malformed spots and tasks, extra tasks and days already over dropped) |
 
+## Actions for the assistant
+
+The assistant panel's chat can run these (kit ADR 0009). They only read, so they run without an
+approval card.
+
+| Action | What it answers |
+| --- | --- |
+| `plan` | Each planned spot, earliest first, with ISO start and end and its tasks |
+
 ## Modules for other plugins
 
 - `@nuxtbuilder/plugin-planner/planner`: the channels and the pure placement rules (`place`,
