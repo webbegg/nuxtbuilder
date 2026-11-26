@@ -89,15 +89,29 @@ describe('createPageCommands', () => {
     await expect(commands.run('tasks.new')).rejects.toThrow('The page has no command "tasks.new".')
     const closed = setup({ windowOpen: false })
     closed.commands.publish(MAIN, [NEW_TASK])
-    await expect(closed.commands.run('tasks.new')).rejects.toThrow('No window is open')
+    await expect(closed.commands.run('tasks.new')).rejects.toThrow('No page is ready')
     expect(sent).toEqual([])
+  })
+
+  it('fails a run whose send throws, leaving no timer behind', async () => {
+    const clock = fakeClock(0)
+    const commands = createPageCommands({
+      isMainWindow: (sender) => sender === MAIN,
+      send: () => {
+        throw new Error('Object has been destroyed')
+      },
+      timers: clock.timers
+    })
+    commands.publish(MAIN, [NEW_TASK])
+    await expect(commands.run('tasks.new')).rejects.toThrow('Object has been destroyed')
+    expect(clock.pendingTimers()).toBe(0)
   })
 
   it(`gives up after ${COMMAND_TIMEOUT_MS} ms without an answer, and ignores a late one`, async () => {
     const { commands, clock } = setup()
     commands.publish(MAIN, [NEW_TASK])
     const ran = commands.run('tasks.new')
-    const rejected = expect(ran).rejects.toThrow('did not answer')
+    const rejected = expect(ran).rejects.toThrow(/did not answer .* it may still be running/)
     await clock.advance(COMMAND_TIMEOUT_MS)
     await rejected
     expect(() => commands.done(MAIN, { requestId: 'r1' })).not.toThrow()

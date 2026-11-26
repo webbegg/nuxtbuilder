@@ -51,7 +51,7 @@ export function pageCommandsOf(value: unknown): PageCommand[] | undefined {
 export interface PageCommandsOptions {
   /** Whether `sender` (an IPC event's) is the main window's page. */
   isMainWindow: (sender: unknown) => boolean
-  /** Sends `request` to the main window's page; `false` when no main window is open. */
+  /** Sends `request` to the main window's page; `false` when no page is ready (none, or loading). */
   send: (request: PageCommandRequest) => boolean
   timers?: DesktopTimers
   timeoutMs?: number
@@ -134,7 +134,13 @@ export function createPageCommands({
           settle(() => reject(new Error(`The command "${id}" was stopped.`)))
         const timer = timers.setTimeout(
           () =>
-            settle(() => reject(new Error(`The page did not answer the command "${id}" in time.`))),
+            settle(() =>
+              reject(
+                new Error(
+                  `The page did not answer the command "${id}" within ${timeoutMs / 1000} s; it may still be running, such as waiting for the user.`
+                )
+              )
+            ),
           timeoutMs
         )
         pending.set(requestId, {
@@ -143,8 +149,14 @@ export function createPageCommands({
           reject: (message) => settle(() => reject(new Error(message)))
         })
         signal?.addEventListener('abort', onAbort, { once: true })
-        if (!send({ requestId, id }))
-          settle(() => reject(new Error('No window is open to run the command in.')))
+        let sent: boolean
+        try {
+          sent = send({ requestId, id })
+        } catch (error) {
+          settle(() => reject(error instanceof Error ? error : new Error(String(error))))
+          return
+        }
+        if (!sent) settle(() => reject(new Error('No page is ready to run the command in.')))
       })
     },
 

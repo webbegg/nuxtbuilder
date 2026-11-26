@@ -81,9 +81,11 @@ const mainWindowClosedListeners: Array<() => void> = []
 const pageCommands = createPageCommands({
   isMainWindow: (sender) =>
     mainWindow !== undefined && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
+  // Not to a page still loading: its commands are not known yet, and the run would reach the
+  // next page after `did-navigate` already failed it.
   send: (request) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return false
-    sendToMainWindow(RUN_COMMAND_CHANNEL, request)
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return false
+    mainWindow.webContents.send(RUN_COMMAND_CHANNEL, request)
     return true
   }
 })
@@ -118,9 +120,11 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
 
   mainWindow = window
   // A page that loads again, or a closed window, offers no commands until it publishes them.
-  window.webContents.on('did-navigate', () => {
+  const forgetCommands = (): void => {
     if (mainWindow === window) pageCommands.clear()
-  })
+  }
+  window.webContents.on('did-navigate', forgetCommands)
+  window.webContents.on('render-process-gone', forgetCommands)
   window.on('closed', () => {
     if (mainWindow !== window) return
     mainWindow = undefined
