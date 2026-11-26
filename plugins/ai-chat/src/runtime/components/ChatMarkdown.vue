@@ -1,16 +1,19 @@
 <script setup lang="ts">
 // A reply's markdown (see `markdown.ts`): sanitized HTML, and code blocks with a copy button
 // and highlighting. Web links open in the system browser.
-import { renderMarkdown } from '../../markdown'
+import { createMarkdownRenderer } from '../../markdown'
 import ChatCodeBlock from './ChatCodeBlock.vue'
 
 const props = defineProps<{ text: string; streaming?: boolean }>()
 
-const blocks = computed(() => renderMarkdown(props.text))
+// A streamed reply grows at its end: its renderer parses and sanitizes only the block that
+// changed, and the others keep their HTML, so the page leaves their elements alone.
+const render = createMarkdownRenderer()
+const blocks = computed(() => render(props.text))
 </script>
 
 <template>
-  <div class="min-w-0 break-words leading-relaxed">
+  <div class="min-w-0 break-words leading-relaxed [&>:first-child>:first-child]:mt-0 [&>:last-child>:last-child]:mb-0">
     <template
       v-for="(block, index) in blocks"
       :key="index"
@@ -21,10 +24,13 @@ const blocks = computed(() => renderMarkdown(props.text))
         :lang="block.lang"
         :streaming="streaming"
       />
-      <!-- eslint-disable-next-line vue/no-v-html -- sanitized by DOMPurify in renderMarkdown -->
+      <!-- A block's element is `contents`: its elements lay out as the container's own, so the
+           margins between blocks collapse as within one block. -->
+      <!-- eslint-disable-next-line vue/no-v-html -- sanitized by DOMPurify in createMarkdownRenderer -->
       <div
         v-else
-        class="[&_:is(p,ul,ol,pre,blockquote,table)]:my-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0
+        class="contents
+          [&_:is(p,ul,ol,pre,blockquote,table)]:my-3
           [&_h1]:mt-5 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-semibold
           [&_h2]:mt-5 [&_h2]:mb-3 [&_h2]:text-lg [&_h2]:font-semibold
           [&_:is(h3,h4,h5,h6)]:mt-4 [&_:is(h3,h4,h5,h6)]:mb-2 [&_:is(h3,h4,h5,h6)]:font-semibold
