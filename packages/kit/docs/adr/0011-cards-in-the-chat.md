@@ -29,6 +29,8 @@ from a catalog of components the client trusts, never code. agent-native renders
     or opens an `https` page in the system browser. Anything else is not a link.
   - Any other button sends its own label as the user's next message, so what the user clicks
     is what they say. Changes still go through actions and their approval card.
+  - Only the latest reply's cards take replies, and only while no turn runs. An earlier card's
+    choice would answer a question nobody is asking any more; its links still work.
 - **`show-card` is read-only.** It changes nothing, so it runs without the approval card. Its
   result tells the model that the card is shown.
 - **The card is the tool call.** The timeline shows a `show-card` call as a card, not as a tool

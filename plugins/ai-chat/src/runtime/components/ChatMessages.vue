@@ -4,6 +4,7 @@
 // copy actions. Shown by the chat page and the assistant panel.
 import type { CardReply } from '../../question-card'
 import type { ApprovalData, CardData, ChangesData, Conversation, FoldData, QuestionData, ToolsData } from '../../conversation'
+import { cardRepliesOpen } from '../../card'
 import { finalReplyText, sentText } from '../../reply'
 import ApprovalCard from './ApprovalCard.vue'
 import ChangedFiles from './ChangedFiles.vue'
@@ -107,7 +108,7 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
         <ChatCard
           v-else-if="part.type === 'data-card'"
           :card="(part.data as CardData).card"
-          :reply="status === 'ready' ? reply : undefined"
+          :reply="cardRepliesOpen(messages, message.id, status) ? reply : undefined"
           class="my-2"
         />
         <UAlert

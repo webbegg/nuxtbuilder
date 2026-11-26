@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardLinkOf, cardOf, CARD_INPUT, SHOW_CARD_TOOL } from './card'
+import { cardLinkOf, cardLinkView, cardOf, cardRepliesOpen, CARD_INPUT, firstReplyIndex, SHOW_CARD_TOOL } from './card'
 
 const card = {
   title: 'Today',
@@ -83,5 +83,55 @@ describe('cardLinkOf', () => {
     ]) {
       expect(cardLinkOf(target), target).toBeUndefined()
     }
+  })
+})
+
+describe('cardLinkView', () => {
+  it('links an app page in the app, with a chevron', () => {
+    expect(cardLinkView('/tasks/done')).toEqual({ to: '/tasks/done', icon: 'i-lucide-chevron-right' })
+  })
+
+  it('opens a web page outside, at the URL the browser would open', () => {
+    expect(cardLinkView('https://%65xample.com')).toEqual({
+      to: 'https://example.com/',
+      target: '_blank',
+      external: true,
+      icon: 'i-lucide-external-link'
+    })
+  })
+
+  it('is no link for no target or one that is not a link', () => {
+    expect(cardLinkView(undefined)).toBeUndefined()
+    expect(cardLinkView('javascript:alert(1)')).toBeUndefined()
+  })
+})
+
+describe('firstReplyIndex', () => {
+  it('is the first button that replies rather than opens', () => {
+    expect(firstReplyIndex([{ label: 'Done', open: '/done' }, { label: 'Yes' }, { label: 'No' }])).toBe(1)
+    expect(firstReplyIndex([{ label: 'Yes' }])).toBe(0)
+    expect(firstReplyIndex([{ label: 'Done', open: '/done' }])).toBe(-1)
+  })
+})
+
+describe('cardRepliesOpen', () => {
+  const messages = [
+    { id: 'u1', role: 'user' },
+    { id: 'a1', role: 'assistant' },
+    { id: 'u2', role: 'user' },
+    { id: 'a2', role: 'assistant' }
+  ]
+
+  it('opens the replies of the latest reply once the chat is ready', () => {
+    expect(cardRepliesOpen(messages, 'a2', 'ready')).toBe(true)
+  })
+
+  it('keeps an earlier reply\'s choices closed: they answer a question nobody is asking now', () => {
+    expect(cardRepliesOpen(messages, 'a1', 'ready')).toBe(false)
+  })
+
+  it('keeps them closed while a turn runs', () => {
+    expect(cardRepliesOpen(messages, 'a2', 'streaming')).toBe(false)
+    expect(cardRepliesOpen(messages, 'a2', 'submitted')).toBe(false)
   })
 })

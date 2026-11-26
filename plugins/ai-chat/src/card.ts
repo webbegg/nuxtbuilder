@@ -35,6 +35,31 @@ export function cardLinkOf(target: string): CardLink | undefined {
   }
 }
 
+/** How the chat draws a link to `target`: where it goes, and its icon; none when it is no link. */
+export type CardLinkView =
+  | { to: string; icon: 'i-lucide-chevron-right' }
+  | { to: string; target: '_blank'; external: true; icon: 'i-lucide-external-link' }
+
+/** The link to `target` as drawn: an app page in the app, a web page in the system browser. */
+export function cardLinkView(target: string | undefined): CardLinkView | undefined {
+  const link = target === undefined ? undefined : cardLinkOf(target)
+  if (!link) return undefined
+  return link.kind === 'page'
+    ? { to: link.path, icon: 'i-lucide-chevron-right' }
+    : { to: link.url, target: '_blank', external: true, icon: 'i-lucide-external-link' }
+}
+
+/** The first of `buttons` that replies rather than opens: it stands out as the likely next step. */
+export const firstReplyIndex = (buttons: readonly { label: string; open?: string }[]): number =>
+  buttons.findIndex((button) => button.open === undefined)
+
+/**
+ * Whether the cards of message `id` take replies: only the latest reply's, once the chat is
+ * ready. An earlier card's choice answers a question nobody is asking any more.
+ */
+export const cardRepliesOpen = (messages: readonly { id: string }[], id: string, status: string): boolean =>
+  status === 'ready' && messages.at(-1)?.id === id
+
 const text = (max: number) => z.string().min(1).max(max)
 const link = z
   .string()

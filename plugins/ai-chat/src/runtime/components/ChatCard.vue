@@ -2,7 +2,7 @@
 // A card Claude showed (`show-card`, ADR 0011), drawn from the catalog in `card.ts`: a title,
 // then text, fields, a list and buttons. A link goes to an app page or opens an https page in the
 // system browser; a button without one sends its label as the user's next message.
-import { cardLinkOf, type Card } from '../../card'
+import { cardLinkView, firstReplyIndex, type Card } from '../../card'
 import ChatMarkdown from './ChatMarkdown.vue'
 
 defineProps<{
@@ -11,16 +11,16 @@ defineProps<{
   reply?: (text: string) => Promise<void>
 }>()
 
-/** Whether the button at `index` is the first that replies: it stands out as the likely next step. */
-const isFirstReply = (buttons: readonly { open?: string }[], index: number): boolean =>
-  buttons.findIndex(button => button.open === undefined) === index
-
-/** The `to` of a link to `target`: an app path, or an https URL opened outside; none when it is not one. */
+/** The link props for `target` (where it goes, without its icon); none when it is no link. */
 function linkTo(target: string | undefined): { to: string, target?: '_blank', external?: true } | undefined {
-  const link = target === undefined ? undefined : cardLinkOf(target)
-  if (!link) return undefined
-  return link.kind === 'page' ? { to: link.path } : { to: link.url, target: '_blank', external: true }
+  const view = cardLinkView(target)
+  if (!view) return undefined
+  const { icon: _icon, ...props } = view
+  return props
 }
+
+/** The icon of a link to `target`. */
+const linkIcon = (target: string | undefined): string | undefined => cardLinkView(target)?.icon
 </script>
 
 <template>
@@ -91,7 +91,7 @@ function linkTo(target: string | undefined): { to: string, target?: '_blank', ex
                 size="sm"
               />
               <UIcon
-                :name="item.link!.startsWith('/') ? 'i-lucide-chevron-right' : 'i-lucide-external-link'"
+                :name="linkIcon(item.link)"
                 class="size-3.5 shrink-0 text-dimmed"
               />
             </ULink>
@@ -132,15 +132,15 @@ function linkTo(target: string | undefined): { to: string, target?: '_blank', ex
               size="sm"
               color="neutral"
               variant="outline"
-              :trailing-icon="button.open.startsWith('/') ? undefined : 'i-lucide-external-link'"
+              :trailing-icon="linkIcon(button.open) === 'i-lucide-external-link' ? 'i-lucide-external-link' : undefined"
               data-test="ai-chat-card-button"
             />
             <UButton
               v-else
               :label="button.label"
               size="sm"
-              :color="isFirstReply(block.buttons, buttonIndex) ? 'primary' : 'neutral'"
-              :variant="isFirstReply(block.buttons, buttonIndex) ? 'solid' : 'outline'"
+              :color="firstReplyIndex(block.buttons) === buttonIndex ? 'primary' : 'neutral'"
+              :variant="firstReplyIndex(block.buttons) === buttonIndex ? 'solid' : 'outline'"
               :disabled="!reply"
               data-test="ai-chat-card-button"
               @click="reply?.(button.label)"
