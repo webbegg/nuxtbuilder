@@ -21,8 +21,9 @@ Every page renders in the shell (`AppShell`), unless it sets `definePageMeta({ s
   it becomes a slideover opened by the navbar's toggle. On macOS the window buttons sit over the
   sidebar's header, so the navbar drops its 5rem start padding beside it, and the collapsed rail is
   5rem wide.
-- **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with the registered commands (`useCommands`), "Go to" (Home and
-  every nav item), the Settings sections, and the color modes (saved like Settings › Appearance).
+- **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with the registered
+  commands (`useCommands`), "Go to" (Home and every nav item), the Settings sections (the plugins'
+  own pages too, `ctx.addSettingsPage`), and the color modes (saved like Settings › Appearance).
 
 ## Composables
 

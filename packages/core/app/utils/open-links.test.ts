@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { handleOpenLinks, shellPagePath, type OpenLink, type OpenLinkHandlers, type ResolvedPage } from './open-links'
+import { settingsSections } from './settings-sections'
 
 /** Subscribes `handlers` to a fake `onOpenLink`; returns how to send a link. */
 function setup(overrides: Partial<OpenLinkHandlers> = {}) {
@@ -9,6 +10,8 @@ function setup(overrides: Partial<OpenLinkHandlers> = {}) {
     page: path => (path === '/planner' ? '/planner' : undefined),
     navigate: vi.fn(),
     openSettings: vi.fn(),
+    // The built-in sections, plus the `notes` plugin's own page.
+    settingsSections: settingsSections([{ id: 'notes', label: 'Notes' }]),
     ...overrides
   }
   const onOpenLink = (listener: (link: OpenLink) => void): (() => void) => {
@@ -37,7 +40,8 @@ describe('handleOpenLinks', () => {
     send({ kind: 'settings', section: 'appearance' })
     send({ kind: 'settings' })
     send({ kind: 'settings', section: 'nonexistent' })
-    expect(vi.mocked(handlers.openSettings).mock.calls).toEqual([['appearance'], [undefined], [undefined]])
+    send({ kind: 'settings', section: 'notes' })
+    expect(vi.mocked(handlers.openSettings).mock.calls).toEqual([['appearance'], [undefined], [undefined], ['notes']])
   })
 
   it('does nothing outside Electron', () => {

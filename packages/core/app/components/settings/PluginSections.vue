@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import pluginSettingsSections from '#build/desktop/settings-sections'
-import { pluginSectionsOf, type SettingsSectionId } from '../../utils/settings-sections'
+import { pluginSectionsOf, type BuiltInSettingsSectionId } from '../../utils/settings-sections'
 
 // The sections plugins add to one Settings section (`ctx.addSettingsSection`), in plugin
 // order, each in an error boundary so a failing plugin cannot break the modal.
-const props = defineProps<{ section: SettingsSectionId }>()
+const props = defineProps<{ section: BuiltInSettingsSectionId }>()
 
 const sections = computed(() =>
   pluginSectionsOf(pluginSettingsSections, props.section).map(section => ({

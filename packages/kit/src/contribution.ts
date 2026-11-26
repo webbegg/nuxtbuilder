@@ -6,6 +6,7 @@ import type {
   DesktopMainContribution,
   DesktopNavItem,
   DesktopPluginMain,
+  DesktopSettingsPage,
   DesktopSettingsSection
 } from './types'
 
@@ -33,6 +34,12 @@ declare module '@nuxt/schema' {
      * collector generates the list the sidebar and the command palette render.
      */
     'desktop:nav-items': (items: DesktopNavItem[]) => HookResult
+    /**
+     * Called by the framework's collector. Plugins push their own Settings section
+     * (`ctx.addSettingsPage`); the collector generates the list the Settings modal, the command
+     * palette and Settings deep links read.
+     */
+    'desktop:settings-pages': (pages: DesktopSettingsPage[]) => HookResult
   }
 }
 
@@ -86,6 +93,13 @@ export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): v
 export function registerNavItem(nuxt: Pick<Nuxt, 'hook'>, item: DesktopNavItem): void {
   nuxt.hook('desktop:nav-items', (items) => {
     items.push(item)
+  })
+}
+
+/** Declares a plugin's own section of the Settings modal. */
+export function registerSettingsPage(nuxt: Pick<Nuxt, 'hook'>, page: DesktopSettingsPage): void {
+  nuxt.hook('desktop:settings-pages', (pages) => {
+    pages.push(page)
   })
 }
 

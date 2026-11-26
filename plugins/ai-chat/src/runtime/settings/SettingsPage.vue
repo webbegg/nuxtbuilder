@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Registered with `ctx.addGeneralSettingsSection` in module.ts: the Anthropic API key, with
+// Registered with `ctx.addSettingsPage` in module.ts (Settings → Claude): the Anthropic API key, with
 // Save, Replace and Remove. It only ever learns whether a key is set: the key typed here goes
 // to the main module once and is never read back (see src/main.ts).
 import { errorMessage } from '@nuxtbuilder/kit/shared'

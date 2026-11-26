@@ -1,5 +1,11 @@
 import { posix } from 'node:path'
-import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import type {
+  DesktopAppConfig,
+  DesktopMainContribution,
+  DesktopNavItem,
+  DesktopSettingsPage,
+  DesktopSettingsSection
+} from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -81,6 +87,40 @@ export function renderSettingsSections(list: readonly DesktopSettingsSection[]):
   })
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')
+}
+
+/**
+ * `settings-pages.mjs`: the plugins' own Settings pages (`ctx.addSettingsPage`), in contribution
+ * order, each with a lazy `load()` of its component (rendered as an async component).
+ */
+export function renderSettingsPages(list: readonly DesktopSettingsPage[]): string {
+  const items = list.map((page) => {
+    const icon = page.icon === undefined ? '' : `, icon: ${quote(page.icon)}`
+    return `  { id: ${quote(page.id)}, label: ${quote(page.label)}${icon}, load: () => import(${quote(toSpecifier(page.component))}) }`
+  })
+  const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
+  return [HEADER, body, ''].join('\n')
+}
+
+/** `settings-pages.d.ts`: the typing of `settings-pages.mjs`. */
+export function renderSettingsPageTypes(): string {
+  return [
+    HEADER,
+    'import type { Component } from \'vue\'',
+    '',
+    'export interface PluginSettingsPage {',
+    '  /** Id of the contributing plugin, and of the Settings section. */',
+    '  id: string',
+    '  label: string',
+    '  /** An Iconify icon name. */',
+    '  icon?: string',
+    '  load: () => Promise<{ default: Component }>',
+    '}',
+    '',
+    'declare const pages: readonly PluginSettingsPage[]',
+    'export default pages',
+    ''
+  ].join('\n')
 }
 
 /** `settings-sections.d.ts`: the typing of `settings-sections.mjs`. */

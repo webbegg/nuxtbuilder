@@ -45,6 +45,9 @@ type Channel = Parameters<DesktopApi['invoke']>[0]
 const desktop = useDesktop()
 const toast = useToast()
 const settings = useSettings()
+// Claude's errors (ai-chat's `ask`) point to its Settings page, named after the plugin; without
+// ai-chat, Settings opens at General.
+const CLAUDE_SETTINGS = 'ai-chat'
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 
 const invoke: Invoke = (channel, ...args) =>
@@ -235,7 +238,7 @@ async function ask(): Promise<void> {
           variant="subtle"
           color="neutral"
           data-test="assistant-settings"
-          @click="settings.open('general')"
+          @click="settings.open(CLAUDE_SETTINGS)"
         />
       </div>
 
@@ -476,7 +479,7 @@ async function ask(): Promise<void> {
             size="xs"
             variant="subtle"
             color="neutral"
-            @click="settings.open('general')"
+            @click="settings.open(CLAUDE_SETTINGS)"
           />
         </div>
       </section>

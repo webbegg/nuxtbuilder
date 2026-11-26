@@ -19,7 +19,7 @@ export interface AiChatOptions {
 }
 
 // A Claude chat for the app that installs this plugin. It signs in with the user's own
-// Anthropic API key, which Settings → General sets, replaces and removes. The key is kept
+// Anthropic API key, which its Settings page (Settings → Claude) sets, replaces and removes. The key is kept
 // in the plugin's encrypted secrets, in the main process only (see `main.ts`), which runs
 // each turn through the Claude Agent SDK and pushes its events to the chat page.
 export default defineDesktopPlugin<AiChatOptions>({
@@ -57,7 +57,10 @@ export default defineDesktopPlugin<AiChatOptions>({
       ctx.addNavItem({ label: 'Chat', icon: 'i-lucide-message-circle' })
     }
 
-    // The API key in Settings → General: whether one is set, with Set, Replace and Remove.
-    ctx.addGeneralSettingsSection('./runtime/settings/GeneralSection.vue')
+    // Its own Settings page, Claude: whether an API key is set, with Set, Replace and Remove.
+    ctx.addSettingsPage(
+      { label: 'Claude', icon: 'i-lucide-message-circle' },
+      './runtime/settings/SettingsPage.vue'
+    )
   }
 })

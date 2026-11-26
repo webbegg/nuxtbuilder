@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Added at /ai-chat by `ctx.addPage` in module.ts. The chat signs in with the user's own
-// Anthropic API key, set in Settings → General, or without one with their Claude Code login.
+// Anthropic API key, set in Settings → Claude, or without one with their Claude Code login.
 // It shows a new, unlinked chat: each message runs a turn in the main module,
 // whose events stream back on the push channel. Every chat is saved: the history controls
 // reopen or delete a saved chat, or start a new one. A chat can be linked to a folder of the
