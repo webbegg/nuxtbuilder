@@ -4,14 +4,22 @@ import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { IconUsageScanner } from '@nuxt/icon/utils'
 import type {
   DesktopAppConfig,
+  DesktopAssistantPanel,
   DesktopMainContribution,
   DesktopNavItem,
   DesktopSettingsPage,
   DesktopSettingsSection
 } from '@nuxtbuilder/kit'
 import { checkProtocolScheme, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
-import { assertUniqueNavItems, assertValidContributions, assertValidSettingsPages } from './contributions'
 import {
+  assertSingleAssistantPanel,
+  assertUniqueNavItems,
+  assertValidContributions,
+  assertValidSettingsPages
+} from './contributions'
+import {
+  renderAssistantPanel,
+  renderAssistantPanelTypes,
   renderAppConfig,
   renderChannels,
   renderChannelTypes,
@@ -77,6 +85,15 @@ export default defineNuxtModule<DesktopAppConfig>({
       return sections
     })()
 
+    // Same lazy, memoized collection for the app's assistant panel (one at most).
+    let collectedPanel: Promise<DesktopAssistantPanel | undefined> | undefined
+    const collectPanel = () => collectedPanel ??= (async () => {
+      const panels: DesktopAssistantPanel[] = []
+      await nuxt.callHook('desktop:assistant-panels', panels)
+      assertSingleAssistantPanel(panels)
+      return panels[0]
+    })()
+
     // Same lazy, memoized collection for the plugins' own Settings pages.
     let collectedPages: Promise<DesktopSettingsPage[]> | undefined
     const collectPages = () => collectedPages ??= (async () => {
@@ -112,6 +129,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     nuxt.hook('modules:done', async () => {
       await collect()
       await collectNavItems()
+      await collectPanel()
       await collectPages()
     })
 
@@ -175,6 +193,19 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/settings-sections.d.ts',
       write: true,
       getContents: () => renderSettingsSectionTypes()
+    })
+
+    // Imported by the shell's assistant panel (`#build/desktop/assistant-panel`).
+    addTemplate({
+      filename: 'desktop/assistant-panel.mjs',
+      write: true,
+      getContents: async () => renderAssistantPanel(await collectPanel())
+    })
+
+    addTemplate({
+      filename: 'desktop/assistant-panel.d.ts',
+      write: true,
+      getContents: () => renderAssistantPanelTypes()
     })
 
     // Imported by the Settings modal, the command palette and deep links

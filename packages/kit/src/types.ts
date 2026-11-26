@@ -57,6 +57,27 @@ export interface DesktopSettingsSection {
   section?: PluginSettingsSectionId
 }
 
+/** What a plugin passes to `ctx.addAssistantPanel`. */
+export interface DesktopAssistantPanelInput {
+  /** The panel's title, also its toggle's tooltip, such as `Claude`. */
+  label: string
+  /** An Iconify icon name for the toggle, such as `i-lucide-sparkles`. */
+  icon?: string
+}
+
+/**
+ * The app's assistant panel, contributed by one plugin and collected through the
+ * `desktop:assistant-panels` Nuxt hook: a component the shell shows on the right of every page.
+ */
+export interface DesktopAssistantPanel {
+  /** Id of the contributing plugin. */
+  id: string
+  label: string
+  icon?: string
+  /** Absolute path to the panel's Vue component. */
+  component: string
+}
+
 /** What a plugin passes to `ctx.addSettingsPage`. */
 export interface DesktopSettingsPageInput {
   /** The entry's text in the Settings list and the command palette. */

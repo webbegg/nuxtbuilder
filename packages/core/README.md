@@ -102,6 +102,29 @@ const showSkeleton = useDelayedLoading(() => plans.value === undefined)
 </template>
 ```
 
+### `useViewContext()` and `useAssistantPanel()`
+
+When a plugin adds the app's assistant panel (`ctx.addAssistantPanel`), the shell shows it on the
+right of every page. The navbar's toggle and ⌘J show and hide it.
+
+- **A page says what it shows.** The view lives as long as the component that defined it, and the
+  last one defined wins. Leave secrets out of `describe`, because its text goes to the
+  assistant's provider:
+
+  ```ts
+  useViewContext().define({
+    title: 'Weekly plan',
+    describe: () => plan.value.tasks.map(task => \`- \${task.title}\`).join('\\n')
+  })
+  ```
+
+- **The panel reads it when it asks.**
+  - `snapshot()` returns `{ app?, path, title?, details? }`: the app is the document title, and
+    `details` is `describe()`'s text, cut at 8000 characters.
+  - `text()` returns the same as instructions.
+- **`useAssistantPanel()`** has `available`, `label`, `icon`, `isOpen`, and `open()`, `close()` and
+  `toggle()`, so a page can offer "Ask about this".
+
 ### `useCommands()`
 
 The app's commands. Each one shows in the ⌘K palette under "Commands", latest first, with its

@@ -1,4 +1,4 @@
-import type { DesktopMainContribution, DesktopNavItem, DesktopSettingsPage } from '@nuxtbuilder/kit'
+import type { DesktopAssistantPanel, DesktopMainContribution, DesktopNavItem, DesktopSettingsPage } from '@nuxtbuilder/kit'
 import { SETTINGS_SECTIONS } from '../../app/utils/settings-sections'
 
 function describeValue(value: unknown): string {
@@ -79,6 +79,15 @@ function assertSerializableOptions(id: string, options: unknown): void {
   }
   for (const [key, value] of Object.entries(options)) {
     if (value !== undefined) visit(value, key, [options])
+  }
+}
+
+/** An app has one assistant panel: a second plugin adding one fails the build, naming both. */
+export function assertSingleAssistantPanel(panels: readonly DesktopAssistantPanel[]): void {
+  if (panels.length > 1) {
+    throw new Error(
+      `An app has one assistant panel: plugins ${panels.map(panel => `"${panel.id}"`).join(' and ')} each add one. Keep one of them.`
+    )
   }
 }
 

@@ -39,6 +39,13 @@ export default defineDesktopPlugin({
   build. The page is named after its path (`<id>-notes`); `file` is absolute or relative to `meta.url`.
 - `ctx.addAlertPage(path, file)` is `addPage` for the page an alert window shows (`alerts.open`): the
   same prefix and checks, and the page renders without the app shell (`meta: { shell: false }`).
+- `ctx.addAssistantPanel({ label, icon? }, component)` adds the app's assistant panel. The shell
+  shows `component` on the right of every page, with a navbar toggle and ⌘J. It is resizable, and
+  its width and open state persist; below `lg` it becomes a slideover. The panel reads what the
+  user sees with core's `useViewContext().snapshot()` or `.text()`. Allowed once per plugin and
+  once per app: a second panel fails the build, naming both plugins. An empty label, an icon that
+  is not a string, or no component throws. It pushes `{ id, label, icon?, component }` through the
+  `desktop:assistant-panels` hook into `#build/desktop/assistant-panel` (ADR 0007).
 - `ctx.addNavItem({ label, icon?, to? })` adds a nav item: an entry in the app's sidebar (shown
   when the app turns the sidebar shell on, `appConfig.shell.sidebar`) and a "Go to" command in the
   ⌘K command palette (always). `to` is a page of the plugin, resolved like `addPage` (`''` or absent

@@ -10,6 +10,8 @@ export type {
 export type { PluginNamespace } from './namespace'
 export type {
   DesktopAppConfig,
+  DesktopAssistantPanel,
+  DesktopAssistantPanelInput,
   DesktopMainContribution,
   DesktopNavItem,
   DesktopNavItemInput,

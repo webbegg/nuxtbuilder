@@ -9,6 +9,7 @@ import {
   extendPages
 } from 'nuxt/kit'
 import {
+  registerAssistantPanel,
   registerGeneralSettingsSection,
   registerMainContribution,
   registerNavItem,
@@ -20,6 +21,7 @@ import { assertPluginId, createNamespace, type PluginNamespace } from './namespa
 import { isPluginPagePath } from './shared'
 import {
   PLUGIN_SETTINGS_SECTIONS,
+  type DesktopAssistantPanelInput,
   type DesktopNavItemInput,
   type DesktopPluginMain,
   type DesktopSettingsPageInput,
@@ -83,6 +85,13 @@ export interface DesktopPluginContext extends PluginNamespace {
    * outside it, or an empty label, throws. Can be called more than once; entries keep call order.
    */
   addNavItem(item: DesktopNavItemInput): void
+  /**
+   * Adds the app's assistant panel: `component` (absolute or relative to `meta.url`) shown by the
+   * shell on the right of every page, with a navbar toggle and ⌘J. The panel reads what the user
+   * is looking at with core's `useViewContext().snapshot()`. Once per plugin, and one plugin per
+   * app (a second fails the build); an empty label, a non-string icon or no component throws.
+   */
+  addAssistantPanel(panel: DesktopAssistantPanelInput, component: string): void
 }
 
 export interface DesktopPluginOptions<TOptions extends ModuleOptions = ModuleOptions> {
@@ -156,6 +165,7 @@ function createContext(
     return full
   }
 
+  let assistantPanel = false
   let settingsPage = false
 
   return {
@@ -188,6 +198,21 @@ function createContext(
         throw new Error(`Plugin "${id}": a settings section needs a component path.`)
       }
       registerGeneralSettingsSection(nuxt, { id, component: resolvePath(component), section })
+    },
+    addAssistantPanel(panel, component) {
+      const { label, icon } = panel ?? ({} as Partial<DesktopAssistantPanelInput>)
+      if (typeof label !== 'string' || label.trim() === '') {
+        throw new Error(`Plugin "${id}": an assistant panel needs a label.`)
+      }
+      if (icon !== undefined && (typeof icon !== 'string' || icon === '')) {
+        throw new Error(`Plugin "${id}": assistant panel "${label}" has an icon that is not an icon name.`)
+      }
+      if (typeof component !== 'string' || component === '') {
+        throw new Error(`Plugin "${id}": assistant panel "${label}" needs a component path.`)
+      }
+      if (assistantPanel) throw new Error(`Plugin "${id}": a plugin has one assistant panel; this one adds a second.`)
+      assistantPanel = true
+      registerAssistantPanel(nuxt, { id, label: label.trim(), ...(icon && { icon }), component: resolvePath(component) })
     },
     addSettingsPage(page, component) {
       const { label, icon } = page ?? ({} as Partial<DesktopSettingsPageInput>)
