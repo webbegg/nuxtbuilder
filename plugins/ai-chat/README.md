@@ -1,7 +1,7 @@
 # @nuxtbuilder/plugin-ai-chat
 
 A Claude chat for the app that installs this plugin. It signs in with the user's own Anthropic API
-key, set in Settings → General, or without one with the user's Claude Code login. A new chat is unlinked: Claude has no tools and reads only what the
+key, set in Settings → Claude, or without one with the user's Claude Code login. A new chat is unlinked: Claude has no tools and reads only what the
 user writes. Linking a folder to a chat lets Claude work there with coding tools, in the access mode
 the user picks. The plugin's terms (chat, linked chat, turn, approval, access mode, transcript...)
 are defined in its [glossary](GLOSSARY.md).
@@ -34,7 +34,7 @@ are defined in its [glossary](GLOSSARY.md).
 | Dropped files of a linked folder as @ references (ported from cclient) | `src/dropped.ts` |
 | The mention channels of the main module | `src/mention-channels.ts` |
 | The prompt's @ menu: following the caret and its keys | `src/mention-menu.ts`, `src/runtime/components/ChatMentionMenu.vue` |
-| Settings → General section: whether a key is set, with Save, Replace and Remove | `src/runtime/settings/GeneralSection.vue` |
+| Its own Settings page, Claude (`ctx.addSettingsPage`): whether a key is set, with Save, Replace and Remove | `src/runtime/settings/SettingsPage.vue` |
 | Chat page `/ai-chat`: the chat | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
 | A linked chat's branches and branch mode: channels, types, the branch picker's search | `src/workspace.ts` |
@@ -63,8 +63,8 @@ The plugin is a workspace package (nothing is published yet). In an app that ext
 2. Run `pnpm install`. pnpm installs the agent program's package for the machine's platform and
    architecture only (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, an optional dependency
    of the SDK); packaging needs it (see [The agent program](#the-agent-program)).
-3. Run the app. The plugin adds the page `/ai-chat` and the "Anthropic API key" section of
-   Settings → General. Until a key is set, the chat uses the user's Claude Code login.
+3. Run the app. The plugin adds the page `/ai-chat` and its own Settings page, Claude, with the
+   "Anthropic API key" section. Until a key is set, the chat uses the user's Claude Code login.
 
 The plugin has one option, below. Each user brings their own Anthropic API key, or uses their Claude Code
 login (sign in with `claude` in a terminal). See [The API key](#the-api-key) for how it is kept.
@@ -321,7 +321,7 @@ without a shell, its arguments as a list, without the repository's hooks or file
 ## History
 
 Every chat is saved in the plugin's storage, which is plain JSON, **unencrypted**, in the app's
-user data folder (Settings → General says so):
+user data folder (Settings → Claude says so):
 
 - The chat index, storage key `chats`: per chat, its id, title, `createdAt` and `updatedAt` (when
   its first and latest turns started) and the SDK sessions it ran in. A chat is saved once its

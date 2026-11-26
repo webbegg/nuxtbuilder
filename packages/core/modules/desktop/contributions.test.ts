@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
-import { assertUniqueNavItems, assertValidContributions } from './contributions'
+import { assertUniqueNavItems, assertValidContributions, assertValidSettingsPages } from './contributions'
 
 const notes: DesktopMainContribution = {
   id: 'notes',
@@ -109,6 +109,26 @@ describe('assertValidContributions: plugin options', () => {
   ])('rejects options that are %s instead of an object', (_label, options) => {
     expect(() => assertValidContributions([withOptions(options)])).toThrow(
       /Plugin "notes": options must be a plain object/
+    )
+  })
+})
+
+describe('assertValidSettingsPages', () => {
+  const page = (id: string, label = 'Notes') => ({ id, label, component: `/plugins/${id}/Settings.vue` })
+
+  it('accepts pages of different plugins', () => {
+    expect(() => assertValidSettingsPages([page('notes'), page('clock', 'Clock')])).not.toThrow()
+  })
+
+  it('rejects a page named like a built-in section, naming the plugin', () => {
+    expect(() => assertValidSettingsPages([page('appearance', 'Looks')])).toThrowError(
+      /plugin "appearance".*Settings page.*built-in section "appearance"/
+    )
+  })
+
+  it('rejects two pages with the same id, naming both', () => {
+    expect(() => assertValidSettingsPages([page('notes'), page('notes', 'More notes')])).toThrowError(
+      /"Notes".*"More notes".*"notes"/
     )
   })
 })

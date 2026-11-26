@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SETTINGS_SECTIONS, pluginSectionsOf } from './settings-sections'
+import { SETTINGS_SECTIONS, pluginSectionsOf, settingsSections } from './settings-sections'
 
 describe('settings sections', () => {
   it('lists General, Appearance, Integrations then Notifications, the sections of the Settings modal', () => {
@@ -18,6 +18,28 @@ describe('settings sections', () => {
       'i-lucide-plug',
       'i-lucide-bell'
     ])
+  })
+})
+
+describe('settingsSections', () => {
+  it('lists the built-in sections, then the plugins\' own pages in plugin order', () => {
+    const list = settingsSections([
+      { id: 'notes', label: 'Notes', icon: 'i-lucide-notebook' },
+      { id: 'clock', label: 'Clock' }
+    ])
+    expect(list.map(section => [section.id, section.plugin])).toEqual([
+      ['general', false],
+      ['appearance', false],
+      ['integrations', false],
+      ['notifications', false],
+      ['notes', true],
+      ['clock', true]
+    ])
+    expect(list.at(-2)).toEqual({ id: 'notes', label: 'Notes', icon: 'i-lucide-notebook', plugin: true })
+  })
+
+  it('gives a page without an icon the plugin icon', () => {
+    expect(settingsSections([{ id: 'clock', label: 'Clock' }]).at(-1)?.icon).toBe('i-lucide-puzzle')
   })
 })
 

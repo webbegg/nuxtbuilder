@@ -1,4 +1,5 @@
-import type { DesktopMainContribution, DesktopNavItem } from '@nuxtbuilder/kit'
+import type { DesktopMainContribution, DesktopNavItem, DesktopSettingsPage } from '@nuxtbuilder/kit'
+import { SETTINGS_SECTIONS } from '../../app/utils/settings-sections'
 
 function describeValue(value: unknown): string {
   return JSON.stringify(value) ?? String(value)
@@ -78,6 +79,26 @@ function assertSerializableOptions(id: string, options: unknown): void {
   }
   for (const [key, value] of Object.entries(options)) {
     if (value !== undefined) visit(value, key, [options])
+  }
+}
+
+/**
+ * A plugin's Settings page is named after the plugin: a plugin named like a built-in section
+ * (`appearance`) would hide it, so the collector rejects that, and two pages of one id.
+ */
+export function assertValidSettingsPages(pages: readonly DesktopSettingsPage[]): void {
+  const byId = new Map<string, DesktopSettingsPage>()
+  for (const page of pages) {
+    if (SETTINGS_SECTIONS.some(section => section.id === page.id)) {
+      throw new Error(
+        `The plugin "${page.id}" cannot add its Settings page ("${page.label}"): its id is the built-in section "${page.id}". Rename the plugin.`
+      )
+    }
+    const previous = byId.get(page.id)
+    if (previous) {
+      throw new Error(`Two Settings pages, "${previous.label}" and "${page.label}", have the id "${page.id}".`)
+    }
+    byId.set(page.id, page)
   }
 }
 

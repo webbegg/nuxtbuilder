@@ -22,7 +22,7 @@ Every page renders in the shell (`AppShell`), unless it sets `definePageMeta({ s
   sidebar's header, so the navbar drops its 5rem start padding beside it, and the collapsed rail is
   5rem wide.
 - **Command palette** (both shells): ⌘K / Ctrl+K opens `AppCommandPalette` with "Go to" (Home and
-  every nav item), the Settings sections, and the color modes (saved like Settings › Appearance).
+  every nav item), the Settings sections (the plugins' own pages too, `ctx.addSettingsPage`), and the color modes (saved like Settings › Appearance).
 
 ## Composables
 

@@ -16,7 +16,7 @@ interface ObservedMessage {
 type FailureKind = SDKAssistantMessageError | 'network'
 
 const REASONS: Partial<Record<FailureKind, string>> = {
-  authentication_failed: 'Anthropic refused the API key. Check it in Settings → General.',
+  authentication_failed: 'Anthropic refused the API key. Check it in Settings → Claude.',
   billing_error:
     'The Anthropic account of this API key has no credit left. Check its billing in the Anthropic Console.',
   rate_limit: "Anthropic's rate limit was reached. Wait a moment, then try again.",
@@ -32,9 +32,9 @@ export type SignIn = 'api-key' | 'claude-code'
 /** The reasons that differ for a turn on the Claude Code login. */
 const CLAUDE_CODE_REASONS: Partial<Record<FailureKind, string>> = {
   authentication_failed:
-    "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → General.",
+    "Claude Code's login was refused. Sign in with `claude` in a terminal, or add an API key in Settings → Claude.",
   billing_error:
-    'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → General.',
+    'Your Claude account has no usage left. Check it on claude.ai, or add an API key in Settings → Claude.',
   model_not_found: 'The picked model is not available to your Claude account. Pick another one.'
 }
 
