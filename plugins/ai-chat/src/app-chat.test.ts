@@ -69,9 +69,12 @@ afterEach(async () => {
 
 async function setup(query: AgentQuery, actions: DesktopActionInfo[] | null = [LIST, ADD]) {
   const open = vi.fn(() => true)
+  const runCommand = vi.fn<DesktopAssistant['runCommand']>(async () => {})
   const assistant: DesktopAssistant | undefined = actions === null ? undefined : {
     actions: () => actions,
     runAction: vi.fn(async () => ({})),
+    commands: () => [{ id: 'tasks.new', label: 'New task' }],
+    runCommand,
     pages: [
       { label: 'Tasks', path: '/tasks' },
       { label: 'Board', path: '/tasks/board' }
@@ -90,7 +93,7 @@ async function setup(query: AgentQuery, actions: DesktopActionInfo[] | null = [L
     ctx.pushed
       .filter(({ channel }) => channel === 'plugin:ai-chat:event')
       .map(({ data }) => (data as { event: Record<string, unknown> }).event)
-  return { ctx, call, send, options, events, open }
+  return { ctx, call, send, options, events, open, runCommand }
 }
 
 describe('the app’s actions in a chat with no folder', () => {
@@ -168,6 +171,17 @@ describe('ai-chat’s own actions', () => {
     const { ctx, open } = await setup(agent())
     open.mockReturnValue(false)
     await expect(ctx.runAction('open-page', { path: '/nope/../x' })).rejects.toThrow(/could not show/)
+  })
+
+  it('lists the page’s commands without asking, and runs one only as an action that needs approval', async () => {
+    const { ctx, runCommand } = await setup(agent())
+    expect(ctx.actions.get('list-commands')!.readOnly).toBe(true)
+    expect(ctx.actions.get('run-command')!.readOnly).not.toBe(true)
+
+    await expect(ctx.runAction('list-commands', {})).resolves.toEqual([{ id: 'tasks.new', label: 'New task' }])
+    const { signal } = new AbortController()
+    await expect(ctx.runAction('run-command', { id: 'tasks.new' }, { signal })).resolves.toEqual({ ran: 'tasks.new' })
+    expect(runCommand).toHaveBeenCalledExactlyOnceWith('tasks.new', { signal })
   })
 
   it('adds none in an app without an assistant panel', async () => {

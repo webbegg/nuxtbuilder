@@ -145,6 +145,9 @@ chat page, gets them as tools (`app-tools.ts`):
 - ai-chat adds two actions of its own: `open-page`, which shows one of the app's pages (listed
   in its description from the nav items), and `open-settings`. Both are read-only and go through
   `ctx.assistant.open`, with the deep link's rules.
+- It also adds `list-commands` (read-only) and `run-command`, for the commands of the page in
+  the main window, as in its ⌘K palette (kit ADR 0010). `run-command` shows the approval card,
+  like any action that changes something.
 - A linked chat gets no app server: its tools work on its folder. `plugin:ai-chat:ask` gets none
   either.
 

@@ -26,6 +26,18 @@ async function exposedApi(): Promise<DesktopApi> {
   return electron.exposeInMainWorld.mock.calls[0]![1] as DesktopApi
 }
 
+describe('the preload page commands', () => {
+  it('sends the page’s commands to the host and takes a run listener', async () => {
+    const desktop = await exposedApi()
+    electron.invoke.mockClear()
+    await desktop.setCommands([{ id: 'tasks.new', label: 'New task' }])
+    expect(electron.invoke).toHaveBeenCalledWith('desktop:set-commands', [
+      { id: 'tasks.new', label: 'New task' }
+    ])
+    expect(desktop.onRunCommand(vi.fn())).toEqual(expect.any(Function))
+  })
+})
+
 describe('the preload pathForFile', () => {
   beforeEach(() => {
     electron.getPathForFile.mockReset()

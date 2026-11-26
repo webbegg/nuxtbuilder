@@ -144,6 +144,9 @@ useCommands().register({
 })
 ```
 
+- The assistant panel's assistant can list the main window's commands and, once the user
+  approves, run one (kit ADR 0010). Set `assistant: false` to keep a command from it, as the
+  panel's own Show or hide does.
 - `register` returns the function that removes the command. In a component's setup the command
   is removed with the component. In a Nuxt plugin it lasts as long as the app.
 - Registering an id again replaces the earlier command.

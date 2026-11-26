@@ -48,6 +48,12 @@ import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
 import { DEEP_LINK_CHANNEL } from './deep-link'
+import {
+  COMMAND_DONE_CHANNEL,
+  createPageCommands,
+  RUN_COMMAND_CHANNEL,
+  SET_COMMANDS_CHANNEL
+} from './page-commands'
 import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
@@ -70,6 +76,19 @@ import icon from '../../resources/icon.png?asset'
 let mainWindow: BrowserWindow | undefined
 // Called when the main window closes (startup hides the Dock icon of a background app).
 const mainWindowClosedListeners: Array<() => void> = []
+
+// The commands of the main window's page, which the assistant panel's plugin may run (ADR 0010).
+const pageCommands = createPageCommands({
+  isMainWindow: (sender) =>
+    mainWindow !== undefined && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
+  // Not to a page still loading: its commands are not known yet, and the run would reach the
+  // next page after `did-navigate` already failed it.
+  send: (request) => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return false
+    mainWindow.webContents.send(RUN_COMMAND_CHANNEL, request)
+    return true
+  }
+})
 
 // The main window's size, position and maximized state, kept across launches.
 let windowState: WindowStateStore | undefined
@@ -100,9 +119,16 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
   windowState.track(window)
 
   mainWindow = window
+  // A page that loads again, or a closed window, offers no commands until it publishes them.
+  const forgetCommands = (): void => {
+    if (mainWindow === window) pageCommands.clear()
+  }
+  window.webContents.on('did-navigate', forgetCommands)
+  window.webContents.on('render-process-gone', forgetCommands)
   window.on('closed', () => {
     if (mainWindow !== window) return
     mainWindow = undefined
+    pageCommands.clear()
     for (const listener of mainWindowClosedListeners) listener()
   })
 
@@ -290,6 +316,16 @@ async function registerIpcHandlers(
   ipcMain.handle('desktop:get-update', (event) => updates.get(event))
   ipcMain.handle('desktop:open-update', (event) => updates.open(event))
 
+  // Only the main window's page is heard: `pageCommands` checks the sender.
+  ipcMain.handle(SET_COMMANDS_CHANNEL, (event, commands: unknown) => {
+    guard(event)
+    pageCommands.publish(event.sender, commands)
+  })
+  ipcMain.handle(COMMAND_DONE_CHANNEL, (event, reply: unknown) => {
+    guard(event)
+    pageCommands.done(event.sender, reply)
+  })
+
   ipcMain.handle('desktop:ping', (event) => {
     guard(event)
     return 'pong'
@@ -363,7 +399,9 @@ async function registerIpcHandlers(
           if (!focusMainWindow()) return false
           sendToMainWindow(DEEP_LINK_CHANNEL, link)
           return true
-        }
+        },
+        commands: () => pageCommands.list(),
+        runCommand: (id, options) => pageCommands.run(id, options)
       }
     }),
     servicesFor: (pluginId) => ({

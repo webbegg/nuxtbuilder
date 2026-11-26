@@ -38,6 +38,7 @@ export {
   type DesktopActionRun,
   type DesktopAppPage,
   type DesktopAssistant,
+  type DesktopCommandInfo,
   type DesktopOpenLink
 } from './action'
 

@@ -15,6 +15,11 @@ export interface AppCommand {
   shortcut?: string
   /** Whether the shortcut works while the user types in a field (default: it does not). */
   whileTyping?: boolean
+  /**
+   * `false` keeps the command from the assistant panel's assistant (kit ADR 0010), which can run
+   * the others once the user approves; by default it can.
+   */
+  assistant?: false
   run: () => void | Promise<void>
 }
 
@@ -161,6 +166,26 @@ export function shortcutsConfig(list: readonly AppCommand[]): Record<string, Sho
     config[key] = { handler: () => runSafely(command), usingInput: command.whileTyping === true }
   }
   return config
+}
+
+/** The most commands, and the longest id or label, the host takes from a page (ADR 0010). */
+const MAX_ASSISTANT_COMMANDS = 100
+const MAX_ASSISTANT_TEXT = 100
+
+/** What the page offers the assistant (`window.desktop.setCommands`): the latest first, as ids and labels. */
+export function assistantCommands(list: readonly AppCommand[]): { id: string, label: string }[] {
+  return [...list]
+    .reverse()
+    .filter(command => command.assistant !== false && command.id.length <= MAX_ASSISTANT_TEXT)
+    .slice(0, MAX_ASSISTANT_COMMANDS)
+    .map(command => ({ id: command.id, label: command.label.slice(0, MAX_ASSISTANT_TEXT) }))
+}
+
+/** Runs the command `id` the host asked for, and waits for it; throws for one the assistant may not run. */
+export async function runAssistantCommand(list: readonly AppCommand[], id: string): Promise<void> {
+  const command = list.find(item => item.id === id && item.assistant !== false)
+  if (!command) throw new Error(`The page has no command ${JSON.stringify(id)}.`)
+  await command.run()
 }
 
 /** The palette's "Commands" group items: the latest registered first, with their keys. */

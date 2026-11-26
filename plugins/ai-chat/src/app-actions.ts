@@ -1,5 +1,6 @@
-// ai-chat's own actions (ADR 0009): showing a page of the app, or Settings, in the main window,
-// so the assistant can take the user where it talks about. Main-process only.
+// ai-chat's own actions: showing a page of the app, or Settings, in the main window, so the
+// assistant can take the user where it talks about (ADR 0009), and the page's ⌘K commands
+// (ADR 0010). Main-process only.
 import { z } from 'zod'
 import { defineAction, type DesktopAction, type DesktopAssistant } from '@nuxtbuilder/kit/main'
 
@@ -45,6 +46,36 @@ export function openActions(assistant: DesktopAssistant): DesktopAction[] {
           throw new Error('The app could not show its Settings.')
         }
         return { opened: 'settings' }
+      }
+    })
+  ]
+}
+
+/**
+ * The actions that list the commands of the page in the main window (`list-commands`, read-only)
+ * and run one as the user would from ⌘K (`run-command`, which the user approves each time: a
+ * command can change anything the page can).
+ */
+export function commandActions(assistant: DesktopAssistant): DesktopAction[] {
+  return [
+    defineAction({
+      name: 'list-commands',
+      title: 'List the page\'s commands',
+      description:
+        'The commands the page in the main window offers now, as in its ⌘K palette: id and label. They change with the page: list them again after opening another one.',
+      input: z.object({}),
+      readOnly: true,
+      run: () => assistant.commands()
+    }),
+    defineAction({
+      name: 'run-command',
+      title: 'Run a command of the page',
+      description:
+        'Runs one of the page\'s commands, as the user would from ⌘K, such as opening a "New task" form. Takes an id from list-commands; returns once it ran. Prefer an app action that does the work when there is one.',
+      input: z.object({ id: z.string().describe('The command\'s id, from list-commands.') }),
+      run: async ({ id }, { signal }) => {
+        await assistant.runCommand(id, { signal })
+        return { ran: id }
       }
     })
   ]

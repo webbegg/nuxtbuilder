@@ -37,7 +37,7 @@ import { registerMentionChannels } from './mention-channels'
 import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
 import { appToolSet } from './app-tools'
-import { openActions } from './app-actions'
+import { commandActions, openActions } from './app-actions'
 
 export type { AgentQuery } from './engine'
 
@@ -101,8 +101,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     const history = createChatHistory({ storage, dataDirectory })
 
     // As the plugin that fills the assistant panel, it runs the app's actions in a chat with no
-    // folder, and adds its own: showing a page or Settings (ADR 0009).
-    if (assistant) for (const action of openActions(assistant)) addAction(action)
+    // folder, and adds its own: showing a page or Settings (ADR 0009), and listing and running
+    // the page's commands (ADR 0010).
+    if (assistant) for (const action of [...openActions(assistant), ...commandActions(assistant)]) addAction(action)
 
     // The approvals and questions the turns wait on, counted on the app icon:
     // a turn waits on the user there even while the window is in the background.

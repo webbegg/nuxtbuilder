@@ -171,6 +171,12 @@ export interface DesktopAppPage {
   path: string
 }
 
+/** A command the page in the main window offers (core's `useCommands`), as the assistant sees it. */
+export interface DesktopCommandInfo {
+  id: string
+  label: string
+}
+
 /** What `DesktopAssistant.open` shows: a page of the app, or Settings at a section. */
 export type DesktopOpenLink = { kind: 'page'; path: string } | { kind: 'settings'; section?: string }
 
@@ -188,6 +194,17 @@ export interface DesktopAssistant {
    * `options.signal` reaches the action's `run`, to stop its work; an aborted one runs nothing.
    */
   runAction(id: string, input: unknown, options?: { signal?: AbortSignal }): Promise<unknown>
+  /**
+   * The commands the page in the main window offers now (ADR 0010), the ⌘K palette's; they change
+   * as the user moves between pages. Empty when no main window is open.
+   */
+  commands(): readonly DesktopCommandInfo[]
+  /**
+   * Asks the page to run the command `id`, as the user would from ⌘K; resolves once it ran. Rejects
+   * for a command the page does not offer, when it fails or does not answer, and when
+   * `options.signal` aborts.
+   */
+  runCommand(id: string, options?: { signal?: AbortSignal }): Promise<void>
   /** The app's nav items, in order. */
   pages: readonly DesktopAppPage[]
   /** The ids of the Settings sections, built-in ones first. */

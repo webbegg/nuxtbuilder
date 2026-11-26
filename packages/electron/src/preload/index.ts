@@ -7,10 +7,13 @@ import { createOnAlertData } from './alert-data'
 import { createOnPush } from './push'
 import { createOnMenuAction } from './menu-action'
 import { createOnOpenLink } from './open-link'
+import { createPageCommandBridge } from './page-commands'
 import { createOnUpdate } from './update'
 
 // Sandboxed preload: only `electron` may be required. Expose a narrow,
 // promise-based API; never hand the raw `ipcRenderer` to the page.
+const pageCommands = createPageCommandBridge(ipcRenderer)
+
 const desktop: DesktopApi = {
   platform: process.platform,
   ping: () => ipcRenderer.invoke('desktop:ping'),
@@ -37,6 +40,9 @@ const desktop: DesktopApi = {
   onMenuAction: createOnMenuAction(ipcRenderer),
   // Receive-only: the deep links the host opens, as checked pages or Settings sections.
   onOpenLink: createOnOpenLink(ipcRenderer),
+  // The page's commands for the assistant panel's plugin, and the runs it asks for (ADR 0010).
+  setCommands: pageCommands.setCommands,
+  onRunCommand: pageCommands.onRunCommand,
   // Local only: the path of a `File` the user dropped or picked; no IPC.
   pathForFile: (file) => webUtils.getPathForFile(file)
 }

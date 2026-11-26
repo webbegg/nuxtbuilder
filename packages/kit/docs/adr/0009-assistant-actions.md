@@ -54,7 +54,7 @@ main code is also there, but plugins cannot reach each other's handlers.
   change.
 - Text from a page or from an action's result can steer Claude to read and to propose. A change
   still waits for the user. The approval card must show which action and which input.
-- Commands (ADR 0006) stay renderer-only, and the assistant cannot run them yet. Doing that needs a
+- Commands (ADR 0006) stay renderer-only, and the assistant cannot run them yet (done since in ADR 0010). Doing that needs a
   main-to-renderer request with an answer, which the host does not have.
 - Generative UI, meaning cards the agent renders in the chat (agent-native's `chatUI`, Google's
   A2UI), is not part of this. Actions return JSON data, and a renderer catalog can come later.
