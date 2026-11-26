@@ -378,7 +378,9 @@ describe('system-browser sign-in', () => {
 
   it('times out a token exchange that hangs, aborting the request and answering the tab', async () => {
     const { browser, signIn } = setup({
-      timeoutMs: 200,
+      // Time for the redirect to reach the listener first: on a loaded machine 200 ms ran out
+      // before it connected, and the closing listener reset the browser's connection.
+      timeoutMs: 2_000,
       respond: (init) =>
         new Promise<Response>((_, reject) =>
           init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))

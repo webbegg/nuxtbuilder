@@ -93,7 +93,8 @@ async function setup(query: AgentQuery, chatIds = [CHAT]) {
     await vi.waitFor(() => {
       const asked = events(chatId).filter(({ type }) => type.endsWith('-request'))
       if (asked.length < count) throw new Error('still waiting')
-    })
+      // A loaded machine runs past `waitFor`'s 1 s default before the turn asks.
+    }, { timeout: 10_000 })
     return events(chatId).filter(({ type }) => type.endsWith('-request')) as {
       type: string
       requestId: string
