@@ -98,6 +98,13 @@ A plugin's lasting sign-in to an OAuth provider, kept by `createOAuthSession` on
 `ctx.signIn`: the stored refresh token, the current access token and the account state.
 _Avoid_: Login, auth, token store
 
+### Deep links
+
+**Deep link**:
+A URL of the app's own scheme (`desktop.protocol`) that opens the app at a page or a Settings
+section, and does nothing else.
+_Avoid_: URL handler, custom protocol action
+
 ### App icon
 
 **Badge count**:

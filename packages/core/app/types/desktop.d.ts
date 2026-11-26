@@ -70,6 +70,15 @@ interface DesktopApi {
    * first listener only. Returns the unsubscribe function.
    */
   onMenuAction(listener: (action: 'open-settings') => void): () => void
+  /**
+   * Calls `listener` with each deep link the host opens (`desktop.protocol`): a page of the app
+   * (`{ kind: 'page', path }`, a plain path with no query) or Settings (`{ kind: 'settings',
+   * section? }`). A link that arrives before anything listens, such as the one that launched the
+   * app, goes to the first listener only. Returns the unsubscribe function.
+   */
+  onOpenLink(
+    listener: (link: { kind: 'page', path: string } | { kind: 'settings', section?: string }) => void
+  ): () => void
 
   /**
    * The absolute path of a `File` the user dropped onto the page or picked with a file input,

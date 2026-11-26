@@ -1,7 +1,8 @@
 import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import { watchClockChanges, type ClockSources } from './clock-watch'
 import type { Appearance, AppearanceStore } from './appearance-store'
-import { errorMessage } from '@nuxtbuilder/kit/main'
+import { checkProtocolScheme, errorMessage } from '@nuxtbuilder/kit/main'
+import { deepLinksIn, parseDeepLink, type DeepLink } from './deep-link'
 import type { LoginItem, LoginItemDefaultMarker } from './login-item'
 import { createNativeAppearance, type NativeThemePort, type WindowLike } from './native-appearance'
 import {
@@ -43,7 +44,7 @@ export interface StartupDeps {
     on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): void
     on(event: 'activate', listener: () => void): void
     on(event: 'window-all-closed', listener: () => void): void
-    on(event: 'second-instance', listener: () => void): void
+    on(event: 'second-instance', listener: (event: unknown, argv?: readonly string[]) => void): void
   }
   nativeTheme: NativeThemePort & { on(event: 'updated', listener: () => void): void }
   getWindows: () => WindowLike[]
@@ -73,6 +74,19 @@ export interface StartupDeps {
    * the window is in Cmd+Tab; closed, the app lives in the tray only.
    */
   dock: { hide(): void; show(): void }
+  /** The app's deep links (`desktop.protocol`; see `deep-link.ts`). */
+  deepLinks: {
+    /** Makes the app the system's handler of `scheme` (`app.setAsDefaultProtocolClient`). */
+    register(scheme: string): void
+    /** The arguments the app was launched with: Windows and Linux pass a link there. */
+    launchArgs: readonly string[]
+    /** The links macOS delivered (`open-url`) before startup listened, each taken once. */
+    takeOpenUrls(): string[]
+    /** Calls `listener` with each link macOS delivers from now on. */
+    onOpenUrl(listener: (url: string) => void): void
+    /** Sends the main window's page a link to open; a page still loading gets it once loaded. */
+    send(link: DeepLink): void
+  }
   /** Shows a count on the app icon (Electron's `app.setBadgeCount`); 0 takes it off. */
   setBadgeCount: (count: number) => void
   /** Calls `listener` whenever the main window closes. */
@@ -289,8 +303,26 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     registered.onTrayChange(renderTray)
   }
 
-  // Another launch of the app: bring up the running copy's main window instead.
-  app.on('second-instance', openMainWindow)
+  // Deep links: each valid one brings up the main window and opens its page there. A link
+  // that is not one of the app's is ignored: any page or app can make the user open one.
+  // Several at once (a launch with several, or with links macOS delivered meanwhile) open the
+  // window once, at the last one: each would replace the page the one before showed.
+  const scheme = deepLinkScheme(deps)
+  const openLinks = (links: readonly DeepLink[]): void => {
+    const last = links.at(-1)
+    if (last === undefined) return
+    openMainWindow()
+    deps.deepLinks.send(last)
+  }
+  if (scheme !== undefined && !deps.isDev) deps.deepLinks.register(scheme)
+
+  // Another launch of the app: bring up the running copy's main window instead, with the page
+  // its link names (Windows and Linux pass the link to the new launch's arguments).
+  app.on('second-instance', (_event, argv) => {
+    const links = scheme === undefined ? [] : deepLinksIn(argv, scheme)
+    if (links.length === 0) openMainWindow()
+    else openLinks(links)
+  })
 
   // Electron quits when the last window closes unless someone listens. A background app
   // keeps running in the tray; otherwise quit, except on macOS, where apps stay active
@@ -312,4 +344,33 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     // dock icon is clicked and there are no other windows open.
     if (deps.windowCount() === 0) deps.createWindow(nuxtUrl, nativeAppearance.current())
   })
+
+  // The links the app was launched with, and those macOS delivered meanwhile; then each one
+  // macOS delivers while it runs.
+  if (scheme !== undefined) {
+    const parse = (url: string): DeepLink[] => {
+      const link = parseDeepLink(url, scheme)
+      if (!link) log.log('[deep-link] ignored a link the app does not open')
+      return link ? [link] : []
+    }
+    const atLaunch = [
+      ...deepLinksIn(deps.deepLinks.launchArgs, scheme),
+      ...deps.deepLinks.takeOpenUrls().flatMap(parse)
+    ]
+    openLinks(atLaunch)
+    deps.deepLinks.onOpenUrl((url) => openLinks(parse(url)))
+  }
+}
+
+/** The app's deep-link scheme, or `undefined` when it has none or one it may not own (logged). */
+function deepLinkScheme(deps: StartupDeps): string | undefined {
+  const scheme = deps.desktop.protocol
+  if (scheme === undefined) return undefined
+  try {
+    checkProtocolScheme(scheme)
+    return scheme
+  } catch (error) {
+    deps.log.error('[deep-link] no deep links', error)
+    return undefined
+  }
 }

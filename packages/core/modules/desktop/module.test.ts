@@ -186,6 +186,12 @@ describe('desktop collector module', () => {
     ])
   }, 60_000)
 
+  it('refuses a deep-link scheme the app may not own, when the app builds', async () => {
+    await expect(generateWith({ desktop: { protocol: 'https' } })).rejects.toThrow(
+      /desktop\.protocol "https" belongs to the system or the web/
+    )
+  }, 60_000)
+
   it('writes an empty packaged-files.json when the app sets no tray icon', async () => {
     const read = await generateWith({ desktop: { tray: { tooltip: 'Notes' } } })
     expect(JSON.parse(await read('packaged-files.json'))).toEqual([])
