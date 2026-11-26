@@ -9,8 +9,12 @@ export const SETTINGS_SECTIONS = [
 /** A built-in section of the Settings modal. */
 export type BuiltInSettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
 
-/** A section of the Settings modal: a built-in one, or a plugin's own page (its plugin id). */
-export type SettingsSectionId = string
+/**
+ * A section of the Settings modal: a built-in one, or a plugin's own page (its plugin id). The
+ * built-in ids stay suggested; an id the app does not have opens the first section.
+ */
+
+export type SettingsSectionId = BuiltInSettingsSectionId | (string & {})
 
 /** A plugin's own Settings page (`ctx.addSettingsPage`, `#build/desktop/settings-pages`). */
 export interface SettingsPageData {
@@ -37,6 +41,14 @@ export function settingsSections(pages: readonly SettingsPageData[]): SettingsSe
     ...SETTINGS_SECTIONS.map(({ id, label, icon }) => ({ id, label, icon, plugin: false })),
     ...pages.map(({ id, label, icon }) => ({ id, label, icon: icon ?? PLUGIN_PAGE_ICON, plugin: true }))
   ]
+}
+
+/** The section of `list` that `id` names, or the first one for an id the app does not have. */
+export function settingsSectionOf(
+  list: readonly SettingsSectionEntry[],
+  id: SettingsSectionId | undefined
+): SettingsSectionEntry {
+  return list.find(section => section.id === id) ?? list[0]!
 }
 
 /** The sections plugins add to the one built-in Settings section, in plugin order. */

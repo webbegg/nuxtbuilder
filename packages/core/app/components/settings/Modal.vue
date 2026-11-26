@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import pluginSettingsPages from '#build/desktop/settings-pages'
-import { settingsSections } from '../../utils/settings-sections'
+import { settingsSectionOf, settingsSections } from '../../utils/settings-sections'
 
 // Settings, as a modal over the current page: the sections on the left (the built-in ones, then
 // the plugins' own pages), the chosen section's settings on the right. `useSettings()` opens and
@@ -10,9 +10,13 @@ const settings = useSettings()
 const sections = settingsSections(pluginSettingsPages)
 const builtIn = sections.filter(section => !section.plugin)
 const plugins = sections.filter(section => section.plugin)
-// One async component per plugin page, made once.
+// One async component per plugin page, made once. A load that hangs fails after 15 s, into the
+// page's error boundary.
 const pageComponents = new Map(
-  pluginSettingsPages.map(page => [page.id, markRaw(defineAsyncComponent(page.load))])
+  pluginSettingsPages.map(page => [
+    page.id,
+    markRaw(defineAsyncComponent({ loader: page.load, timeout: 15_000 }))
+  ])
 )
 
 const open = computed({
@@ -20,8 +24,10 @@ const open = computed({
   set: value => (value ? settings.open(settings.section.value) : settings.close())
 })
 // A section the app does not have (a plugin that went away) shows the first one.
-const current = computed(() => sections.find(item => item.id === settings.section.value) ?? sections[0]!)
+const current = computed(() => settingsSectionOf(sections, settings.section.value))
 const pageComponent = computed(() => pageComponents.get(current.value.id))
+
+const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 function pageFailed(id: string, error: unknown) {
   console.error(`[settings] the Settings page of plugin "${id}" failed`, error)
@@ -94,12 +100,14 @@ function pageFailed(id: string, error: unknown) {
               @error="pageFailed(current.id, $event)"
             >
               <component :is="pageComponent" />
-              <template #error>
+              <template #error="{ error, clearError }">
                 <UAlert
                   color="error"
                   variant="subtle"
                   icon="i-lucide-circle-alert"
                   title="This page could not be shown."
+                  :description="errorMessage(error)"
+                  :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => clearError() }]"
                 />
               </template>
             </NuxtErrorBoundary>

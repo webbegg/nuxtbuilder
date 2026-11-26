@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SETTINGS_SECTIONS, pluginSectionsOf, settingsSections } from './settings-sections'
+import { SETTINGS_SECTIONS, pluginSectionsOf, settingsSectionOf, settingsSections } from './settings-sections'
 
 describe('settings sections', () => {
   it('lists General, Appearance, Integrations then Notifications, the sections of the Settings modal', () => {
@@ -40,6 +40,21 @@ describe('settingsSections', () => {
 
   it('gives a page without an icon the plugin icon', () => {
     expect(settingsSections([{ id: 'clock', label: 'Clock' }]).at(-1)?.icon).toBe('i-lucide-puzzle')
+  })
+})
+
+describe('settingsSectionOf', () => {
+  const list = settingsSections([{ id: 'notes', label: 'Notes' }])
+
+  it('finds the section an id names, built-in or a plugin page', () => {
+    expect(settingsSectionOf(list, 'appearance').id).toBe('appearance')
+    expect(settingsSectionOf(list, 'notes').id).toBe('notes')
+  })
+
+  // A plugin that went away, a typo, or Settings closed: the modal shows General.
+  it('shows the first section for an id the app does not have, or none', () => {
+    expect(settingsSectionOf(list, 'gone').id).toBe('general')
+    expect(settingsSectionOf(list, undefined).id).toBe('general')
   })
 })
 
