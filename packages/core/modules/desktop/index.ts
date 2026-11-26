@@ -2,10 +2,18 @@ import { copyFile, mkdir } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { IconUsageScanner } from '@nuxt/icon/utils'
-import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import type {
+  DesktopAppConfig,
+  DesktopAssistantPanel,
+  DesktopMainContribution,
+  DesktopNavItem,
+  DesktopSettingsSection
+} from '@nuxtbuilder/kit'
 import { checkProtocolScheme, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
-import { assertUniqueNavItems, assertValidContributions } from './contributions'
+import { assertSingleAssistantPanel, assertUniqueNavItems, assertValidContributions } from './contributions'
 import {
+  renderAssistantPanel,
+  renderAssistantPanelTypes,
   renderAppConfig,
   renderChannels,
   renderChannelTypes,
@@ -69,6 +77,15 @@ export default defineNuxtModule<DesktopAppConfig>({
       return sections
     })()
 
+    // Same lazy, memoized collection for the app's assistant panel (one at most).
+    let collectedPanel: Promise<DesktopAssistantPanel | undefined> | undefined
+    const collectPanel = () => collectedPanel ??= (async () => {
+      const panels: DesktopAssistantPanel[] = []
+      await nuxt.callHook('desktop:assistant-panels', panels)
+      assertSingleAssistantPanel(panels)
+      return panels[0]
+    })()
+
     // Same lazy, memoized collection for the nav items plugins add.
     let collectedNavItems: Promise<DesktopNavItem[]> | undefined
     const collectNavItems = () => collectedNavItems ??= (async () => {
@@ -95,6 +112,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     nuxt.hook('modules:done', async () => {
       await collect()
       await collectNavItems()
+      await collectPanel()
     })
 
     // The Electron build always reads these from `<rootDir>/.nuxt/desktop`, but `nuxt build` moves
@@ -157,6 +175,19 @@ export default defineNuxtModule<DesktopAppConfig>({
       filename: 'desktop/settings-sections.d.ts',
       write: true,
       getContents: () => renderSettingsSectionTypes()
+    })
+
+    // Imported by the shell's assistant panel (`#build/desktop/assistant-panel`).
+    addTemplate({
+      filename: 'desktop/assistant-panel.mjs',
+      write: true,
+      getContents: async () => renderAssistantPanel(await collectPanel())
+    })
+
+    addTemplate({
+      filename: 'desktop/assistant-panel.d.ts',
+      write: true,
+      getContents: () => renderAssistantPanelTypes()
     })
 
     // Imported by the sidebar and the command palette (`#build/desktop/nav-items`).

@@ -33,6 +33,12 @@ const sectionsPlugin = (id: string, ...components: string[]) => (_options: unkno
   })
 }
 
+const panelPlugin = (id: string, label: string) => (_options: unknown, hostNuxt: Nuxt) => {
+  hostNuxt.hook('desktop:assistant-panels', (panels) => {
+    panels.push({ id, label, component: `/plugins/${id}/Panel.vue` })
+  })
+}
+
 const navPlugin = (id: string, ...labels: string[]) => (_options: unknown, hostNuxt: Nuxt) => {
   hostNuxt.hook('desktop:nav-items', (items) => {
     items.push(...labels.map(label => ({ id, label, to: `/${id}` })))
@@ -100,6 +106,19 @@ describe('desktop collector module', () => {
     expect(await read('sources.css')).not.toContain('@source')
     expect(await read('settings-sections.mjs')).toContain('export default []')
     expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
+    expect(await read('assistant-panel.mjs')).toContain('export default null')
+  }, 60_000)
+
+  it('writes the assistant panel a plugin adds', async () => {
+    const read = await generate(panelPlugin('ai-chat', 'Claude'))
+    expect(await read('assistant-panel.mjs')).toContain('import("/plugins/ai-chat/Panel.vue")')
+    expect(await read('assistant-panel.d.ts')).toContain('declare const panel: PluginAssistantPanel | null')
+  }, 60_000)
+
+  it('refuses a second assistant panel', async () => {
+    await expect(generate(panelPlugin('ai-chat', 'Claude'), panelPlugin('helper', 'Helper'))).rejects.toThrow(
+      /one assistant panel/
+    )
   }, 60_000)
 
   it('lists the nav items plugins add, in plugin order', async () => {

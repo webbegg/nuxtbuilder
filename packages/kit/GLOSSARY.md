@@ -53,6 +53,16 @@ A link to one of the plugin's pages, added with `ctx.addNavItem`: an entry in th
 (when the app turns the sidebar shell on) and a "Go to" command in the command palette.
 _Avoid_: Menu item (the application menu is the host's), sidebar link, route entry
 
+**Assistant panel**:
+The one panel a plugin adds to the right of every page (`ctx.addAssistantPanel`), shown and
+hidden with the navbar toggle or ⌘J.
+_Avoid_: Side chat, drawer, copilot
+
+**View context**:
+What the user is looking at, for the assistant panel. It is the app, the page and what the page
+says it shows (`useViewContext().define`).
+_Avoid_: Page state, screen data
+
 **Alert page**:
 A plugin page added with `ctx.addAlertPage` for the plugin's alert window, rendered without the
 app shell.

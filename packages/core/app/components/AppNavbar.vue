@@ -9,6 +9,7 @@ const appConfig = useAppConfig()
 // With the sidebar shell the sidebar holds Home and Settings; the navbar shows the sidebar
 // toggle instead, below `lg` only (where the sidebar becomes a slideover).
 const sidebar = computed(() => appConfig.shell?.sidebar === true)
+const assistant = useAssistantPanel()
 </script>
 
 <template>
@@ -33,6 +34,21 @@ const sidebar = computed(() => appConfig.shell?.sidebar === true)
     <template #right>
       <AppUpdatePill />
       <slot name="right" />
+      <UTooltip
+        v-if="assistant.available"
+        :text="assistant.label"
+        :kbds="['meta', 'j']"
+      >
+        <UButton
+          :icon="assistant.icon ?? 'i-lucide-sparkles'"
+          color="neutral"
+          :variant="assistant.isOpen.value ? 'soft' : 'ghost'"
+          :aria-label="`Show or hide ${assistant.label}`"
+          :aria-pressed="assistant.isOpen.value"
+          data-test="app-assistant-toggle"
+          @click="assistant.toggle()"
+        />
+      </UTooltip>
       <UButton
         v-if="!sidebar"
         icon="i-lucide-settings"

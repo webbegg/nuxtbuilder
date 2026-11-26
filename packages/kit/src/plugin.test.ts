@@ -314,6 +314,55 @@ describe('plugin context: Settings → General sections', () => {
   })
 })
 
+describe('plugin context: assistant panel', () => {
+  async function panelsOf(
+    use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void
+  ) {
+    const plugin = defineDesktopPlugin({
+      meta: { id: 'my-notes', url: PLUGIN_URL },
+      setup: (_options, _nuxt, ctx) => use(ctx)
+    })
+    const { nuxt, hook } = fakeNuxt()
+    await plugin({}, nuxt)
+    const panels: unknown[] = []
+    for (const [name, listener] of hook.mock.calls) {
+      if (name === 'desktop:assistant-panels') await listener(panels)
+    }
+    return panels
+  }
+
+  it('adds the app\'s assistant panel, tagged with the plugin id, its component resolved', async () => {
+    expect(
+      await panelsOf((ctx) => ctx.addAssistantPanel({ label: ' Claude ', icon: 'i-lucide-sparkles' }, './Panel.vue'))
+    ).toEqual([{ id: 'my-notes', label: 'Claude', icon: 'i-lucide-sparkles', component: '/plugins/my-notes/Panel.vue' }])
+  })
+
+  it('contributes nothing when the plugin adds no panel', async () => {
+    expect(await panelsOf(() => {})).toEqual([])
+  })
+
+  it('allows one panel per plugin, naming the plugin', async () => {
+    await expect(
+      panelsOf((ctx) => {
+        ctx.addAssistantPanel({ label: 'A' }, '/abs/A.vue')
+        ctx.addAssistantPanel({ label: 'B' }, '/abs/B.vue')
+      })
+    ).rejects.toThrowError(/"my-notes".*one assistant panel/)
+  })
+
+  it('rejects an empty label, a non-string icon or no component, naming the plugin', async () => {
+    await expect(panelsOf((ctx) => ctx.addAssistantPanel({ label: '' }, '/abs/A.vue'))).rejects.toThrowError(
+      /"my-notes".*label/
+    )
+    await expect(
+      panelsOf((ctx) => ctx.addAssistantPanel({ label: 'A', icon: 2 as never }, '/abs/A.vue'))
+    ).rejects.toThrowError(/"my-notes".*icon/)
+    await expect(panelsOf((ctx) => ctx.addAssistantPanel({ label: 'A' }, ''))).rejects.toThrowError(
+      /"my-notes".*component/
+    )
+  })
+})
+
 describe('plugin context: sidebar navigation items', () => {
   async function navItemsOf(
     use: (ctx: Parameters<NonNullable<Parameters<typeof defineDesktopPlugin>[0]['setup']>>[2]) => void

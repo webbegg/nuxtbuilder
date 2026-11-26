@@ -1,5 +1,11 @@
 import { posix } from 'node:path'
-import type { DesktopAppConfig, DesktopMainContribution, DesktopNavItem, DesktopSettingsSection } from '@nuxtbuilder/kit'
+import type {
+  DesktopAppConfig,
+  DesktopAssistantPanel,
+  DesktopMainContribution,
+  DesktopNavItem,
+  DesktopSettingsSection
+} from '@nuxtbuilder/kit'
 
 // Pure renderers for the files generated under `.nuxt/desktop/`. Strings are
 // emitted with JSON.stringify so paths and channel names are always escaped.
@@ -81,6 +87,41 @@ export function renderSettingsSections(list: readonly DesktopSettingsSection[]):
   })
   const body = list.length === 0 ? 'export default []' : `export default [\n${items.join(',\n')}\n]`
   return [HEADER, body, ''].join('\n')
+}
+
+/**
+ * `assistant-panel.mjs`: the app's assistant panel (`ctx.addAssistantPanel`) with a lazy `load()`
+ * of its component, or `null` when no plugin adds one.
+ */
+export function renderAssistantPanel(panel: DesktopAssistantPanel | undefined): string {
+  if (!panel) return [HEADER, 'export default null', ''].join('\n')
+  const icon = panel.icon === undefined ? '' : `, icon: ${quote(panel.icon)}`
+  return [
+    HEADER,
+    `export default { id: ${quote(panel.id)}, label: ${quote(panel.label)}${icon}, load: () => import(${quote(toSpecifier(panel.component))}) }`,
+    ''
+  ].join('\n')
+}
+
+/** `assistant-panel.d.ts`: the typing of `assistant-panel.mjs`. */
+export function renderAssistantPanelTypes(): string {
+  return [
+    HEADER,
+    'import type { Component } from \'vue\'',
+    '',
+    'export interface PluginAssistantPanel {',
+    '  /** Id of the contributing plugin. */',
+    '  id: string',
+    '  label: string',
+    '  /** An Iconify icon name. */',
+    '  icon?: string',
+    '  load: () => Promise<{ default: Component }>',
+    '}',
+    '',
+    'declare const panel: PluginAssistantPanel | null',
+    'export default panel',
+    ''
+  ].join('\n')
 }
 
 /** `settings-sections.d.ts`: the typing of `settings-sections.mjs`. */

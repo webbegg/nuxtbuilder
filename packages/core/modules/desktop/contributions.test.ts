@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DesktopMainContribution } from '@nuxtbuilder/kit'
-import { assertUniqueNavItems, assertValidContributions } from './contributions'
+import { assertSingleAssistantPanel, assertUniqueNavItems, assertValidContributions } from './contributions'
 
 const notes: DesktopMainContribution = {
   id: 'notes',
@@ -109,6 +109,21 @@ describe('assertValidContributions: plugin options', () => {
   ])('rejects options that are %s instead of an object', (_label, options) => {
     expect(() => assertValidContributions([withOptions(options)])).toThrow(
       /Plugin "notes": options must be a plain object/
+    )
+  })
+})
+
+describe('assertSingleAssistantPanel', () => {
+  const panel = (id: string, label: string) => ({ id, label, component: `/plugins/${id}/Panel.vue` })
+
+  it('accepts no panel or one', () => {
+    expect(() => assertSingleAssistantPanel([])).not.toThrow()
+    expect(() => assertSingleAssistantPanel([panel('ai-chat', 'Claude')])).not.toThrow()
+  })
+
+  it('rejects a second panel, naming both plugins', () => {
+    expect(() => assertSingleAssistantPanel([panel('ai-chat', 'Claude'), panel('helper', 'Helper')])).toThrowError(
+      /one assistant panel.*"ai-chat".*"helper"/
     )
   })
 })

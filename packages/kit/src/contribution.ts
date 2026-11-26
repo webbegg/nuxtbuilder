@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
 import type {
+  DesktopAssistantPanel,
   DesktopMainContribution,
   DesktopNavItem,
   DesktopPluginMain,
@@ -33,6 +34,11 @@ declare module '@nuxt/schema' {
      * collector generates the list the sidebar and the command palette render.
      */
     'desktop:nav-items': (items: DesktopNavItem[]) => HookResult
+    /**
+     * Called by the framework's collector. A plugin pushes the app's assistant panel
+     * (`ctx.addAssistantPanel`); the collector allows one and generates what the shell renders.
+     */
+    'desktop:assistant-panels': (panels: DesktopAssistantPanel[]) => HookResult
   }
 }
 
@@ -86,6 +92,13 @@ export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): v
 export function registerNavItem(nuxt: Pick<Nuxt, 'hook'>, item: DesktopNavItem): void {
   nuxt.hook('desktop:nav-items', (items) => {
     items.push(item)
+  })
+}
+
+/** Declares the app's assistant panel. */
+export function registerAssistantPanel(nuxt: Pick<Nuxt, 'hook'>, panel: DesktopAssistantPanel): void {
+  nuxt.hook('desktop:assistant-panels', (panels) => {
+    panels.push(panel)
   })
 }
 
