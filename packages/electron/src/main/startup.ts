@@ -73,6 +73,8 @@ export interface StartupDeps {
    * the window is in Cmd+Tab; closed, the app lives in the tray only.
    */
   dock: { hide(): void; show(): void }
+  /** Shows a count on the app icon (Electron's `app.setBadgeCount`); 0 takes it off. */
+  setBadgeCount: (count: number) => void
   /** Calls `listener` whenever the main window closes. */
   onMainWindowClosed: (listener: () => void) => void
   /** The host's single system tray, registered in background mode. */
@@ -218,6 +220,13 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     app.exit(1)
     return
   }
+
+  // The plugins' total count on the app icon, re-shown whenever a plugin changes its own: from
+  // here, so a count set in a start hook shows, and once now for one set while registering.
+  const registeredPlugins = plugins
+  const showBadge = (): void => deps.setBadgeCount(registeredPlugins.badgeCount())
+  registeredPlugins.onBadgeChange(showBadge)
+  if (registeredPlugins.badgeCount() > 0) showBadge()
 
   try {
     // Every plugin registered: the host is ready, so plugins may begin their work.

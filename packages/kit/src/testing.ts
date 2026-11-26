@@ -11,7 +11,7 @@ import type {
   DesktopTimers,
   DesktopTrayItem
 } from './main'
-import { checkDesktopNotification } from './main'
+import { checkBadgeCount, checkDesktopNotification } from './main'
 
 /** A `DesktopMainContext` that works in memory and records what the plugin did with it. */
 export interface FakeDesktopMainContext extends DesktopMainContext {
@@ -39,6 +39,8 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
   alert:
     | { route: string; data: unknown; size?: DesktopAlertSize; fullscreen?: boolean }
     | undefined
+  /** The plugin's count on the app icon as last set; 0 until set and once cleared. */
+  badgeCount: number
   /** The URLs given to `openExternal`, in order. */
   openedUrls: string[]
   /** The notifications `notify` showed, in order; none while `notificationsEnabled` is `false`. */
@@ -131,6 +133,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     pushed: [],
     trayItems: [],
     alert: undefined,
+    badgeCount: 0,
     openedUrls: [],
     notifications: [],
     notificationsEnabled: true,
@@ -154,6 +157,13 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
       open: (route, data, options) => void (ctx.alert = recordAlert(route, data, options)),
       update: (data) => void (ctx.alert &&= { ...ctx.alert, data }),
       close: () => void (ctx.alert = undefined)
+    },
+    badge: {
+      set: (count) => {
+        checkBadgeCount(count)
+        ctx.badgeCount = count
+      },
+      clear: () => void (ctx.badgeCount = 0)
     },
     notify: (notification) => {
       checkDesktopNotification(notification)
