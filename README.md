@@ -20,11 +20,13 @@ is published yet.
 
 ```
 apps/quickstart/   reference app: extends core, uses the hello and ai-chat plugins, owns the Electron config
+apps/agentic-app/  the assistant runs the app's actions (kit ADR 0009): ai-chat and the tasks plugin
 packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
 packages/electron/ main process, preload, electron-vite factory and the shared packaging base
                    (src/builder/base-config.ts) each app's electron-builder.yml extends
 plugins/hello/     example plugin: page, component, composable, API route, IPC handler
+plugins/tasks/     example plugin: a task list the user and the assistant both work on, through actions
 plugins/google-calendar/  meeting alerts for Indaface: Google sign-in, Calendar sync, an alert window and its page
 plugins/ai-chat/   a Claude agent chat on the user's own API key: history, linked folders, access modes
 plugins/jira/      the open Jira tickets assigned to you (Indaface Home): API token, Atlassian CLI fallback
@@ -97,7 +99,10 @@ repository root:
 - [apps/quickstart](apps/quickstart/README.md): the reference app, desktop builds
 - [packages/kit](packages/kit/README.md): authoring API
 - [packages/electron](packages/electron/README.md): main process, preload, config factory, releases
+- [apps/agentic-app](apps/agentic-app/README.md): the assistant working in the app through its
+  plugins' actions
 - [plugins/hello](plugins/hello/README.md): the example plugin
+- [plugins/tasks](plugins/tasks/README.md): the example of actions for the assistant
 - [plugins/google-calendar](plugins/google-calendar/README.md): meeting alerts (Indaface)
 - [plugins/ai-chat](plugins/ai-chat/README.md): a Claude chat with history, linked folders and
   access modes ([glossary](plugins/ai-chat/GLOSSARY.md))
