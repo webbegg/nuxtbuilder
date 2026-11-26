@@ -8,18 +8,17 @@
 // mode doesn't allow, on approval and question cards. In a linked chat, typing @ offers the
 // folder's files, and files dropped from the folder become @ references. A linked git
 // repository shows its branch, which the user can switch or create, and the chat can work in
-// a worktree of its own.
+// a worktree of its own. `?chat=<id>` opens that chat, such as one the assistant panel expands:
+// the page and the panel share their open chats, so a reply still streaming carries on here.
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import { loadApiKeyState, type ApiKeyState } from '../../api-key'
-import { CHAT_CHANNELS, newChatId, type ChatPush, type SendRequest } from '../../chat'
-import type { ApprovalData, ChangesData, FoldData, QuestionData, ToolsData, Turn } from '../../conversation'
+import { CHAT_CHANNELS, isChatId, newChatId, type SendRequest } from '../../chat'
+import type { Turn } from '../../conversation'
 import { HISTORY_CHANNELS, createChatDeleter, type ChatSummary, type SavedChat } from '../../history'
-import { createOpenChats } from '../../open-chats'
+import { openingSteps } from '../../chat-hub'
+import { sharedChats } from '../shared-chats'
 import ChatHistory from '../components/ChatHistory.vue'
-import { finalReplyText, sentText } from '../../reply'
-import ChatCopyButton from '../components/ChatCopyButton.vue'
-import ChatMarkdown from '../components/ChatMarkdown.vue'
-import ChatWorking from '../components/ChatWorking.vue'
+import ChatMessages from '../components/ChatMessages.vue'
 import { createAttachments, IMAGE_TYPES, type AttachmentsState } from '../../attachments'
 import { browserImageReader } from '../image-reader'
 import ChatAttachments from '../components/ChatAttachments.vue'
@@ -31,8 +30,6 @@ import { APPROVAL_CHANNELS, type ApprovalDecision, type QuestionAnswer } from '.
 import type { CardReply } from '../../question-card'
 import ChatFolder from '../components/ChatFolder.vue'
 import AccessPicker from '../components/AccessPicker.vue'
-import ApprovalCard from '../components/ApprovalCard.vue'
-import QuestionCard from '../components/QuestionCard.vue'
 import {
   WORKSPACE_CHANNELS,
   branchModeOf,
@@ -56,10 +53,7 @@ import {
   type SearchEntriesRequest
 } from '../../mentions'
 import ChatMentionMenu from '../components/ChatMentionMenu.vue'
-import ChatToolGroup from '../components/ChatToolGroup.vue'
-import ChatWorkFold from '../components/ChatWorkFold.vue'
 import { CHANGES_CHANNELS, type DiffRequest } from '../../changes'
-import ChangedFiles from '../components/ChangedFiles.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -74,10 +68,20 @@ const notify = useNotify()
 const confirm = useConfirm()
 
 // Each open chat keeps its own conversation: a chat that is still replying keeps streaming
-// while another one is shown.
-const openChats = createOpenChats(turns => reactive(turns) as Turn[])
+// while another one is shown. Shared with the assistant panel; the counter moves when a chat
+// closes, and the history's when the panel starts a chat.
+const chatsRevision = useState('ai-chat-open-chats', () => 0)
+const historyRevision = useState('ai-chat-history', () => 0)
+const openChats = sharedChats({
+  wrap: turns => reactive(turns) as Turn[],
+  changed: () => chatsRevision.value++
+})
+const route = useRoute()
 const chatId = ref(newChatId())
-const conversation = computed(() => openChats.open(chatId.value))
+const conversation = computed(() => {
+  void chatsRevision.value
+  return openChats.open(chatId.value)
+})
 const messages = computed(() => conversation.value.messages())
 const status = computed(() => conversation.value.status())
 const input = ref('')
@@ -90,9 +94,6 @@ const fileInput = ref<HTMLInputElement>()
 const canSend = computed(() => input.value.trim() !== '' || attachments.images.length > 0)
 // When the open chat's running turn started, for the working indicator's elapsed time.
 const turnStartedAt = computed(() => conversation.value.runningSince() ?? Date.now())
-
-/** Whether `id` is the reply of the running turn. */
-const isRunningReply = (id: string) => status.value !== 'ready' && messages.value.at(-1)?.id === id
 
 const chats = ref<ChatSummary[]>([])
 
@@ -131,21 +132,34 @@ async function pick(next: ModelSettings): Promise<void> {
   }
 }
 
-let unsubscribe: (() => void) | undefined
+let release: (() => void) | undefined
 
 onMounted(async () => {
-  // Every chat's events arrive on one channel: each goes to its own chat.
-  unsubscribe = desktop?.onPush(CHAT_CHANNELS.event, data => openChats.apply(data as ChatPush))
   try {
+    // Every chat's events arrive on one channel: each goes to its own chat.
+    release = openChats.retain()
     state.value = await loadApiKeyState(desktop && (channel => desktop.invoke(channel)))
     if (ready.value) await loadModels()
   } catch (cause) {
     error.value = errorMessage(cause)
   }
-  if (ready.value) await refreshChats()
+  if (!ready.value) return
+  await refreshChats()
+  await openQueriedChat()
 })
 
-onBeforeUnmount(() => unsubscribe?.())
+onBeforeUnmount(() => release?.())
+
+/** Shows the chat `?chat=<id>` names, if any. */
+async function openQueriedChat(): Promise<void> {
+  const queried = route.query.chat
+  if (isChatId(queried) && queried !== chatId.value) await openChat(queried)
+}
+
+// The panel's Expand while this page shows.
+watch(() => route.query.chat, () => {
+  if (ready.value) void openQueriedChat()
+})
 
 /**
  * Invokes `channel`: resolves with its answer as `{ value }`, or with `undefined` once a toast
@@ -184,12 +198,17 @@ useCommands().register({
   run: newChat
 })
 
-/** Shows saved chat `id`, loading its turns unless it is open already. */
+// The chats whose folder link this page has read: the open chats outlive the page, its links do not.
+const linksRead = new Set<string>()
+
+/** Shows saved chat `id`, loading its turns unless it is open already, and its link once. */
 async function openChat(id: string): Promise<void> {
-  if (!openChats.isOpen(id)) {
+  const steps = openingSteps({ open: openChats.isOpen(id), linkKnown: linksRead.has(id) })
+  if (steps.readSaved) {
     const answer = await invokeOrToast<SavedChat | null>('Cannot open the chat', HISTORY_CHANNELS.open, id)
     if (!answer) return
-    openChats.open(id, answer.value?.turns ?? [])
+    if (steps.takeTurns) openChats.open(id, answer.value?.turns ?? [])
+    linksRead.add(id)
     const saved = answer.value?.link
     if (saved) {
       links.value[id] = saved
@@ -198,6 +217,11 @@ async function openChat(id: string): Promise<void> {
   }
   chatId.value = id
 }
+
+// A chat the panel started shows in the history.
+watch(historyRevision, () => {
+  if (ready.value) void refreshChats()
+})
 
 /** Deletes chat `id`, once the user confirms it when deleting it loses work. */
 const deleteChat = createChatDeleter({
@@ -282,6 +306,7 @@ async function linkFolder(): Promise<void> {
   try {
     const linked = (await desktop.invoke(LINK_CHANNELS.link, id)) as ChatLink | null
     if (linked) {
+      linksRead.add(id)
       links.value[id] = linked
       await loadBranches(id)
     }
@@ -508,120 +533,15 @@ async function addDroppedReferences(files: File[]): Promise<void> {
         class="flex flex-1 flex-col"
         data-test="ai-chat-ready"
       >
-        <UChatMessages
+        <ChatMessages
           v-if="messages.length > 0"
           :messages="messages"
           :status="status"
-          should-auto-scroll
-          :assistant="{ side: 'left', variant: 'naked' }"
-          :user="{ side: 'right', variant: 'soft' }"
-        >
-          <!-- The images sent with a message. -->
-          <template #files="{ parts }">
-            <img
-              v-for="(part, index) in parts"
-              :key="index"
-              :src="part.url"
-              alt="Attached image"
-              class="max-h-48 max-w-64 rounded-md object-contain"
-              data-test="ai-chat-sent-image"
-            >
-          </template>
-
-          <!-- The user's text as is; the reply as markdown, thinking and errors. -->
-          <template #content="{ message }">
-            <template
-              v-for="(part, index) in message.parts"
-              :key="`${message.id}-${index}`"
-            >
-              <p
-                v-if="part.type === 'text' && message.role === 'user'"
-                class="whitespace-pre-wrap"
-              >
-                {{ part.text }}
-              </p>
-              <ChatMarkdown
-                v-else-if="part.type === 'text'"
-                :text="part.text"
-                :streaming="part.state === 'streaming'"
-              />
-              <UChatReasoning
-                v-else-if="part.type === 'reasoning'"
-                :text="part.text"
-                :streaming="part.state === 'streaming'"
-                data-test="ai-chat-thinking"
-              >
-                <ChatMarkdown
-                  :text="part.text"
-                  :streaming="part.state === 'streaming'"
-                />
-              </UChatReasoning>
-              <ChatWorkFold
-                v-else-if="part.type === 'data-fold'"
-                :fold="part.data as FoldData"
-                class="my-2"
-              />
-              <ChatToolGroup
-                v-else-if="part.type === 'data-tools'"
-                :group="part.data as ToolsData"
-                class="my-1"
-              />
-              <UAlert
-                v-else-if="part.type === 'data-error'"
-                color="error"
-                variant="subtle"
-                icon="i-lucide-circle-alert"
-                title="The reply failed"
-                :description="String(part.data)"
-              />
-              <ApprovalCard
-                v-else-if="part.type === 'data-approval'"
-                :key="(part.data as ApprovalData).requestId"
-                :approval="part.data as ApprovalData"
-                :decide="allow => decide((part.data as ApprovalData).requestId, allow)"
-                class="my-2"
-              />
-              <QuestionCard
-                v-else-if="part.type === 'data-question'"
-                :key="(part.data as QuestionData).requestId"
-                :question="part.data as QuestionData"
-                :answer="replies => answer((part.data as QuestionData).requestId, replies)"
-                :dismiss="() => decide((part.data as QuestionData).requestId, false)"
-                class="my-2"
-              />
-              <ChangedFiles
-                v-else-if="part.type === 'data-changes'"
-                :changes="part.data as ChangesData"
-                :load-diff="(from, to, path) => loadDiff(chatId, from, to, path)"
-                class="my-2"
-              />
-            </template>
-            <ChatWorking
-              v-if="isRunningReply(message.id)"
-              :started-at="turnStartedAt"
-              class="mt-2"
-            />
-          </template>
-
-          <!-- Before the reply's first part. -->
-          <template #indicator>
-            <ChatWorking :started-at="turnStartedAt" />
-          </template>
-
-          <!-- On hover: copy what the user wrote, or the final reply once its turn has ended. -->
-          <template #actions="{ message }">
-            <ChatCopyButton
-              v-if="message.role === 'user' && sentText(message)"
-              :text="sentText(message)!"
-              label="Copy message"
-            />
-            <ChatCopyButton
-              v-else-if="message.role === 'assistant' && !isRunningReply(message.id) && finalReplyText(message)"
-              :text="finalReplyText(message)!"
-              label="Copy reply"
-            />
-          </template>
-        </UChatMessages>
+          :turn-started-at="turnStartedAt"
+          :decide="decide"
+          :answer="answer"
+          :load-diff="(from, to, path) => loadDiff(chatId, from, to, path)"
+        />
 
         <UEmpty
           v-else
