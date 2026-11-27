@@ -27,5 +27,11 @@ export default defineNuxtConfig({
     }
   },
 
-  compatibilityDate: '2026-06-30'
+  compatibilityDate: '2026-06-30',
+
+  // The app's own actions, without a plugin (kit ADR 0013): `desktop/main.ts` runs in the main
+  // process as "app" and adds a note the assistant reads and, with the user's approval, writes.
+  desktop: {
+    main: { entry: './desktop/main.ts' }
+  }
 })

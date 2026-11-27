@@ -225,6 +225,52 @@ describe('desktop collector module', () => {
     )
   }, 60_000)
 
+  describe('the app\'s own main code (desktop.main, ADR 0013)', () => {
+    it('adds it as the contribution "app", with its channels, and keeps it out of app-config.mjs', async () => {
+      const notes = { id: 'notes', entry: join(rootDir, 'main-notes.mjs'), channels: ['plugin:notes:save'] }
+      const read = await generateWith(
+        { desktop: { backgroundMode: true, main: { entry: './main-clock.mjs', channels: ['plugin:app:ping'] } } },
+        plugin(notes)
+      )
+      const manifest = await read('main-contributions.mjs')
+      expect(manifest).toContain(
+        `{ id: "app", channels: ["plugin:app:ping"], load: () => import(${JSON.stringify(join(rootDir, 'main-clock.mjs'))}) }`
+      )
+      expect(manifest).toContain(`import(${JSON.stringify(notes.entry)})`)
+      expect(await read('channels.mjs')).toContain('"plugin:app:ping"')
+      expect(await read('app-config.mjs')).toContain('export default Object.freeze({"backgroundMode":true})')
+    }, 60_000)
+
+    it('needs no channels', async () => {
+      const read = await generateWith({ desktop: { main: { entry: './main-clock.mjs' } } })
+      expect(await read('main-contributions.mjs')).toContain('{ id: "app", channels: [], load: ')
+    }, 60_000)
+
+    it('refuses an entry that does not exist', async () => {
+      await expect(generateWith({ desktop: { main: { entry: './desktop/main.ts' } } })).rejects.toThrow(
+        /desktop\.main\.entry "\.\/desktop\/main\.ts" is not a file/
+      )
+    }, 60_000)
+
+    it('refuses a channel outside plugin:app:, naming desktop.main.channels', async () => {
+      await expect(
+        generateWith({ desktop: { main: { entry: './main-clock.mjs', channels: ['plugin:notes:save'] } } })
+      ).rejects.toThrow(/desktop\.main\.channels: .*channel "plugin:notes:save" must start with "plugin:app:"/)
+    }, 60_000)
+
+    it('refuses a plugin named "app", with or without desktop.main: the id is the app\'s', async () => {
+      const app = plugin({ id: 'app', entry: join(rootDir, 'main-notes.mjs'), channels: [] })
+      await expect(generateWith({ desktop: { main: { entry: './main-clock.mjs' } } }, app)).rejects.toThrow(
+        /plugin "app".*desktop\.main/
+      )
+    }, 60_000)
+
+    it('refuses a plugin named "app" when the app has no main code too', async () => {
+      const app = plugin({ id: 'app', entry: join(rootDir, 'main-notes.mjs'), channels: [] })
+      await expect(generate(app)).rejects.toThrow(/plugin "app".*desktop\.main/)
+    }, 60_000)
+  })
+
   it('lists the app\'s tray icon and its @Nx variants in packaged-files.json', async () => {
     const read = await generateWith({ desktop: { tray: { icon: './build/trayTemplate.png' } } })
     expect(JSON.parse(await read('packaged-files.json'))).toEqual([

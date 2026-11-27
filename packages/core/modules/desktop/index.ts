@@ -10,6 +10,7 @@ import type {
   DesktopSettingsPage,
   DesktopSettingsSection
 } from '@nuxtbuilder/kit'
+import { APP_MAIN_ID, resolveAppMain } from '@nuxtbuilder/kit'
 import { checkProtocolScheme, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
 import {
   assertSingleAssistantPanel,
@@ -60,6 +61,9 @@ export default defineNuxtModule<DesktopAppConfig>({
     // A wrong scheme or repository fails the build, not the packaged app's deep links or update checks.
     if (options.protocol !== undefined) checkProtocolScheme(options.protocol)
     if (options.updates !== undefined) checkUpdatesConfig(options.updates)
+    // The app's own main code (ADR 0013): one more contribution, after the plugins'.
+    const { main, ...hostConfig } = options
+    const appMain = main === undefined ? undefined : resolveAppMain(nuxt.options.rootDir, main)
 
     // Collected lazily (after every module has been installed and registered its
     // hook), so module order does not matter. Memoized so `modules:done` and the
@@ -68,6 +72,14 @@ export default defineNuxtModule<DesktopAppConfig>({
     const collect = () => collected ??= (async () => {
       const list: DesktopMainContribution[] = []
       await nuxt.callHook('desktop:main-contributions', list)
+      // The id is the app's, whether or not it sets `desktop.main` yet.
+      const plugin = list.find(item => item.id === APP_MAIN_ID)
+      if (plugin) {
+        throw new Error(
+          `The plugin "${APP_MAIN_ID}" (${plugin.entry}) takes the id of the app's own main code (desktop.main). Rename the plugin.`
+        )
+      }
+      if (appMain) list.push(appMain)
       assertValidContributions(list)
       return list
     })()
@@ -174,7 +186,7 @@ export default defineNuxtModule<DesktopAppConfig>({
     addTemplate({
       filename: 'desktop/app-config.mjs',
       write: true,
-      getContents: () => renderAppConfig(options)
+      getContents: () => renderAppConfig(hostConfig)
     })
 
     // The files the app ships for the host to load at runtime (the tray icon), for the base
