@@ -526,12 +526,27 @@ describe('jira actions for the assistant', () => {
 
   it('rejects, rather than answering no comments, when the run stops during the comment reads', async () => {
     const { ctx, signal } = await stoppedAt(/\/comment\?/, { comments: { 'IND-1': [jiraComment('1', 1)] } })
-    await expect(ctx.runAction('comments', {}, { signal })).rejects.toThrow()
+    await expect(ctx.runAction('comments', {}, { signal })).rejects.toThrow('The Jira read was stopped.')
   })
 
   it('rejects, rather than answering unordered tickets, when the run stops during the board read', async () => {
     const { ctx, signal } = await stoppedAt(/\/board\?/, { board: true })
-    await expect(ctx.runAction('tickets', {}, { signal })).rejects.toThrow()
+    await expect(ctx.runAction('tickets', {}, { signal })).rejects.toThrow('The Jira read was stopped.')
+  })
+
+  it('says a stopped read stopped, not that Jira cannot be reached', async () => {
+    const { ctx, signal } = await stoppedAt(/\/search/, {})
+    await expect(ctx.runAction('tickets', {}, { signal })).rejects.toThrow('The Jira read was stopped.')
+  })
+
+  it('says a stopped Atlassian CLI read stopped', async () => {
+    const stop = new AbortController()
+    const run = vi.fn(async () => {
+      stop.abort()
+      throw new Error('The operation was aborted')
+    })
+    const { ctx } = await setup({ acli: { find: async () => '/opt/homebrew/bin/acli', run } })
+    await expect(ctx.runAction('tickets', {}, { signal: stop.signal })).rejects.toThrow('The Jira read was stopped.')
   })
 
   it('hands the Atlassian CLI the run\'s signal', async () => {

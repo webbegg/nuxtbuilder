@@ -238,6 +238,16 @@ export const createJiraMain = ({
 
     handle(JIRA_CHANNELS.comments, () => comments())
 
+    /** `read`, saying it stopped when the run's `signal` stopped it, not why the request failed. */
+    async function stoppable<T>(signal: AbortSignal | undefined, read: Promise<T>): Promise<T> {
+      try {
+        return await read
+      } catch (cause) {
+        if (signal?.aborted) throw new Error('The Jira read was stopped.', { cause })
+        throw cause
+      }
+    }
+
     // The same reads for the assistant (kit ADR 0009). They never write to Jira.
     addAction(
       defineAction({
@@ -247,7 +257,7 @@ export const createJiraMain = ({
           'The open Jira tickets assigned to the user, in board order: key, summary, status, priority, type and URL. `source` says where they came from: the API, the Atlassian CLI, or none when Jira is not set up.',
         input: z.object({}),
         readOnly: true,
-        run: (_input, { signal }) => tickets(signal)
+        run: (_input, { signal }) => stoppable(signal, tickets(signal))
       })
     )
     addAction(
@@ -258,7 +268,7 @@ export const createJiraMain = ({
           'The latest comments other people left on the user\'s recently updated open Jira tickets, newest first. Only with an API token set; the CLI reads no comments.',
         input: z.object({}),
         readOnly: true,
-        run: (_input, { signal }) => comments(signal)
+        run: (_input, { signal }) => stoppable(signal, comments(signal))
       })
     )
 
