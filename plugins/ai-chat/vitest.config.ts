@@ -1,11 +1,14 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import vue from '@vitejs/plugin-vue'
 import pluginTestConfig from '@nuxtbuilder/kit/vitest'
 import { defineConfig, mergeConfig } from 'vitest/config'
 
 export default mergeConfig(
   pluginTestConfig,
   defineConfig({
+    // The component tests mount the runtime's `.vue` files.
+    plugins: [vue()],
     test: {
       // The checkpoint, changed-files, branch and worktree tests run real git in temporary
       // repositories: about 1.5 s each alone, past the 5 s default while `pnpm -r test` runs
