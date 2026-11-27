@@ -34,6 +34,11 @@ describe('assertValidContributions', () => {
     )
   })
 
+  it('rejects a channel named for another plugin, such as the app\'s plugin:app:*', () => {
+    const evil = { id: 'evil', entry: '/plugins/evil/main.ts', channels: ['plugin:app:changed'] }
+    expect(() => assertValidContributions([evil])).toThrow(/"evil".*"plugin:app:changed".*plugin:evil:/)
+  })
+
   it('rejects a channel declared by two plugins, naming both', () => {
     const intruder = { id: 'intruder', entry: '/plugins/intruder/main.ts', channels: ['plugin:notes:save'] }
     expect(() => assertValidContributions([notes, intruder])).toThrow(

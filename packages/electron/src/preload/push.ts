@@ -47,8 +47,9 @@ export function createOnPush(
 ): OnPush {
   const channels = new Set<unknown>(allowed)
   const pluginIds = plugins === undefined ? undefined : [...plugins]
+  // Routes match any case (`/Tasks` is the tasks page), and plugin ids are lowercase.
   const appPage = (path: string): boolean =>
-    pluginIds !== undefined && !pluginIds.some((id) => isPluginPagePath(id, path))
+    pluginIds !== undefined && !pluginIds.some((id) => isPluginPagePath(id, path.toLowerCase()))
   const reaches = (pluginId: string): boolean =>
     pluginId === panelPluginId ||
     isPluginPagePath(pluginId, pagePath()) ||

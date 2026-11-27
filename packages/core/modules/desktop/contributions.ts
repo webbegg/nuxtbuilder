@@ -158,6 +158,11 @@ export function assertValidContributions(list: readonly DesktopMainContribution[
       if (owner !== undefined) {
         throw new Error(`Channel "${channel}" is declared by both "${owner}" and "${item.id}".`)
       }
+      // The kit checks this for its plugins; a contribution pushed on the raw hook could otherwise
+      // take another's channels, such as the app's `plugin:app:*`, which reach the app's pages.
+      if (!channel.startsWith(`plugin:${item.id}:`)) {
+        throw new Error(`Plugin "${item.id}" declares channel "${channel}": its channels start with "plugin:${item.id}:".`)
+      }
       ownerByChannel.set(channel, item.id)
     }
   })

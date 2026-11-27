@@ -84,10 +84,13 @@ function onOrigin(url: string, origin: string): boolean {
   }
 }
 
-/** Whether `url` is a page served by `origin` that is none of `plugins`' pages. */
+/**
+ * Whether `url` is a page served by `origin` that is none of `plugins`' pages. Routes match any
+ * case (`/Tasks` is the tasks page), and plugin ids are lowercase, so the path is lower-cased.
+ */
 function showsAppPage(url: string, origin: string, plugins: readonly string[]): boolean {
   if (!onOrigin(url, origin)) return false
-  const { pathname } = new URL(url)
+  const pathname = new URL(url).pathname.toLowerCase()
   return !plugins.some((id) => isPluginPagePath(id, pathname))
 }
 

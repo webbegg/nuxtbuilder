@@ -38,6 +38,12 @@ an app add its actions directly; we want the same, without a second way to run m
   pushes the new text there at once.
 - The app depends on `@nuxtbuilder/kit`, and on zod when its actions take input, as a plugin does.
 - `alerts` stay scoped to a contribution's own pages, `/<id>` and below: for the app, `/app`.
+- Routes match any case, so the page check lower-cases the path: `/Tasks` is the tasks plugin's.
+- The collector now refuses a channel that is not `plugin:<own id>:*`, so no contribution can take
+  the app's channels.
+- What counts as a plugin's page is `/<id>` and below. A page a plugin adds elsewhere, through
+  plain `nuxt/kit`, counts as the app's. Plugins are code the app chose to run, and every page
+  shares one renderer, so this scoping keeps pushes where they belong; it does not isolate code.
 - In a layer, `desktop.main.entry` resolves against the app that builds, not the layer, as Nuxt
   merges `desktop` into one section. A layer that brings main code should be a plugin.
 - The app's main code is not type-checked by the app's `typecheck`, which covers the Nuxt side. The
