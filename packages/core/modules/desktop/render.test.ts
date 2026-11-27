@@ -285,6 +285,11 @@ describe('renderShell', () => {
     expect(source).toContain('"settingsSections":["general","ai-chat"]')
     expect(renderShell({ assistantPanel: null })).toContain('"pages":[],"settingsSections":[]')
   })
+
+  it('lists every plugin\'s id, so the host knows which pages are the app\'s own', () => {
+    expect(renderShell({ assistantPanel: null, plugins: ['tasks', 'ai-chat'] })).toContain('"plugins":["tasks","ai-chat"]')
+    expect(renderShell({ assistantPanel: null })).toContain('"plugins":[]')
+  })
 })
 
 describe('renderAssistantPanel', () => {

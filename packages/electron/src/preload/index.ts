@@ -35,7 +35,13 @@ const desktop: DesktopApi = {
   onAlertData: createOnAlertData(ipcRenderer),
   // Receive-only: pushes on the declared channels of the plugin whose page is shown, and of
   // the plugin that fills the assistant panel, which is beside every page.
-  onPush: createOnPush(channels, ipcRenderer, () => location.pathname, shell.assistantPanel),
+  onPush: createOnPush(
+    channels,
+    ipcRenderer,
+    () => location.pathname,
+    shell.assistantPanel,
+    shell.plugins
+  ),
   // Receive-only: the application menu's commands for the page, such as Settings….
   onMenuAction: createOnMenuAction(ipcRenderer),
   // Receive-only: the deep links the host opens, as checked pages or Settings sections.

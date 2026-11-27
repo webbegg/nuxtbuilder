@@ -65,6 +65,8 @@ export interface ShellData {
   pages?: readonly { label: string, path: string }[]
   /** The ids of the Settings sections, built-in ones first; none when left out. */
   settingsSections?: readonly string[]
+  /** Every plugin's id: its pages are `/<id>` and below, the rest are the app's (ADR 0013). */
+  plugins?: readonly string[]
 }
 
 /**
@@ -72,8 +74,8 @@ export interface ShellData {
  * reads it too): the plugin that fills the assistant panel, or `null`, and the app's pages and
  * Settings sections, which the host gives that plugin (`ctx.assistant`).
  */
-export function renderShell({ assistantPanel, pages = [], settingsSections = [] }: ShellData): string {
-  const shell = { assistantPanel, pages: pages.map(({ label, path }) => ({ label, path })), settingsSections }
+export function renderShell({ assistantPanel, pages = [], settingsSections = [], plugins = [] }: ShellData): string {
+  const shell = { assistantPanel, pages: pages.map(({ label, path }) => ({ label, path })), settingsSections, plugins }
   return `${HEADER}\nexport default Object.freeze(${JSON.stringify(shell)})\n`
 }
 

@@ -150,6 +150,7 @@ describe('defineDesktopPlugin setup', () => {
 
     expect(hook).toHaveBeenCalledWith('desktop:main-contributions', expect.any(Function))
     const list: unknown[] = []
+    // The first hook, as a plugin's own tests read it.
     await hook.mock.calls[0]![1](list)
     expect(list).toEqual([
       { id: 'hello', entry: '/plugins/hello/main.ts', channels: ['plugin:hello:ping'] }
@@ -169,6 +170,17 @@ describe('defineDesktopPlugin setup', () => {
     const list: Array<{ options?: unknown }> = []
     await hook.mock.calls.find(([name]) => name === 'desktop:main-contributions')![1](list)
     expect(list[0]!.options).toEqual({ clientId: 'from-the-app', retries: 3 })
+  })
+
+  it('declares its id on the desktop:plugins hook, with or without main code', async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'hello', url: PLUGIN_URL } })
+    const { nuxt, hook } = fakeNuxt()
+
+    await plugin({}, nuxt)
+
+    const ids: string[] = []
+    await hook.mock.calls.find(([name]) => name === 'desktop:plugins')![1](ids)
+    expect(ids).toEqual(['hello'])
   })
 
   it('does not register the main hook when main is omitted', async () => {
@@ -198,7 +210,7 @@ describe('defineDesktopPlugin setup', () => {
 
     await plugin({}, nuxt)
 
-    expect(hook).not.toHaveBeenCalled()
+    expect(hook).not.toHaveBeenCalledWith('desktop:tailwind-sources', expect.anything())
   })
 })
 

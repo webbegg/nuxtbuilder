@@ -49,5 +49,6 @@ Deny a card, and Claude is told you denied it.
 An app can also add actions without a plugin (kit
 [ADR 0013](../../packages/kit/docs/adr/0013-app-main-code.md)). `desktop.main` in `nuxt.config.ts`
 points at `desktop/main.ts`, which runs in the main process as `app`. It adds `app__read-note`
-(read-only) and `app__write-note` (approved each time). Try "Write my note: call Ana on Monday",
-then "What does my note say?".
+(read-only) and `app__write-note` (approved each time). Home shows the note through the
+`plugin:app:*` channels in `desktop/channels.ts`, and a write pushes it there at once. Try "Write
+my note: call Ana on Monday" from Home.

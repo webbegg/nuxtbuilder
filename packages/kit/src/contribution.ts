@@ -49,6 +49,12 @@ declare module '@nuxt/schema' {
      * palette and Settings deep links read.
      */
     'desktop:settings-pages': (pages: DesktopSettingsPage[]) => HookResult
+
+    /**
+     * Called by the framework's collector. Every plugin pushes its id, main code or not; the host
+     * then knows which pages are a plugin's (`/<id>` and below) and which are the app's own.
+     */
+    'desktop:plugins': (ids: string[]) => HookResult
   }
 }
 
@@ -119,6 +125,13 @@ export function registerMainContribution(
 export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
   nuxt.hook('desktop:tailwind-sources', (sources) => {
     sources.push(dir)
+  })
+}
+
+/** Declares a plugin by its id. */
+export function registerPlugin(nuxt: Pick<Nuxt, 'hook'>, id: string): void {
+  nuxt.hook('desktop:plugins', (ids) => {
+    ids.push(id)
   })
 }
 
