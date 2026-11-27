@@ -19,8 +19,9 @@ an app add its actions directly; we want the same, without a second way to run m
   - its actions are `app__<name>`, and the assistant gets them with the plugins' (ADR 0009);
   - its channels are `plugin:app:<name>`, checked like a plugin's, and the preload allows them;
   - its storage, secrets and data directory are its own, under the id `app`.
-- **The build fails** when the entry is not a file, when a channel is not `plugin:app:<name>`, or
-  when a plugin has the id `app`.
+- **The build fails** when the entry is not a file or a channel is not `plugin:app:<name>`. It
+  also fails for a plugin with the id `app`, whether or not the app sets `desktop.main`: the id is
+  the app's, so it can add main code later without renaming a plugin.
 - **`main` stays out of `app-config.mjs`.** The host reads the rest of `desktop` as config; the
   entry is built into the main bundle, as a plugin's is.
 
@@ -32,5 +33,7 @@ an app add its actions directly; we want the same, without a second way to run m
 - `push` and `alerts` are scoped to a contribution's own pages, `/<id>` and below. For the app
   that is `/app`, which its pages rarely use. So the app's main code serves its pages through
   channels (`handle`), and does not push to them yet. Widening that is a separate decision.
+- In a layer, `desktop.main.entry` resolves against the app that builds, not the layer, as Nuxt
+  merges `desktop` into one section. A layer that brings main code should be a plugin.
 - The app's main code is not type-checked by the app's `typecheck`, which covers the Nuxt side. The
   Electron build compiles it.

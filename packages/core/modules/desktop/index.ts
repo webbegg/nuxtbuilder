@@ -72,15 +72,14 @@ export default defineNuxtModule<DesktopAppConfig>({
     const collect = () => collected ??= (async () => {
       const list: DesktopMainContribution[] = []
       await nuxt.callHook('desktop:main-contributions', list)
-      if (appMain) {
-        const plugin = list.find(item => item.id === APP_MAIN_ID)
-        if (plugin) {
-          throw new Error(
-            `The plugin "${APP_MAIN_ID}" (${plugin.entry}) takes the id of the app's own main code (desktop.main). Rename the plugin.`
-          )
-        }
-        list.push(appMain)
+      // The id is the app's, whether or not it sets `desktop.main` yet.
+      const plugin = list.find(item => item.id === APP_MAIN_ID)
+      if (plugin) {
+        throw new Error(
+          `The plugin "${APP_MAIN_ID}" (${plugin.entry}) takes the id of the app's own main code (desktop.main). Rename the plugin.`
+        )
       }
+      if (appMain) list.push(appMain)
       assertValidContributions(list)
       return list
     })()

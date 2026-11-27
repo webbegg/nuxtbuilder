@@ -246,23 +246,28 @@ describe('desktop collector module', () => {
       expect(await read('main-contributions.mjs')).toContain('{ id: "app", channels: [], load: ')
     }, 60_000)
 
-    it('refuses an entry that does not exist, a channel outside plugin:app: and a plugin named "app"', async () => {
+    it('refuses an entry that does not exist', async () => {
       await expect(generateWith({ desktop: { main: { entry: './desktop/main.ts' } } })).rejects.toThrow(
         /desktop\.main\.entry "\.\/desktop\/main\.ts" is not a file/
       )
-      await nuxt?.close()
-      nuxt = undefined
+    }, 60_000)
+
+    it('refuses a channel outside plugin:app:, naming desktop.main.channels', async () => {
       await expect(
         generateWith({ desktop: { main: { entry: './main-clock.mjs', channels: ['plugin:notes:save'] } } })
-      ).rejects.toThrow(/channel "plugin:notes:save" must start with "plugin:app:"/)
-      await nuxt?.close()
-      nuxt = undefined
-      await expect(
-        generateWith(
-          { desktop: { main: { entry: './main-clock.mjs' } } },
-          plugin({ id: 'app', entry: join(rootDir, 'main-notes.mjs'), channels: [] })
-        )
-      ).rejects.toThrow(/plugin "app".*desktop\.main/)
+      ).rejects.toThrow(/desktop\.main\.channels: .*channel "plugin:notes:save" must start with "plugin:app:"/)
+    }, 60_000)
+
+    it('refuses a plugin named "app", with or without desktop.main: the id is the app\'s', async () => {
+      const app = plugin({ id: 'app', entry: join(rootDir, 'main-notes.mjs'), channels: [] })
+      await expect(generateWith({ desktop: { main: { entry: './main-clock.mjs' } } }, app)).rejects.toThrow(
+        /plugin "app".*desktop\.main/
+      )
+    }, 60_000)
+
+    it('refuses a plugin named "app" when the app has no main code too', async () => {
+      const app = plugin({ id: 'app', entry: join(rootDir, 'main-notes.mjs'), channels: [] })
+      await expect(generate(app)).rejects.toThrow(/plugin "app".*desktop\.main/)
     }, 60_000)
   })
 

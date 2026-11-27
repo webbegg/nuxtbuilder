@@ -94,7 +94,11 @@ export function resolveAppMain(rootDir: string, main: DesktopAppMain): DesktopMa
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`desktop.main.entry ${JSON.stringify(entry)} is not a file (looked for ${path}).`)
   }
-  assertChannels(APP_MAIN_ID, channels)
+  try {
+    assertChannels(APP_MAIN_ID, channels)
+  } catch (error) {
+    throw new Error(`desktop.main.channels: ${(error as Error).message}`, { cause: error })
+  }
   return { id: APP_MAIN_ID, entry: path, channels: [...channels] }
 }
 
