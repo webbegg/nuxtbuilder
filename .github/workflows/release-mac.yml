@@ -79,6 +79,9 @@ jobs:
       - name: Verify the app signature
         run: codesign --verify --deep --strict apps/indaface/dist/mac-arm64/Indaface.app
 
+      # Kept a week, not the default 90 days: each build is a few hundred MB, and the account's
+      # artifact storage quota otherwise fills up and every later upload fails. A tag's release
+      # keeps its own copy of the files.
       - name: Upload the artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -87,6 +90,7 @@ jobs:
             apps/indaface/dist/*.dmg
             apps/indaface/dist/*.zip
           if-no-files-found: error
+          retention-days: 7
 
   release:
     if: github.ref_type == 'tag'
