@@ -495,26 +495,10 @@ pnpm --filter @nuxtbuilder/plugin-ai-chat lint
 ```
 
 The plugin's `typecheck` skips `src/runtime` (it needs Nuxt's generated types) and its `lint`
-lints `.ts` files only. The quickstart's `typecheck` (`nuxt typecheck`) does not report errors in
-the plugin's `.vue` files either. Type-check the runtime with `vue-tsc` and a throwaway config,
-after `pnpm install` (which runs `nuxt prepare`) or a quickstart build, from the repository root:
+lints `.ts` files only. The app that installs the plugin type-checks `src/runtime`, `.vue` files
+included: its `nuxt typecheck` gets the plugin's runtime from the kit. Run it after `pnpm install`
+(which runs `nuxt prepare`):
 
 ```sh
-tmp=$(mktemp -d)
-cat > "$tmp/tsconfig.json" <<EOF
-{
-  "extends": "$PWD/apps/quickstart/.nuxt/tsconfig.app.json",
-  "compilerOptions": { "noEmit": true },
-  "include": [
-    "$PWD/apps/quickstart/.nuxt/nuxt.d.ts",
-    "$PWD/packages/core/app/types/desktop.d.ts",
-    "$PWD/plugins/ai-chat/src/runtime/**/*"
-  ]
-}
-EOF
-(cd apps/quickstart && pnpm exec vue-tsc --noEmit -p "$tmp/tsconfig.json")
-rm -rf "$tmp"
+pnpm --filter quickstart typecheck
 ```
-
-`nuxt.d.ts` brings Nuxt's auto-imports and components, and `desktop.d.ts` types
-`window.desktop`; without it every `window.desktop` use fails.

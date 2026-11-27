@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
@@ -125,6 +125,24 @@ export function registerMainContribution(
 export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
   nuxt.hook('desktop:tailwind-sources', (sources) => {
     sources.push(dir)
+  })
+}
+
+/**
+ * Adds a plugin's `runtime` directory (its pages and components) to the app's typecheck: Nuxt only
+ * includes the app's own layers, and these files need the app's generated types. Its Nitro code
+ * (`runtime/server`) stays out of this client config, as Nuxt does for modules. A plugin installed
+ * from `node_modules` stays out too: Nuxt excludes that directory.
+ */
+export function registerRuntimeTypes(nuxt: Pick<Nuxt, 'hook' | 'options'>, dir: string): void {
+  nuxt.hook('prepare:types', ({ tsConfig }) => {
+    // Paths in the generated tsconfig are relative to the build directory, in POSIX form.
+    const runtime = relative(nuxt.options.buildDir, join(dir, 'runtime')).split('\\').join('/')
+    const add = (list: string[], ...paths: string[]): void => {
+      for (const path of paths) if (!list.includes(path)) list.push(path)
+    }
+    add((tsConfig.include ??= []), `${runtime}/**/*`, `${runtime}/**/*.vue`)
+    add((tsConfig.exclude ??= []), `${runtime}/server`)
   })
 }
 

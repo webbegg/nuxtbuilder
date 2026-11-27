@@ -4,8 +4,9 @@
 // meetings through the plugin's own channel and gets every later change pushed by the
 // host, so it only talks to its declared channels. It shows one meeting at a time.
 // The window never takes keyboard focus, so the page has no keyboard shortcuts.
-import type { DropdownMenuItem } from '@nuxt/ui'
-import { CHANNELS, SNOOZE_MINUTES, type AlertData, type SnoozeFor } from '../../alert'
+// Nuxt UI's types through the app's alias: the plugin has no Nuxt UI of its own.
+import type { DropdownMenuItem } from '#ui/types'
+import { CHANNELS, SNOOZE_MINUTES, type AlertChannel, type AlertData, type SnoozeFor } from '../../alert'
 import { countdown } from '../../countdown'
 
 // The window is transparent: the page paints its own translucent theme background.
@@ -50,7 +51,7 @@ onMounted(() => {
 onBeforeUnmount(() => clearInterval(ticker))
 
 const { run, busy, error: actionError } = useAsyncAction()
-const invoke = (channel: string, ...args: unknown[]) =>
+const invoke = (channel: AlertChannel, ...args: unknown[]) =>
   run(async () => useDesktop()?.invoke(channel, ...args))
 
 const join = (link?: number) =>

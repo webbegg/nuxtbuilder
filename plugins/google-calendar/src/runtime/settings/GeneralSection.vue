@@ -9,6 +9,7 @@ import {
   ACCOUNT_CHANNELS,
   CLIENT_CHANNELS,
   requestAccount,
+  type AccountChannel,
   type GoogleAccount,
   type GoogleClientSetting
 } from '../../account'
@@ -31,10 +32,10 @@ const account = ref<GoogleAccount>()
  */
 const { run, busy, error } = useAsyncAction()
 
-const invoke = async (channel: string) =>
+const invoke = async (channel: AccountChannel) =>
   (await useDesktop()?.invoke(channel)) as GoogleAccount | undefined
 
-const request = (channel: string): Promise<void> =>
+const request = (channel: AccountChannel): Promise<void> =>
   requestAccount(invoke, channel, (next) => {
     account.value = next
   })

@@ -30,6 +30,8 @@ export const CHANNELS = {
   test: 'plugin:google-calendar:test'
 } as const
 
+export type AlertChannel = (typeof CHANNELS)[keyof typeof CHANNELS]
+
 /** The minutes a meeting can be snoozed for. */
 export const SNOOZE_MINUTES = [1, 5, 10, 15, 30] as const
 
