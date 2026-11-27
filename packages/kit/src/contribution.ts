@@ -1,8 +1,10 @@
-import { isAbsolute } from 'node:path'
+import { statSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
 import type {
+  DesktopAppMain,
   DesktopAssistantPanel,
   DesktopMainContribution,
   DesktopNavItem,
@@ -74,6 +76,26 @@ export function resolveMainContribution(
     entry = fileURLToPath(new URL(entry, url))
   }
   return { id, entry, channels: [...main.channels] }
+}
+
+/** The id the app's own main code runs as (`desktop.main`, ADR 0013). */
+export const APP_MAIN_ID = 'app'
+
+/**
+ * The app's `desktop.main` as a contribution with id `app` and an absolute entry. Throws when the
+ * entry is not a file under `rootDir`'s path or a channel is not `plugin:app:<name>`.
+ */
+export function resolveAppMain(rootDir: string, main: DesktopAppMain): DesktopMainContribution {
+  const { entry, channels = [] } = main ?? ({} as DesktopAppMain)
+  if (typeof entry !== 'string' || entry === '') {
+    throw new Error('desktop.main.entry must be a path to a module, such as "./desktop/main.ts".')
+  }
+  const path = resolve(rootDir, entry)
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`desktop.main.entry ${JSON.stringify(entry)} is not a file (looked for ${path}).`)
+  }
+  assertChannels(APP_MAIN_ID, channels)
+  return { id: APP_MAIN_ID, entry: path, channels: [...channels] }
 }
 
 /** Declares the contribution to the collector through the typed hook. */

@@ -177,6 +177,9 @@ importers:
       '@nuxtbuilder/electron':
         specifier: workspace:*
         version: link:../../packages/electron
+      '@nuxtbuilder/kit':
+        specifier: workspace:*
+        version: link:../../packages/kit
       '@nuxtbuilder/plugin-ai-chat':
         specifier: workspace:*
         version: link:../../plugins/ai-chat
@@ -210,6 +213,9 @@ importers:
       vue-tsc:
         specifier: ^3.3.12
         version: 3.3.12(typescript@6.0.3)
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
 
   apps/indaface:
     devDependencies:

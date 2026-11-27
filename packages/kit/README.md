@@ -131,6 +131,17 @@ The host passes a `DesktopMainContext` (all structural types, no `electron` impo
 at any time.
 Hooks may be async (`DesktopLifecycleHook`). See [Writing a plugin](../../docs/writing-a-plugin.md#the-main-module-context).
 
+An app can run a main module of its own without a plugin (ADR 0013). Set `desktop.main` in its
+`nuxt.config`:
+
+```ts
+desktop: { main: { entry: './desktop/main.ts', channels: ['plugin:app:sync'] } }
+```
+
+The module runs as `app`, with the same context: actions `app__<name>`, channels
+`plugin:app:<name>` (none when left out), and its own storage. The build fails when the entry is
+not a file or a plugin has the id `app`. `push` and `alerts` reach only `/app` pages.
+
 Every member is required, `devSeed` and `onClockChange` included, so a context built by hand (in
 a test, say) stops compiling when the host adds a member. Start one from
 `fakeDesktopMainContext()` (from `@nuxtbuilder/kit/testing`, see

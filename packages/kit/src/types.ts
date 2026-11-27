@@ -139,6 +139,14 @@ export interface DesktopPluginMeta {
   url?: string
 }
 
+/** The `main` option of the app's `desktop` section. */
+export interface DesktopAppMain {
+  /** Path to the module, relative to the app root, such as `./desktop/main.ts`. */
+  entry: string
+  /** The IPC channels the module handles or pushes, each `plugin:app:<name>`; none when left out. */
+  channels?: string[]
+}
+
 /**
  * The `desktop` section of an app's `nuxt.config`: how the Electron host runs the app.
  * Read at build time and handed to the host's main process. Every field is optional;
@@ -174,6 +182,13 @@ export interface DesktopAppConfig {
    * system or the web owns (`checkProtocolScheme`). No deep links when left out.
    */
   protocol?: string
+  /**
+   * The app's own main-process code, without making a plugin (ADR 0013): a module whose default
+   * export is a `defineDesktopMain` register, as a plugin's `main.entry` is. It runs as the
+   * contribution `"app"`, so its actions are `app__<name>` and its channels `plugin:app:<name>`.
+   * Not handed to the host as config: it is built into the main bundle like a plugin's.
+   */
+  main?: DesktopAppMain
   /** Registering the app to open when the user logs in. */
   openAtLogin?: {
     /**

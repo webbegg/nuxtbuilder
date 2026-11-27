@@ -2,6 +2,7 @@
 // Main-process helpers live in `@nuxtbuilder/kit/main`.
 
 export { defineDesktopPlugin } from './plugin'
+export { APP_MAIN_ID, resolveAppMain } from './contribution'
 export type {
   DesktopPluginContext,
   DesktopPluginOptions,
@@ -10,6 +11,7 @@ export type {
 export type { PluginNamespace } from './namespace'
 export type {
   DesktopAppConfig,
+  DesktopAppMain,
   DesktopAssistantPanel,
   DesktopAssistantPanelInput,
   DesktopMainContribution,

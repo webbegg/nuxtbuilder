@@ -46,4 +46,8 @@ Deny a card, and Claude is told you denied it.
 4. The page shows changes through its own push, and tells the assistant what it shows with
    `useViewContext().define(...)`.
 
-An app itself has no main module, so its own actions go in a plugin, as `tasks` does here.
+An app can also add actions without a plugin (kit
+[ADR 0013](../../packages/kit/docs/adr/0013-app-main-code.md)). `desktop.main` in `nuxt.config.ts`
+points at `desktop/main.ts`, which runs in the main process as `app`. It adds `app__read-note`
+(read-only) and `app__write-note` (approved each time). Try "Write my note: call Ana on Monday",
+then "What does my note say?".

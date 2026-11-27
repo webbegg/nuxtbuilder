@@ -28,6 +28,7 @@
     "@nuxt/eslint": "^1.17.0",
     "@nuxtbuilder/core": "workspace:*",
     "@nuxtbuilder/electron": "workspace:*",
+    "@nuxtbuilder/kit": "workspace:*",
     "@nuxtbuilder/plugin-ai-chat": "workspace:*",
     "@nuxtbuilder/plugin-tasks": "workspace:*",
     "electron": "^39.2.6",
@@ -38,6 +39,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "vite": "^7.2.6",
-    "vue-tsc": "^3.3.12"
+    "vue-tsc": "^3.3.12",
+    "zod": "4.6.5"
   }
 }
