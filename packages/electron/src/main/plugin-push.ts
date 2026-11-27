@@ -53,11 +53,17 @@ export function createPluginPush({
   assistantPanel,
   plugins
 }: PluginPushOptions): PluginPush {
+  // A `plugins` that is no list of ids (a damaged shell.mjs) counts as unknown: it must not widen
+  // where the app's pushes go.
+  const known =
+    Array.isArray(plugins) && plugins.every((id: unknown) => typeof id === 'string')
+      ? plugins
+      : undefined
   return {
     forPlugin: (pluginId) => (channel, data) => {
       const panelWindow =
         assistantPanel?.pluginId === pluginId ? assistantPanel.mainWindow() : undefined
-      const appPages = pluginId === APP_ID && plugins !== undefined
+      const appPages = pluginId === APP_ID && known !== undefined
       let failure: { error: unknown } | undefined
       for (const target of targets()) {
         if (target.isDestroyed()) continue
@@ -65,7 +71,7 @@ export function createPluginPush({
         const reaches =
           showsPluginPage(url, origin, pluginId) ||
           (target.id === panelWindow?.id && onOrigin(url, origin)) ||
-          (appPages && showsAppPage(url, origin, plugins))
+          (appPages && showsAppPage(url, origin, known))
         if (!reaches) continue
         try {
           target.send(channel, data)

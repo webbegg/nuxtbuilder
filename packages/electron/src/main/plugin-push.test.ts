@@ -142,6 +142,25 @@ describe("createPluginPush, for the app's own main code", () => {
     expect(home.send).not.toHaveBeenCalled()
   })
 
+  // `shell.mjs` is generated, but a damaged one must not widen the app's reach.
+  it.each([
+    ['a string', 'chat'],
+    ['a list with a non-id', ['chat', 42]],
+    ['an object', { chat: true }]
+  ])('reaches only /app pages when the plugins are %s', (_name, plugins) => {
+    const home = page(`${ORIGIN}/`)
+    const chat = page(`${ORIGIN}/chat`)
+    const own = page(`${ORIGIN}/app`)
+    createPluginPush({
+      origin: ORIGIN,
+      targets: () => [home, chat, own],
+      plugins: plugins as unknown as string[]
+    }).forPlugin('app')('plugin:app:changed', 1)
+    expect(home.send).not.toHaveBeenCalled()
+    expect(chat.send).not.toHaveBeenCalled()
+    expect(own.send).toHaveBeenCalledOnce()
+  })
+
   it('reaches only /app pages when the plugins are unknown (an older shell.mjs)', () => {
     const home = page(`${ORIGIN}/`)
     const own = page(`${ORIGIN}/app`)
