@@ -16,6 +16,7 @@ import {
   registerSettingsPage,
   registerTailwindSource,
   registerPlugin,
+  registerRuntimeTypes,
   resolveMainContribution
 } from './contribution'
 import { assertPluginId, createNamespace, type PluginNamespace } from './namespace'
@@ -275,7 +276,10 @@ export function defineDesktopPlugin<TOptions extends ModuleOptions = ModuleOptio
         const options = Object.keys(resolvedOptions).length > 0 ? { options: resolvedOptions } : {}
         registerMainContribution(nuxt, { ...contribution, ...options })
       }
-      if (tailwindSource) registerTailwindSource(nuxt, tailwindSource)
+      if (tailwindSource) {
+        registerTailwindSource(nuxt, tailwindSource)
+        registerRuntimeTypes(nuxt, tailwindSource)
+      }
       // After the others, so a plugin's own tests that read the first hook still find its main.
       registerPlugin(nuxt, meta.id)
       await setup?.(resolvedOptions, nuxt, createContext(namespace, meta.url, nuxt))

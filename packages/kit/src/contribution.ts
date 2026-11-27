@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HookResult, Nuxt } from '@nuxt/schema'
 import { assertChannels } from './namespace'
@@ -125,6 +125,19 @@ export function registerMainContribution(
 export function registerTailwindSource(nuxt: Pick<Nuxt, 'hook'>, dir: string): void {
   nuxt.hook('desktop:tailwind-sources', (sources) => {
     sources.push(dir)
+  })
+}
+
+/**
+ * Adds a plugin's `runtime` directory (its pages and components) to the app's typecheck: Nuxt only
+ * includes the app's own layers, and these files need the app's generated types.
+ */
+export function registerRuntimeTypes(nuxt: Pick<Nuxt, 'hook' | 'options'>, dir: string): void {
+  nuxt.hook('prepare:types', ({ tsConfig }) => {
+    // Paths in the generated tsconfig are relative to the build directory, in POSIX form.
+    const runtime = relative(nuxt.options.buildDir, join(dir, 'runtime')).split('\\').join('/')
+    tsConfig.include ??= []
+    tsConfig.include.push(`${runtime}/**/*`, `${runtime}/**/*.vue`)
   })
 }
 

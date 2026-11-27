@@ -204,6 +204,22 @@ describe('defineDesktopPlugin setup', () => {
     expect(sources).toEqual(['/plugins/my-notes'])
   })
 
+  it("adds the plugin's runtime to the app's typecheck, relative to the build directory", async () => {
+    const plugin = defineDesktopPlugin({ meta: { id: 'my-notes', url: PLUGIN_URL } })
+    const { nuxt, hook } = fakeNuxt()
+    ;(nuxt.options as { buildDir?: string }).buildDir = '/apps/notes/.nuxt'
+
+    await plugin({}, nuxt)
+
+    const tsConfig = { include: ['./nuxt.d.ts'] }
+    await hook.mock.calls.find(([name]) => name === 'prepare:types')![1]({ tsConfig })
+    expect(tsConfig.include).toEqual([
+      './nuxt.d.ts',
+      '../../../plugins/my-notes/runtime/**/*',
+      '../../../plugins/my-notes/runtime/**/*.vue'
+    ])
+  })
+
   it('contributes no Tailwind source without meta.url', async () => {
     const plugin = defineDesktopPlugin({ meta: { id: 'hello' } })
     const { nuxt, hook } = fakeNuxt()
@@ -211,6 +227,7 @@ describe('defineDesktopPlugin setup', () => {
     await plugin({}, nuxt)
 
     expect(hook).not.toHaveBeenCalledWith('desktop:tailwind-sources', expect.anything())
+    expect(hook).not.toHaveBeenCalledWith('prepare:types', expect.anything())
   })
 })
 

@@ -630,11 +630,10 @@ built itself); hand it to the main module on a declared channel and check it the
 
 Run them with `pnpm test` in the plugin. The plugin's own `typecheck` skips `src/runtime`, which
 needs Nuxt's generated types, and the lint preset lints `.js` and `.ts` files only. The app that
-installs the plugin doesn't close that gap: its `pnpm typecheck` (`nuxt typecheck`, such as in
-`apps/quickstart`) does not report errors in the plugin's `.vue` files (pages, components, Settings
-sections). Type-check those with `vue-tsc` and a throwaway `tsconfig.json` that extends the app's
-`.nuxt/tsconfig.app.json` and includes the app's `.nuxt/nuxt.d.ts` (auto-imports and components),
-`packages/core/app/types/desktop.d.ts` (`window.desktop`) and the plugin's `src/runtime/**/*`;
-the [ai-chat README](../plugins/ai-chat/README.md#development) has a ready-made script. The kit's plugin presets
+installs the plugin type-checks `src/runtime` instead: `defineDesktopPlugin` adds it, `.vue` files
+(pages, components, Settings sections) included, to the app's `nuxt typecheck` (such as
+`pnpm --filter quickstart typecheck`). That needs `meta.url`, and the plugin's pages and components
+under `src/runtime`. Nuxt UI's types come from the app's alias, `#ui/types`, so the plugin needs no
+Nuxt UI of its own. The kit's plugin presets
 (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`) give a new plugin the same lint, test
 and TypeScript settings; see the [kit README](../packages/kit/README.md#plugin-presets-nuxtbuilderkiteslint-vitest-tsconfigpluginjson).
