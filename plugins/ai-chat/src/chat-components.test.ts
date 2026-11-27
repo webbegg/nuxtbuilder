@@ -42,10 +42,11 @@ describe('ChatCard', () => {
   it('opens a web link in the browser and shows its host; an app page stays in the app', () => {
     const items = mount(ChatCard, { props: { card: CARD }, global }).findAll('[data-test="ai-chat-card-item"]')
     expect(items[0]!.element.tagName).toBe('A')
-    expect(items[0]!.attributes()).toMatchObject({ href: 'https://meet.example.com/abc', target: '_blank' })
+    expect(items[0]!.attributes()).toMatchObject({ href: 'https://meet.example.com/abc', target: '_blank', 'data-external': 'true' })
     expect(items[0]!.find('[data-test="ai-chat-card-host"]').text()).toBe('meet.example.com')
     expect(items[1]!.attributes('href')).toBe('/tasks')
     expect(items[1]!.attributes('target')).toBeUndefined()
+    expect(items[1]!.attributes('data-external')).toBeUndefined()
     expect(items[1]!.find('[data-test="ai-chat-card-host"]').exists()).toBe(false)
     expect(items[2]!.element.tagName).toBe('DIV')
   })
@@ -54,15 +55,21 @@ describe('ChatCard', () => {
     const reply = vi.fn(async () => {})
     const buttons = mount(ChatCard, { props: { card: CARD, reply }, global }).findAll('[data-test="ai-chat-card-button"]')
     expect(buttons.map((button) => button.text())).toEqual(['Open docs · docs.example.com', 'Plan my afternoon', 'Later'])
-    expect(buttons[0]!.attributes('data-target')).toBe('_blank')
+    expect(buttons[0]!.attributes()).toMatchObject({ 'data-to': 'https://docs.example.com/x', 'data-target': '_blank', 'data-external': 'true' })
     expect(buttons.map((button) => button.attributes('data-color'))).toEqual(['neutral', 'primary', 'neutral'])
     await buttons[1]!.trigger('click')
     expect(reply).toHaveBeenCalledWith('Plan my afternoon')
   })
 
-  it('disables the reply buttons while it may not reply', () => {
+  it('disables the reply buttons while it may not reply', async () => {
     const buttons = mount(ChatCard, { props: { card: CARD }, global }).findAll('[data-test="ai-chat-card-button"]')
     expect(buttons[1]!.attributes('disabled')).toBeDefined()
+    expect(buttons[0]!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('leaves out a subtitle it was not given', () => {
+    const card = mount(ChatCard, { props: { card: { ...CARD, subtitle: undefined } }, global })
+    expect(card.findAll('p').map((line) => line.text())).toEqual(['Today'])
   })
 })
 
@@ -106,16 +113,25 @@ describe('A2uiSurface', () => {
 
     const sent = actionOfPrompt(reply.mock.calls[0]![0])!
     expect(sent.text).toBe('Send')
-    expect(sent.action.action).toMatchObject({ name: 'submit', surfaceId: 'leave', context: { email: 'dana@example.com', notify: true } })
+    expect(sent.action.action).toMatchObject({
+      name: 'submit',
+      surfaceId: 'leave',
+      sourceComponentId: 'send',
+      context: { email: 'dana@example.com', notify: true }
+    })
+    expect(Date.parse(sent.action.action.timestamp)).not.toBeNaN()
   })
 
   it('shows a failing check only once the user changed the field, and holds the button', async () => {
     // An empty field passes the email check; the value Claude filled in does not.
-    const view = mount(A2uiSurface, { props: { surface: surface(FORM, { form: { email: 'dana' } }), reply: async () => {} }, global })
+    const reply = vi.fn<(text: string) => Promise<void>>(async () => {})
+    const view = mount(A2uiSurface, { props: { surface: surface(FORM, { form: { email: 'dana' } }), reply }, global })
     const button = (): ReturnType<typeof view.find> => view.find('[data-test="ai-chat-surface-button"]')
     expect(view.find('[data-error]').exists()).toBe(false)
     expect(button().attributes('disabled')).toBeDefined()
     expect(button().attributes('title')).toBe('Enter your email first.')
+    await button().trigger('click')
+    expect(reply).not.toHaveBeenCalled()
 
     await view.find('input:not([type="checkbox"])').setValue('nope')
     expect(view.find('[data-error]').text()).toBe('Not an email.')
@@ -127,6 +143,77 @@ describe('A2uiSurface', () => {
   it('holds the button of a reply that may not send', () => {
     const view = mount(A2uiSurface, { props: { surface: surface(FORM, { form: { email: 'dana@example.com' } }) }, global })
     expect(view.find('[data-test="ai-chat-surface-button"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('writes a pick from a select, a radio group, a switch and a textarea to the data model', async () => {
+    const items = [
+      { label: 'Low', value: 'low' },
+      { label: 'High', value: 'high' }
+    ]
+    const components = [
+      { id: 'root', component: 'Column', children: ['size', 'pace', 'urgent', 'note', 'send'] },
+      { id: 'size', component: 'Select', label: 'Size', value: { '@path': '/size' }, items },
+      { id: 'pace', component: 'RadioGroup', label: 'Pace', value: { '@path': '/pace' }, items },
+      { id: 'urgent', component: 'Switch', label: 'Urgent', value: { '@path': '/urgent' } },
+      { id: 'note', component: 'Textarea', label: 'Note', value: { '@path': '/note' } },
+      {
+        id: 'send',
+        component: 'Button',
+        label: 'Send',
+        action: {
+          event: {
+            name: 'pick',
+            context: { size: { '@path': '/size' }, pace: { '@path': '/pace' }, urgent: { '@path': '/urgent' }, note: { '@path': '/note' } }
+          }
+        }
+      }
+    ]
+    const reply = vi.fn<(text: string) => Promise<void>>(async () => {})
+    const model = { size: 'low', pace: 'low', urgent: false, note: '' }
+    const view = mount(A2uiSurface, { props: { surface: surface(components, model), reply }, global })
+    expect(view.findAll('option').map((option) => option.text())).toEqual(['Low', 'High'])
+    expect(view.find('legend').text()).toBe('Pace')
+
+    await view.find('select').setValue('high')
+    await view.find('input[type="radio"][value="high"]').setValue(true)
+    await view.find('input[role="switch"]').setValue(true)
+    await view.find('textarea').setValue('Before Friday')
+    await view.find('[data-test="ai-chat-surface-button"]').trigger('click')
+    expect(actionOfPrompt(reply.mock.calls[0]![0])!.action.action.context).toEqual({
+      size: 'high',
+      pace: 'high',
+      urgent: true,
+      note: 'Before Friday'
+    })
+  })
+
+  it('draws each tab and accordion panel with its title and child', () => {
+    const components = [
+      { id: 'root', component: 'Column', children: ['tabs', 'more'] },
+      { id: 'tabs', component: 'Tabs', items: [{ title: 'One', child: 'a' }, { title: { '@path': '/second' }, child: 'b' }] },
+      { id: 'more', component: 'Accordion', items: [{ title: 'Details', child: 'c' }] },
+      { id: 'a', component: 'Text', text: 'First' },
+      { id: 'b', component: 'Text', text: 'Second' },
+      { id: 'c', component: 'Text', text: 'Hidden' }
+    ]
+    const view = mount(A2uiSurface, { props: { surface: surface(components, { second: 'Two' }) }, global })
+    expect(view.findAll('[data-panel]').map((panel) => [panel.attributes('data-panel'), panel.text()])).toEqual([
+      ['One', 'First'],
+      ['Two', 'Second'],
+      ['Details', 'Hidden']
+    ])
+  })
+
+  it('draws a timeline\'s items with their dates and descriptions', () => {
+    const components = [
+      {
+        id: 'root',
+        component: 'Timeline',
+        items: [{ title: 'Shipped', date: { '@path': '/when' }, description: 'v1.0' }, { title: 'Planned' }]
+      }
+    ]
+    const view = mount(A2uiSurface, { props: { surface: surface(components, { when: 'Monday' }) }, global })
+    expect(view.findAll('li').map((item) => item.text())).toEqual(['Monday|Shipped|v1.0', '|Planned|'])
   })
 
   it('draws a template\'s rows from the data model, reading relative paths per row', () => {
@@ -156,6 +243,6 @@ describe('A2uiSurface', () => {
     const components = [{ id: 'root', component: 'Link', label: 'Docs', to: 'https://docs.example.com/x' }]
     const link = mount(A2uiSurface, { props: { surface: surface(components) }, global }).find('[data-test="ai-chat-surface-link"]')
     expect(link.text()).toBe('Docs · docs.example.com')
-    expect(link.attributes()).toMatchObject({ 'data-to': 'https://docs.example.com/x', 'data-target': '_blank' })
+    expect(link.attributes()).toMatchObject({ 'data-to': 'https://docs.example.com/x', 'data-target': '_blank', 'data-external': 'true' })
   })
 })
