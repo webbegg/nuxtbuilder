@@ -633,7 +633,8 @@ needs Nuxt's generated types, and the lint preset lints `.js` and `.ts` files on
 installs the plugin type-checks `src/runtime` instead: `defineDesktopPlugin` adds it, `.vue` files
 (pages, components, Settings sections) included, to the app's `nuxt typecheck` (such as
 `pnpm --filter quickstart typecheck`). That needs `meta.url`, and the plugin's pages and components
-under `src/runtime`. Nuxt UI's types come from the app's alias, `#ui/types`, so the plugin needs no
+under `src/runtime`. It leaves out `runtime/server` (Nitro code, as Nuxt does for modules) and a
+plugin installed from `node_modules`, which Nuxt excludes. Nuxt UI's types come from the app's alias, `#ui/types`, so the plugin needs no
 Nuxt UI of its own. The kit's plugin presets
 (`@nuxtbuilder/kit/eslint`, `/vitest`, `/tsconfig.plugin.json`) give a new plugin the same lint, test
 and TypeScript settings; see the [kit README](../packages/kit/README.md#plugin-presets-nuxtbuilderkiteslint-vitest-tsconfigpluginjson).

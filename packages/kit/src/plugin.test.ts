@@ -211,8 +211,9 @@ describe('defineDesktopPlugin setup', () => {
 
     await plugin({}, nuxt)
 
-    const tsConfig = { include: ['./nuxt.d.ts'] }
+    const tsConfig: { include: string[]; exclude?: string[] } = { include: ['./nuxt.d.ts'] }
     await hook.mock.calls.find(([name]) => name === 'prepare:types')![1]({ tsConfig })
+    expect(tsConfig.exclude).toEqual(['../../../plugins/my-notes/runtime/server'])
     expect(tsConfig.include).toEqual([
       './nuxt.d.ts',
       '../../../plugins/my-notes/runtime/**/*',
