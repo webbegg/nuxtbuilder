@@ -61,7 +61,19 @@ export type ButtonComponent = A2uiComponent & {
   action: { event: { name: string; userMessage?: string; context?: Record<string, unknown> } }
 }
 
-const LIMITS = { messages: 20, components: 100, depth: 10, rows: 100, drawn: 1000, dataModel: 20_000, errors: 20 }
+const LIMITS = {
+  messages: 20,
+  components: 100,
+  depth: 10,
+  rows: 100,
+  drawn: 1000,
+  // What drawing the surface costs, over every drawn component (template rows included).
+  text: 100_000,
+  cells: 5000,
+  calls: 5000,
+  dataModel: 20_000,
+  errors: 20
+}
 
 // UAX #31 identifiers, ASCII only: `send_button`, not `send-button` or `1st`.
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -284,6 +296,44 @@ function childIds(component: A2uiComponent): Array<{ prop: string; ids: string[]
   return refs
 }
 
+/**
+ * What drawing the checked tree costs, as the page would draw it with its data model: the
+ * characters of text, the table cells and the `@call`s of checks over every drawn component,
+ * template rows included. Small inputs can otherwise draw a lot (a table of 100 rows in each of
+ * 100 template rows).
+ */
+function drawCostErrors(
+  components: ReadonlyMap<string, { component: A2uiComponent; origin: string }>,
+  model: DataModel,
+  fail: (path: string, message: string) => void
+): void {
+  const cost = { text: 0, cells: 0, calls: 0 }
+  const callsOf = new Map<string, number>()
+  const draw = (id: string, scope: string): void => {
+    if (cost.text > LIMITS.text || cost.cells > LIMITS.cells || cost.calls > LIMITS.calls) return
+    const { component } = components.get(id)!
+    const checks = component['@checks']
+    const props = Object.fromEntries(
+      Object.entries(component).filter(([key]) => key !== 'children' && key !== 'action' && key !== '@checks')
+    )
+    const shown = resolveValue(props, model, scope)
+    cost.text += JSON.stringify(shown).length
+    if (component.component === 'Table' && isRecord(shown) && Array.isArray(shown.rows)) {
+      cost.cells += Math.min(shown.rows.length, LIMITS.rows) * (Array.isArray(component.columns) ? component.columns.length : 0)
+    }
+    if (!callsOf.has(id)) callsOf.set(id, (JSON.stringify(checks ?? []).match(/"@call"/g) ?? []).length)
+    cost.calls += callsOf.get(id)!
+    for (const { ids, template } of childIds(component)) {
+      if (template === undefined) for (const child of ids) draw(child, scope)
+      else for (const row of childScopes({ componentId: ids[0], path: template }, model, scope)) draw(row.id, row.scope)
+    }
+  }
+  draw('root', '')
+  if (cost.text > LIMITS.text) fail('/messages', `A surface draws at most ${LIMITS.text} characters of text, counting each template row.`)
+  if (cost.cells > LIMITS.cells) fail('/messages', `A surface draws at most ${LIMITS.cells} table cells, counting each template row.`)
+  if (cost.calls > LIMITS.calls) fail('/messages', `A surface's checks make at most ${LIMITS.calls} calls, counting each template row.`)
+}
+
 const MESSAGE_KINDS = 'createSurface, updateComponents or updateDataModel'
 const CREATE_KEYS = ['surfaceId', 'catalogId', 'components', 'dataModel', 'sendDataModel', 'metadata']
 
@@ -492,6 +542,7 @@ function checkBatch(input: unknown): { surface: Surface } | { errors: A2uiError[
   if (drawn > LIMITS.drawn) {
     fail('/messages', `A surface draws at most ${LIMITS.drawn} components, counting each template row; this one draws ${drawn}.`)
   }
+  if (errors.length === 0) drawCostErrors(components, dataModel, fail)
 
   if (errors.length > 0) return { errors }
   return {
@@ -530,23 +581,29 @@ const INDEX = /^(?:0|[1-9]\d{0,5})$/
 
 /**
  * Writes `value` at `pointer` in `model`, creating what is missing; `null` deletes the key. An
- * array takes only indexes and grows one item at a time, at its end. `false`, and nothing written,
- * for any other path.
+ * array takes only indexes and grows one item at a time, at its end; not at all with `grow: false`,
+ * as an input writes, so a template draws only the rows the host checked. `false`, and nothing
+ * written, for any other path.
  */
-export function writePointer(model: DataModel, pointer: string, value: unknown): boolean {
+export function writePointer(
+  model: DataModel,
+  pointer: string,
+  value: unknown,
+  { grow = true }: { grow?: boolean } = {}
+): boolean {
   const tokens = tokensOf(pointer)
   if (tokens.length === 0 || tokens.some((token) => UNSAFE_KEYS.has(token))) return false
   // Check the whole path before writing anything.
   let probe: unknown = model
   for (const token of tokens) {
     if (Array.isArray(probe)) {
-      if (!INDEX.test(token) || Number(token) > probe.length) return false
+      if (!INDEX.test(token) || Number(token) > probe.length - (grow ? 0 : 1)) return false
       probe = probe[Number(token)]
     } else if (isRecord(probe)) {
       probe = Object.hasOwn(probe, token) ? probe[token] : undefined
     } else {
       // A container to create: an array when the token is an index, which must be its first.
-      if (/^\d+$/.test(token) && token !== '0') return false
+      if (/^\d+$/.test(token) && (token !== '0' || !grow)) return false
       probe = undefined
     }
   }

@@ -41,8 +41,11 @@ is attack surface, so exposing all of them is out.
   functions only. The components form a tree: each one is listed once, under one parent, with no
   cycle, so checking and drawing stay linear. A template holds no template. Limits: 200 KB of
   input, 100 components, depth 10, 100 rows a template or table draws, 1000 components drawn
-  counting template rows, 20 KB of data model, values nested 32 deep, bounded strings. A data path
-  grows an array one item at a time, at its end. The check never throws. On failure the tool result is A2UI's
+  counting template rows, 20 KB of data model, values nested 32 deep, bounded strings. The check
+  also draws the tree with its data, as the page would, and caps what that costs: 100,000
+  characters of text, 5,000 table cells and 5,000 check calls. A data path grows an array one
+  item at a time, at its end; an input never grows one, so a template draws only the rows that
+  were checked. The check never throws. On failure the tool result is A2UI's
   `VALIDATION_FAILED` errors with their paths, so Claude can fix the call, and the chat draws
   nothing. The renderer checks the batch again before it draws, as in ADR 0011.
 - **The tool's schema stays small.** It types the envelopes and gives each component only `id`

@@ -50,7 +50,8 @@ const bound = computed({
   set: (next: unknown) => {
     context.touched.add(key.value)
     const typed = prop('type') === 'number' && typeof next === 'string' && next !== '' ? Number(next) : next
-    writePointer(context.model.value, boundPath.value, typed ?? null)
+    // An input never adds array items: a template draws only the rows the host checked.
+    writePointer(context.model.value, boundPath.value, typed ?? null, { grow: false })
   }
 })
 const failing = computed(() => failingChecks(prop<A2uiCheck[]>('@checks'), context.model.value, props.scope))

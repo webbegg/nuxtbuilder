@@ -223,6 +223,27 @@ describe('surfaceOf', () => {
     )
   })
 
+  it('caps what a surface costs to draw: text, table cells and checks, counting template rows', () => {
+    const rowsOf = (count: number) => Array.from({ length: count }, () => ({}))
+    const repeated = (component: Record<string, unknown>, dataModel: Record<string, unknown>) => [
+      create(
+        [
+          { id: 'root', component: 'Column', children: { componentId: 'row', path: '/rows' } },
+          { id: 'row', component: 'Column', children: ['a', 'b', 'c', 'd'] },
+          ...['a', 'b', 'c', 'd'].map((id) => ({ id, ...component }))
+        ],
+        { rows: rowsOf(100), ...dataModel }
+      )
+    ]
+    const table = { component: 'Table', columns: Array.from({ length: 8 }, (_, index) => ({ key: `k${index}`, label: 'L' })), rows: { '@path': '/big' } }
+    expect(errorsOf(repeated(table, { big: rowsOf(100) }))).toContainEqual(expect.stringMatching(/table cells/))
+    expect(errorsOf(repeated({ component: 'Text', text: '- a\n'.repeat(1000) }, {}))).toContainEqual(expect.stringMatching(/characters of text/))
+    const calls = { '@call': 'and', args: { values: Array.from({ length: 50 }, () => ({ '@call': 'required', args: { value: 1 } })) } }
+    expect(errorsOf(repeated({ component: 'Text', text: 'x', '@checks': [{ condition: calls, message: 'm' }] }, {}))).toContainEqual(
+      expect.stringMatching(/checks/)
+    )
+  })
+
   it('refuses data paths that would build huge arrays, or write an array\'s length', () => {
     const update = (path: string, value: unknown = 1) => [
       create(FORM, { a: [1] }),
@@ -278,6 +299,14 @@ describe('JSON Pointers', () => {
     writePointer(model, '/list/0/name', 'b')
     writePointer(model, '/a~1b', null)
     expect(model).toEqual({ list: [{ name: 'b' }], form: { reason: 'Holiday' } })
+  })
+
+  it('can keep arrays from growing, as inputs do: a template draws what was checked', () => {
+    const model: Record<string, unknown> = { list: ['a'] }
+    expect(writePointer(model, '/list/1', 'b', { grow: false })).toBe(false)
+    expect(writePointer(model, '/fresh/0', 'b', { grow: false })).toBe(false)
+    expect(writePointer(model, '/list/0', 'z', { grow: false })).toBe(true)
+    expect(model).toEqual({ list: ['z'] })
   })
 
   it('never writes through a prototype key', () => {
