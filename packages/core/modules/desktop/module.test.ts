@@ -241,6 +241,12 @@ describe('desktop collector module', () => {
       expect(await read('app-config.mjs')).toContain('export default Object.freeze({"backgroundMode":true})')
     }, 60_000)
 
+    it('lists a contribution pushed on the raw hook as a plugin too, so its pages are never the app\'s', async () => {
+      const clock = { id: 'clock', entry: join(rootDir, 'main-clock.mjs'), channels: ['plugin:clock:now'] }
+      const read = await generateWith({}, plugin(clock))
+      expect(await read('shell.mjs')).toContain('"plugins":["clock"]')
+    }, 60_000)
+
     it('lists every plugin\'s id in shell.mjs, main code or not', async () => {
       const read = await generateWith({}, optionsPlugin(join(rootDir, 'main-notes.mjs')), defineDesktopPlugin({ meta: { id: 'notes' } }) as unknown as ReturnType<typeof plugin>)
       expect(await read('shell.mjs')).toContain('"plugins":["calendar","notes"]')

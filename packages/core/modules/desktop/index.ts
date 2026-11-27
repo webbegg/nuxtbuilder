@@ -118,12 +118,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       return pages
     })()
 
-    // Same lazy, memoized collection for every plugin's id.
+    // Same lazy, memoized collection for every plugin's id. A contribution pushed on the raw
+    // hook counts too, so its pages are never taken for the app's (ADR 0013).
     let collectedPlugins: Promise<string[]> | undefined
     const collectPlugins = () => collectedPlugins ??= (async () => {
       const ids: string[] = []
       await nuxt.callHook('desktop:plugins', ids)
-      return ids
+      const contributed = (await collect()).map(item => item.id).filter(id => id !== APP_MAIN_ID)
+      return [...new Set([...ids, ...contributed])]
     })()
 
     // Same lazy, memoized collection for the nav items plugins add.

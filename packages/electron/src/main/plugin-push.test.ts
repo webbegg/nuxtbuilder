@@ -106,7 +106,7 @@ describe("createPluginPush, for the app's own main code", () => {
   })
 
   // Routes match any case, so /Chat is the chat plugin's page too.
-  it.each([`${ORIGIN}/chat`, `${ORIGIN}/notes/alert`, `${ORIGIN}/Chat`, `${ORIGIN}/NOTES/x`, 'http://127.0.0.1:5000/', 'about:blank', ''])(
+  it.each([`${ORIGIN}/chat`, `${ORIGIN}/notes/alert`, `${ORIGIN}/Chat`, `${ORIGIN}/NOTES/x`, `${ORIGIN}/chat/`, `${ORIGIN}/chat?x=1`, `${ORIGIN}/chat#a`, 'http://127.0.0.1:5000/', 'about:blank', ''])(
     "never sends them to a plugin's page or off the origin: %s",
     (url) => {
       const target = page(url)
