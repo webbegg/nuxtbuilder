@@ -106,14 +106,22 @@ describe("createPluginPush, for the app's own main code", () => {
   })
 
   // Routes match any case, so /Chat is the chat plugin's page too.
-  it.each([`${ORIGIN}/chat`, `${ORIGIN}/notes/alert`, `${ORIGIN}/Chat`, `${ORIGIN}/NOTES/x`, `${ORIGIN}/chat/`, `${ORIGIN}/chat?x=1`, `${ORIGIN}/chat#a`, 'http://127.0.0.1:5000/', 'about:blank', ''])(
-    "never sends them to a plugin's page or off the origin: %s",
-    (url) => {
-      const target = page(url)
-      withApp([target]).forPlugin('app')('plugin:app:changed', 1)
-      expect(target.send).not.toHaveBeenCalled()
-    }
-  )
+  it.each([
+    `${ORIGIN}/chat`,
+    `${ORIGIN}/notes/alert`,
+    `${ORIGIN}/Chat`,
+    `${ORIGIN}/NOTES/x`,
+    `${ORIGIN}/chat/`,
+    `${ORIGIN}/chat?x=1`,
+    `${ORIGIN}/chat#a`,
+    'http://127.0.0.1:5000/',
+    'about:blank',
+    ''
+  ])("never sends them to a plugin's page or off the origin: %s", (url) => {
+    const target = page(url)
+    withApp([target]).forPlugin('app')('plugin:app:changed', 1)
+    expect(target.send).not.toHaveBeenCalled()
+  })
 
   it("leaves plugins' pushes scoped to their own pages", () => {
     const home = page(`${ORIGIN}/`)

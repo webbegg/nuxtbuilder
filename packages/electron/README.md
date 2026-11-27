@@ -194,7 +194,9 @@ Run electron-vite from the app package: its `package.json` `dependencies` drive 
 - `#desktop/main-contributions` and `#desktop/app-config` (main), `#desktop/channels` (preload) and
   `#desktop/shell` (both) resolve to the generated `main-contributions.mjs`, `app-config.mjs`,
   `channels.mjs` and `shell.mjs`. The build fails with a hint to run `nuxt prepare` when any of them
-  is missing, as after upgrading an app prepared by an older version.
+  is missing, as after upgrading an app prepared by an older version. `shell.mjs` is data only:
+  `assistantPanel` (the plugin that fills the panel, or `null`), `pages` (the nav items, as
+  `{ label, path }`), `settingsSections` (the Settings section ids) and `plugins` (every plugin's id).
 - The main build gets the app's own app ID, read from the top-level `appId` of the project's
   `electron-builder.yml` (pass the `appId` option to override it). The host registers it with the OS
   at startup (Windows app user model id: login-item naming, notifications, taskbar grouping). The
@@ -420,13 +422,17 @@ included) and calls `webContents.send(channel, data)` only on those whose curren
 Nuxt origin and whose path is one of the plugin's pages (`/<id>` and below, `isPluginPagePath`).
 A destroyed window or a page on any other origin or path gets nothing. The one exception is the
 plugin that fills the assistant panel (`#desktop/shell`'s `assistantPanel`): the main window gets its
-pushes on any page of the Nuxt origin, since the panel is beside every page (kit ADR 0008).
+pushes on any page of the Nuxt origin, since the panel is beside every page (kit ADR 0008). The
+app's own main code (`desktop.main`, id `app`) is the other: its pushes go to every window whose
+page is on the Nuxt origin and is none of `#desktop/shell`'s `plugins`' pages, in any case (kit ADR
+0013). With an older `shell.mjs` that has no `plugins`, they reach `/app` pages only.
 
 The preload exposes `window.desktop.onPush(channel, listener)` (`createOnPush`,
 `src/preload/push.ts`), receive-only. It throws for a channel outside the generated allowlist and
 for a channel of a plugin other than the one whose page is shown (`location.pathname`) or the one
-that fills the assistant panel, drops a push that arrives once the window shows another plugin's
-page (the panel plugin's pushes are not dropped), hands the listener the data only
+that fills the assistant panel (and, on a page that is no plugin's, for the app's `plugin:app:*`
+channels), drops a push that arrives once the window shows another plugin's page (the panel
+plugin's pushes are not dropped), hands the listener the data only
 (never the IPC event) and returns an unsubscribe function that removes its IPC listener.
 
 ### Alert windows

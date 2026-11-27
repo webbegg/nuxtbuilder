@@ -298,11 +298,7 @@ function startStep(
   }
 }
 
-function prefixLines(
-  stream: NodeJS.ReadableStream,
-  prefix: string,
-  out: TextOutput
-): void {
+function prefixLines(stream: NodeJS.ReadableStream, prefix: string, out: TextOutput): void {
   let pending = ''
   stream.setEncoding('utf8')
   stream.on('data', (chunk: string) => {

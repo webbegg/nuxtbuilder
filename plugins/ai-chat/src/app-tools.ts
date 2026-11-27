@@ -40,16 +40,136 @@ export interface AppToolResult {
 
 const failure = (text: string): AppToolResult => ({ content: [{ type: 'text', text }], isError: true })
 
-/** `value`, what an action returned, as the model reads it: JSON, cut at `MAX_RESULT_LENGTH`. */
+/** How deep a cut result goes; anything deeper is one marker. */
+const MAX_DEPTH = 64
+
+/** The most entries per list (`items`) and per object (`fields`), and characters per text. */
+interface Limits {
+  items: number
+  fields: number
+  chars: number
+}
+
+const NONE = Number.MAX_SAFE_INTEGER
+
+/** Thrown once a shortened copy outgrows the room it has. */
+const TOO_LONG = Symbol('too long')
+
+/** The first `chars` characters of `text`, never half of a character. */
+function textStart(text: string, chars: number): string {
+  const last = text.charCodeAt(chars - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? chars - 1 : chars)
+}
+
+/**
+ * JSON data `value` within `limits`, each cut said in its place. `room` is how many characters
+ * of JSON it may still take: once that runs out it throws `TOO_LONG`, so a try costs no more than
+ * the room, however large the data.
+ */
+function shortened(value: unknown, limits: Limits, room: { left: number }, depth = 0): unknown {
+  const spend = (characters: number): void => {
+    room.left -= characters
+    if (room.left < 0) throw TOO_LONG
+  }
+  /** A marker in place of what was cut; its JSON is its text and two quotes. */
+  const marker = (text: string): string => {
+    spend(text.length + 2)
+    return text
+  }
+  if (typeof value === 'string') {
+    const text = value.length > limits.chars ? `${textStart(value, limits.chars)}…[cut]` : value
+    spend(JSON.stringify(text).length)
+    return text
+  }
+  if (typeof value !== 'object' || value === null) {
+    spend(JSON.stringify(value).length)
+    return value
+  }
+  if (depth >= MAX_DEPTH) return marker('[deeper data cut]')
+  spend(2)
+  if (Array.isArray(value)) {
+    const kept = Math.min(value.length, limits.items)
+    const list: unknown[] = []
+    for (let index = 0; index < kept; index++) {
+      if (index > 0) spend(1)
+      list.push(shortened(value[index], limits, room, depth + 1))
+    }
+    if (value.length > kept) {
+      if (kept > 0) spend(1)
+      list.push(marker(`[${value.length - kept} more items cut]`))
+    }
+    return list
+  }
+  const entries = Object.entries(value)
+  const kept = Math.min(entries.length, limits.fields)
+  const fields: Array<[string, unknown]> = []
+  for (let index = 0; index < kept; index++) {
+    const [key, item] = entries[index]!
+    spend(JSON.stringify(key).length + (index > 0 ? 2 : 1))
+    fields.push([key, shortened(item, limits, room, depth + 1)])
+  }
+  if (entries.length > kept) {
+    let key = '[cut]'
+    while (Object.hasOwn(value, key)) key += '*'
+    spend(JSON.stringify(key).length + (kept > 0 ? 2 : 1))
+    fields.push([key, marker(`[${entries.length - kept} more fields cut]`)])
+  }
+  // `fromEntries` makes own fields, even one named `__proto__`.
+  return Object.fromEntries(fields)
+}
+
+/** `data` shortened to `limits`, as JSON, when that fits in `MAX_RESULT_LENGTH`. */
+function tryFit(data: unknown, limits: Limits): string | undefined {
+  try {
+    return JSON.stringify(shortened(data, limits, { left: MAX_RESULT_LENGTH }))
+  } catch (error) {
+    if (error === TOO_LONG) return undefined
+    throw error
+  }
+}
+
+/** The fit for the largest `n` from `low` to `high` that `at(n)` fits, if any; `at` grows with `n`. */
+function largestFit(at: (n: number) => Limits, data: unknown, low: number, high: number): string | undefined {
+  let best = tryFit(data, at(low))
+  if (best === undefined) return undefined
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    const fit = tryFit(data, at(middle))
+    if (fit === undefined) high = middle - 1
+    else [low, best] = [middle, fit]
+  }
+  return best
+}
+
+/**
+ * `text`, JSON longer than `MAX_RESULT_LENGTH`, made to fit and still valid JSON: lists are cut
+ * first, then texts, then fields, each to the largest limit that fits.
+ */
+function fitted(text: string): string {
+  const data: unknown = JSON.parse(text)
+  const most = text.length
+  return (
+    largestFit((items) => ({ items, fields: NONE, chars: NONE }), data, 1, most) ??
+    largestFit((chars) => ({ items: 1, fields: NONE, chars }), data, 0, most) ??
+    largestFit((fields) => ({ items: 1, fields, chars: 0 }), data, 0, most) ??
+    tryFit(data, { items: 0, fields: 0, chars: 0 }) ??
+    JSON.stringify('[The result was cut.]')
+  )
+}
+
+/** `value`, what an action returned, as the model reads it: JSON, cut to `MAX_RESULT_LENGTH`. */
 export function appToolResult(value: unknown): AppToolResult {
   let text: string
   try {
-    text = JSON.stringify(value ?? null)
+    // `undefined` for a function or a symbol.
+    const json = JSON.stringify(value ?? null) as string | undefined
+    if (json === undefined) return failure('The action returned a result that is not JSON.')
+    text = json
   } catch (error) {
     return failure(`The action returned a result that is not JSON: ${errorMessage(error)}`)
   }
   if (text.length > MAX_RESULT_LENGTH) {
-    text = `${text.slice(0, MAX_RESULT_LENGTH)}\n[The result was cut at ${MAX_RESULT_LENGTH} characters.]`
+    text = `${fitted(text)}\n[The result was longer than ${MAX_RESULT_LENGTH} characters, so parts were cut; each cut says so in its place.]`
   }
   return { content: [{ type: 'text', text }] }
 }

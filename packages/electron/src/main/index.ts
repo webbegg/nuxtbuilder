@@ -48,12 +48,8 @@ import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration } from './startup'
 import { DEEP_LINK_CHANNEL } from './deep-link'
-import {
-  COMMAND_DONE_CHANNEL,
-  createPageCommands,
-  RUN_COMMAND_CHANNEL,
-  SET_COMMANDS_CHANNEL
-} from './page-commands'
+import { COMMAND_DONE_CHANNEL, SET_COMMANDS_CHANNEL } from './page-commands'
+import { createMainWindowCommands } from './main-window-commands'
 import { systemClockSources } from './clock-watch'
 import { withCsp } from './csp'
 import type { TrayHandle, TrayOptions } from './tray-menu'
@@ -70,7 +66,7 @@ import desktopShell from '#desktop/shell'
 import icon from '../../resources/icon.png?asset'
 
 // Electron glue (not unit-tested; the logic lives in startup.ts, main-window.ts,
-// native-appearance.ts and tray-menu.ts).
+// main-window-commands.ts, native-appearance.ts and tray-menu.ts).
 
 // The main window, tracked so the tray and a second launch can bring it back.
 let mainWindow: BrowserWindow | undefined
@@ -78,17 +74,9 @@ let mainWindow: BrowserWindow | undefined
 const mainWindowClosedListeners: Array<() => void> = []
 
 // The commands of the main window's page, which the assistant panel's plugin may run (ADR 0010).
-const pageCommands = createPageCommands({
-  isMainWindow: (sender) =>
-    mainWindow !== undefined && !mainWindow.isDestroyed() && sender === mainWindow.webContents,
-  // Not to a page still loading: its commands are not known yet, and the run would reach the
-  // next page after `did-navigate` already failed it.
-  send: (request) => {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return false
-    mainWindow.webContents.send(RUN_COMMAND_CHANNEL, request)
-    return true
-  }
-})
+const { commands: pageCommands, track: trackPageCommands } = createMainWindowCommands(
+  () => mainWindow
+)
 
 // The main window's size, position and maximized state, kept across launches.
 let windowState: WindowStateStore | undefined
@@ -120,15 +108,10 @@ function createWindow(nuxtUrl: string, appearance: Appearance): void {
 
   mainWindow = window
   // A page that loads again, or a closed window, offers no commands until it publishes them.
-  const forgetCommands = (): void => {
-    if (mainWindow === window) pageCommands.clear()
-  }
-  window.webContents.on('did-navigate', forgetCommands)
-  window.webContents.on('render-process-gone', forgetCommands)
+  trackPageCommands(window)
   window.on('closed', () => {
     if (mainWindow !== window) return
     mainWindow = undefined
-    pageCommands.clear()
     for (const listener of mainWindowClosedListeners) listener()
   })
 

@@ -215,7 +215,10 @@ interface FakeWindow {
 
 const ORIGIN = 'http://127.0.0.1:4000'
 const CURSOR_AREA = { x: 1440, y: 25, width: 1920, height: 1055 }
-const CURSOR_DISPLAY = { bounds: { x: 1440, y: 0, width: 1920, height: 1080 }, workArea: CURSOR_AREA }
+const CURSOR_DISPLAY = {
+  bounds: { x: 1440, y: 0, width: 1920, height: 1080 },
+  workArea: CURSOR_AREA
+}
 
 function setup(): {
   alerts: AlertWindows
@@ -548,7 +551,10 @@ describe('createAlertWindows', () => {
   })
 
   it.each([
-    [{ fullscreen: true, width: 500 }, /Plugin "calendar": a fullscreen alert covers the whole display/],
+    [
+      { fullscreen: true, width: 500 },
+      /Plugin "calendar": a fullscreen alert covers the whole display/
+    ],
     [{ fullscreen: 'yes' }, /Plugin "calendar": the alert fullscreen option must be true or false/]
   ])('refuses the options %j and opens nothing', (options, message) => {
     const { alerts, windows } = setup()

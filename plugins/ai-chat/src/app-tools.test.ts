@@ -64,7 +64,77 @@ describe('appToolResult', () => {
   it(`cuts a result longer than ${MAX_RESULT_LENGTH} characters, and says so`, () => {
     const text = appToolResult({ text: 'x'.repeat(MAX_RESULT_LENGTH * 2) }).content[0]!.text
     expect(text.length).toBeLessThan(MAX_RESULT_LENGTH + 200)
-    expect(text).toMatch(/cut at 20000 characters/)
+    expect(text).toMatch(/longer than 20000 characters, so parts were cut/)
+  })
+
+  /** The JSON part of a cut result, parsed: the text before the note on its last line. */
+  const cutJson = (value: unknown): unknown => {
+    const text = appToolResult(value).content[0]!.text
+    expect(text.length).toBeLessThanOrEqual(MAX_RESULT_LENGTH + 200)
+    const note = text.lastIndexOf('\n[')
+    expect(note).toBeGreaterThan(0)
+    return JSON.parse(text.slice(0, note))
+  }
+
+  it('keeps a cut list valid JSON: its first items, then how many more were cut', () => {
+    const tickets = Array.from({ length: 2000 }, (_, index) => ({ key: `IND-${index}`, summary: 'A ticket summary' }))
+    const cut = cutJson({ source: 'api', tickets }) as { source: string; tickets: unknown[] }
+    expect(cut.source).toBe('api')
+    expect(cut.tickets[0]).toEqual({ key: 'IND-0', summary: 'A ticket summary' })
+    expect(cut.tickets.at(-1)).toMatch(/^\[\d+ more items cut\]$/)
+  })
+
+  it('keeps a cut text valid JSON, cutting the text itself', () => {
+    const cut = cutJson({ text: 'x'.repeat(MAX_RESULT_LENGTH * 2) }) as { text: string }
+    expect(cut.text.startsWith('xxx')).toBe(true)
+    expect(cut.text.endsWith('[cut]')).toBe(true)
+  })
+
+  it('keeps an object with very many fields valid JSON', () => {
+    const fields = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`field${index}`, index]))
+    const cut = cutJson(fields) as Record<string, unknown>
+    expect(cut.field0).toBe(0)
+    expect(Object.values(cut).at(-1)).toMatch(/^\[\d+ more fields cut\]$/)
+  })
+
+  it('cuts a long list before the texts and fields of the items it keeps', () => {
+    const record = (index: number) => ({
+      key: `IND-${index}`,
+      summary: 's'.repeat(200),
+      ...Object.fromEntries(Array.from({ length: 20 }, (_, field) => [`f${field}`, field]))
+    })
+    const cut = cutJson({ tickets: Array.from({ length: 2000 }, (_, index) => record(index)) }) as { tickets: unknown[] }
+    expect(cut.tickets[0]).toEqual(record(0))
+    expect(cut.tickets.length).toBeGreaterThan(20)
+  })
+
+  it('keeps a cut text close to the limit', () => {
+    const cut = cutJson('x'.repeat(MAX_RESULT_LENGTH * 2)) as string
+    expect(cut.length).toBeGreaterThan(MAX_RESULT_LENGTH * 0.9)
+  })
+
+  it('cuts very deep data instead of failing', () => {
+    let deep: unknown = 'bottom'
+    for (let level = 0; level < 3000; level++) deep = { a: deep, pad: 'x'.repeat(10) }
+    const result = appToolResult(deep)
+    expect(result.isError).toBeUndefined()
+    expect(cutJson(deep)).toMatchObject({ a: { a: expect.anything() } })
+  })
+
+  it('keeps a field that is itself named [cut]', () => {
+    const fields = { '[cut]': 7, ...Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`f${index}`, index])) }
+    const cut = cutJson(fields) as Record<string, unknown>
+    expect(cut['[cut]']).toBe(7)
+    expect(cut['[cut]*']).toMatch(/more fields cut/)
+  })
+
+  it('never splits a character in two', () => {
+    const cut = cutJson('\u{1F600}'.repeat(MAX_RESULT_LENGTH)) as string
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
+  it('reports a function result as not JSON', () => {
+    expect(appToolResult(() => 1)).toMatchObject({ isError: true })
   })
 
   it('reports a result that is not JSON as a failure', () => {

@@ -25,10 +25,7 @@ export const ALERT_WINDOW_BOUNDS = {
  * `ALERT_WINDOW_BOUNDS`, and the default for the others. Throws, naming the plugin, for a
  * dimension that is not a finite number.
  */
-export function resolveAlertSize(
-  pluginId: string,
-  size: DesktopAlertSize = {}
-): AlertWindowSize {
+export function resolveAlertSize(pluginId: string, size: DesktopAlertSize = {}): AlertWindowSize {
   const dimension = (name: 'width' | 'height'): number => {
     const value: unknown = size[name]
     if (value === undefined) return ALERT_WINDOW_SIZE[name]
@@ -47,9 +44,7 @@ export function resolveAlertSize(
  * How an alert window is laid out: centered at a size, or covering the whole display
  * (see `DesktopAlertOptions.fullscreen`).
  */
-export type AlertWindowLayout =
-  | { fullscreen: false; size: AlertWindowSize }
-  | { fullscreen: true }
+export type AlertWindowLayout = { fullscreen: false; size: AlertWindowSize } | { fullscreen: true }
 
 /**
  * The layout an alert opens with: fullscreen when `options.fullscreen` is true, otherwise
@@ -96,10 +91,7 @@ export interface AlertWindowOptionsInput {
 }
 
 /** Centers `size` on `area`, never starting left of or above it. */
-function centerOn(
-  area: Rectangle,
-  size: AlertWindowSize
-): { x: number; y: number } {
+function centerOn(area: Rectangle, size: AlertWindowSize): { x: number; y: number } {
   return {
     x: area.x + Math.max(0, Math.round((area.width - size.width) / 2)),
     y: area.y + Math.max(0, Math.round((area.height - size.height) / 2))
@@ -279,12 +271,7 @@ export function createAlertWindows(options: AlertWindowsOptions): AlertWindows {
     })
   }
 
-  const create = (
-    id: string,
-    url: string,
-    data: unknown,
-    layout: AlertWindowLayout
-  ): void => {
+  const create = (id: string, url: string, data: unknown, layout: AlertWindowLayout): void => {
     const window = options.createWindow(
       buildAlertWindowOptions({
         ...options.appearance(),
