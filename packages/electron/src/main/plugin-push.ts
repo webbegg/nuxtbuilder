@@ -44,8 +44,8 @@ export interface PluginPush {
  * code ("app") is the other: given `plugins`, its pushes reach every page that is not a plugin's.
  * The channel is not checked here: the main-module
  * context only lets the plugin push on its declared channels. A push that cannot be sent
- * (data that does not survive structured cloning) throws to the plugin, as Electron's
- * `send` does.
+ * (data that does not survive structured cloning, or a page that went away meanwhile) throws
+ * to the plugin, as Electron's `send` does, once every other window got it.
  */
 export function createPluginPush({
   origin,
@@ -58,6 +58,7 @@ export function createPluginPush({
       const panelWindow =
         assistantPanel?.pluginId === pluginId ? assistantPanel.mainWindow() : undefined
       const appPages = pluginId === APP_ID && plugins !== undefined
+      let failure: { error: unknown } | undefined
       for (const target of targets()) {
         if (target.isDestroyed()) continue
         const url = target.getURL()
@@ -65,8 +66,14 @@ export function createPluginPush({
           showsPluginPage(url, origin, pluginId) ||
           (target.id === panelWindow?.id && onOrigin(url, origin)) ||
           (appPages && showsAppPage(url, origin, plugins))
-        if (reaches) target.send(channel, data)
+        if (!reaches) continue
+        try {
+          target.send(channel, data)
+        } catch (error) {
+          failure ??= { error }
+        }
       }
+      if (failure) throw failure.error
     }
   }
 }

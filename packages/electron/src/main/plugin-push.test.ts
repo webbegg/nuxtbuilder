@@ -81,6 +81,19 @@ describe('createPluginPush', () => {
     expect(late.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 2)
   })
 
+  it('still reaches the other windows when one cannot be sent to, then throws its error', () => {
+    const failing = page(`${ORIGIN}/chat`)
+    failing.send.mockImplementation(() => {
+      throw new Error('Object has been destroyed')
+    })
+    const after = page(`${ORIGIN}/chat/alert`)
+    const push = createPluginPush({ origin: ORIGIN, targets: () => [failing, after] }).forPlugin(
+      'chat'
+    )
+    expect(() => push('plugin:chat:event', 1)).toThrow('Object has been destroyed')
+    expect(after.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+  })
+
   it('does nothing when no window shows a page of the plugin', () => {
     const push = createPluginPush({ origin: ORIGIN, targets: () => [] }).forPlugin('chat')
     expect(() => push('plugin:chat:event', {})).not.toThrow()
