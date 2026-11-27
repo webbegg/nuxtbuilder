@@ -122,6 +122,15 @@ describe('github actions for the assistant', () => {
     expect(await ctx.runAction('pull-requests', {})).toEqual(await call('plugin:github:pull-requests'))
   })
 
+  it('hands gh the run\'s signal, so a stopped chat stops the query', async () => {
+    const { ctx, run } = await setup()
+    const { signal } = new AbortController()
+    await ctx.runAction('pull-requests', {}, { signal })
+    await ctx.runAction('notifications', {}, { signal })
+    expect(run.mock.calls.length).toBeGreaterThan(1)
+    for (const call of run.mock.calls) expect((call as unknown[])[2]).toEqual({ signal })
+  })
+
   it('reads the unread notifications through gh', async () => {
     const run = vi.fn(async () => '[]')
     const { ctx } = await setup({ run })

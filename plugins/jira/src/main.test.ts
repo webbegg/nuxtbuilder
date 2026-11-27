@@ -475,6 +475,26 @@ describe('jira open channel', () => {
 })
 
 describe('jira actions for the assistant', () => {
+  it('hands every request the run\'s signal, so a stopped chat stops the reads', async () => {
+    const jira = fakeJira(['IND-1'], { board: true, comments: { 'IND-1': [jiraComment('1', 1)] } })
+    const { ctx, call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+    jira.mock.mockClear()
+    const { signal } = new AbortController()
+    await ctx.runAction('tickets', {}, { signal })
+    await ctx.runAction('comments', {}, { signal })
+    expect(jira.mock.mock.calls.length).toBeGreaterThan(2)
+    for (const [, init] of jira.mock.mock.calls as unknown as Array<[string, RequestInit]>) expect(init.signal).toBe(signal)
+  })
+
+  it('hands the Atlassian CLI the run\'s signal', async () => {
+    const run = vi.fn(async () => '[]')
+    const { ctx } = await setup({ acli: { find: async () => '/opt/homebrew/bin/acli', run } })
+    const { signal } = new AbortController()
+    await ctx.runAction('tickets', {}, { signal })
+    expect((run.mock.calls[0] as unknown[])[2]).toEqual({ signal })
+  })
+
   it('lists the open tickets and the recent comments, read-only, as the channels do', async () => {
     const { ctx, call } = await setup()
     await call('plugin:jira:connect', CONNECT)

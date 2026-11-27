@@ -87,12 +87,13 @@ export interface GithubMainDependencies {
 export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: GithubMainDependencies): DesktopMainRegister =>
   defineDesktopMain(({ handle, onStart, onStop, onResume, storage, openExternal, notify, addAction }) => {
     /** The CLI's JSON answer to `args`; `undefined` when it is not installed. */
-    async function ghJson(args: readonly string[], action: string): Promise<unknown> {
+    // `signal`, the assistant's run, kills the query when the run stops.
+    async function ghJson(args: readonly string[], action: string, signal?: AbortSignal): Promise<unknown> {
       const program = await gh.find()
       if (program === undefined) return undefined
       let output: string
       try {
-        output = await gh.run(program, [...args])
+        output = await (signal ? gh.run(program, [...args], { signal }) : gh.run(program, [...args]))
       } catch (cause) {
         throw new Error(`The GitHub CLI could not ${action} (${firstLine(cause)}). Sign in with \`gh auth login\`.`, { cause })
       }
@@ -103,15 +104,15 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
       }
     }
 
-    async function pullRequests(): Promise<PullRequestList> {
-      const answer = await ghJson(GH_ARGS, 'list your pull requests')
+    async function pullRequests(signal?: AbortSignal): Promise<PullRequestList> {
+      const answer = await ghJson(GH_ARGS, 'list your pull requests', signal)
       return answer === undefined ? { source: 'none' } : { source: 'gh', ...pullRequestsFrom(answer) }
     }
 
     handle(GITHUB_CHANNELS.pullRequests, () => pullRequests())
 
-    async function unread(): Promise<GithubUnreadList> {
-      const answer = await ghJson(GH_UNREAD_ARGS, 'list your unread notifications')
+    async function unread(signal?: AbortSignal): Promise<GithubUnreadList> {
+      const answer = await ghJson(GH_UNREAD_ARGS, 'list your unread notifications', signal)
       if (answer === undefined) return { source: 'none' }
       const entries = unreadEntriesFrom(answer)
       // The latest comment text of the newest notifications that are about a comment; one that
@@ -120,7 +121,7 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
         entries.map(async ({ unread, commentPath }, index) => {
           if (commentPath === undefined || index >= MAX_UNREAD_COMMENTS) return unread
           try {
-            const comment = unreadCommentFrom(await ghJson(ghApiArgs(commentPath), 'read a comment'))
+            const comment = unreadCommentFrom(await ghJson(ghApiArgs(commentPath), 'read a comment', signal))
             return comment === undefined ? unread : { ...unread, comment }
           } catch {
             return unread
@@ -141,7 +142,7 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
           'The open GitHub pull requests waiting for the user\'s review (toReview) and the user\'s own (mine): repo, number, title, author, review state, checks and URL. `source` is none when the GitHub CLI is not installed.',
         input: z.object({}),
         readOnly: true,
-        run: () => pullRequests()
+        run: (_input, { signal }) => pullRequests(signal)
       })
     )
     addAction(
@@ -152,7 +153,7 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
           'The user\'s unread GitHub notifications, newest first, with the latest comment\'s text for the newest ones about a comment.',
         input: z.object({}),
         readOnly: true,
-        run: () => unread()
+        run: (_input, { signal }) => unread(signal)
       })
     )
 
