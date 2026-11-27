@@ -25,6 +25,11 @@ function describe(value: unknown): string {
 }
 
 /** Throws unless `id` is lowercase kebab-case (letters, digits and single hyphens). */
+/** Whether `id` is a plugin id: lowercase kebab-case, as `assertPluginId` wants. */
+export function isPluginId(id: unknown): id is string {
+  return typeof id === 'string' && PLUGIN_ID_PATTERN.test(id)
+}
+
 export function assertPluginId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !PLUGIN_ID_PATTERN.test(id)) {
     throw new Error(

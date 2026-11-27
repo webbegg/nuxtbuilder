@@ -6,6 +6,7 @@ import type { DesktopAction, DesktopAssistant } from './action'
 import type { DesktopPluginOptionValues } from './types'
 
 export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValues } from './types'
+export { isPluginId } from './namespace'
 export {
   checkProtocolScheme,
   checkUpdatesConfig,

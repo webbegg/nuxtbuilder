@@ -1,4 +1,4 @@
-import { isPluginPagePath } from '@nuxtbuilder/kit/main'
+import { isPluginId, isPluginPagePath } from '@nuxtbuilder/kit/main'
 
 /** The id the app's own main code runs as (`desktop.main`, kit ADR 0013). */
 const APP_ID = 'app'
@@ -56,9 +56,7 @@ export function createPluginPush({
   // A `plugins` that is no list of ids (a damaged shell.mjs) counts as unknown: it must not widen
   // where the app's pushes go.
   const known =
-    Array.isArray(plugins) && plugins.every((id: unknown) => typeof id === 'string')
-      ? plugins
-      : undefined
+    Array.isArray(plugins) && plugins.every((id: unknown) => isPluginId(id)) ? plugins : undefined
   return {
     forPlugin: (pluginId) => (channel, data) => {
       const panelWindow =
@@ -66,15 +64,15 @@ export function createPluginPush({
       const appPages = pluginId === APP_ID && known !== undefined
       let failure: { error: unknown } | undefined
       for (const target of targets()) {
-        if (target.isDestroyed()) continue
-        const url = target.getURL()
-        const reaches =
-          showsPluginPage(url, origin, pluginId) ||
-          (target.id === panelWindow?.id && onOrigin(url, origin)) ||
-          (appPages && showsAppPage(url, origin, known))
-        if (!reaches) continue
+        // A page that went away meanwhile throws even when asked its URL: the others still get it.
         try {
-          target.send(channel, data)
+          if (target.isDestroyed()) continue
+          const url = target.getURL()
+          const reaches =
+            showsPluginPage(url, origin, pluginId) ||
+            (target.id === panelWindow?.id && onOrigin(url, origin)) ||
+            (appPages && showsAppPage(url, origin, known))
+          if (reaches) target.send(channel, data)
         } catch (error) {
           failure ??= { error }
         }

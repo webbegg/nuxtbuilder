@@ -94,6 +94,19 @@ describe('createPluginPush', () => {
     expect(after.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
   })
 
+  it('still reaches the other windows when one cannot even say its page', () => {
+    const gone = page(`${ORIGIN}/chat`)
+    gone.getURL = () => {
+      throw new Error('Object has been destroyed')
+    }
+    const after = page(`${ORIGIN}/chat/alert`)
+    const push = createPluginPush({ origin: ORIGIN, targets: () => [gone, after] }).forPlugin(
+      'chat'
+    )
+    expect(() => push('plugin:chat:event', 1)).toThrow('Object has been destroyed')
+    expect(after.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+  })
+
   it('does nothing when no window shows a page of the plugin', () => {
     const push = createPluginPush({ origin: ORIGIN, targets: () => [] }).forPlugin('chat')
     expect(() => push('plugin:chat:event', {})).not.toThrow()
@@ -145,7 +158,9 @@ describe("createPluginPush, for the app's own main code", () => {
   // `shell.mjs` is generated, but a damaged one must not widen the app's reach.
   it.each([
     ['a string', 'chat'],
-    ['a list with a non-id', ['chat', 42]],
+    ['a list with a non-string', ['chat', 42]],
+    ['a list with an id not in kebab-case', ['Chat']],
+    ['a list with an empty id', ['chat', '']],
     ['an object', { chat: true }]
   ])('reaches only /app pages when the plugins are %s', (_name, plugins) => {
     const home = page(`${ORIGIN}/`)

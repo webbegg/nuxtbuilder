@@ -3,9 +3,17 @@ import {
   assertChannels,
   assertPluginId,
   createNamespace,
+  isPluginId,
   toCamelCase,
   toPascalCase
 } from './namespace'
+
+describe('isPluginId', () => {
+  it('says whether a value is a plugin id', () => {
+    expect(['hello', 'my-notes', 'a1'].map(isPluginId)).toEqual([true, true, true])
+    expect(['', 'Chat', 'my_notes', '-a', 1, undefined].map(isPluginId)).toEqual([false, false, false, false, false, false])
+  })
+})
 
 describe('assertPluginId', () => {
   it.each(['hello', 'my-notes', 'a1', 'a-1-b2'])('accepts %s', (id) => {
