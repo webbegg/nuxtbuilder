@@ -13,6 +13,7 @@ import {
   toolTitle,
   toolStatusIcon
 } from './timeline'
+import { A2UI_CATALOG_ID, actionPrompt, SHOW_UI_TOOL, surfaceOf, type A2uiAction } from './a2ui'
 import { SHOW_CARD_TOOL } from './card'
 
 /** The turn `events` build after `turn-start` at 1000, ended at 5000 with `status` if given. */
@@ -206,6 +207,23 @@ describe('cards in the timeline', () => {
     expect(buildTimeline(turnFrom([showCard('c1')], 'running')).cards).toEqual([])
   })
 
+  it('draws an A2UI surface for a show-ui call the catalog takes, like a card', () => {
+    const input = {
+      messages: [
+        { version: '1.0', createSurface: { surfaceId: 'day', catalogId: A2UI_CATALOG_ID, components: [{ id: 'root', component: 'Text', text: 'Hi' }] } }
+      ]
+    }
+    const ui = (id: string, value: unknown): ChatEvent[] => [
+      { type: 'tool-start', item: { id, kind: 'tool', name: SHOW_UI_TOOL, input: value, status: 'running' } },
+      { type: 'tool-end', id, status: 'done', output: '{}' }
+    ]
+    const timeline = buildTimeline(turnFrom([tool('t1', 'Read'), ...ui('u1', input), ...text('b', 'Done')], 'completed'))
+    expect(timeline.cards).toEqual([{ type: 'surface', id: 'u1', surface: (surfaceOf(input) as { surface: unknown }).surface }])
+
+    const refused = buildTimeline(turnFrom(ui('u2', { messages: [] })))
+    expect(refused.rows.map((row) => row.type)).toEqual(['tools'])
+  })
+
   it('draws no card for a show-card call that failed or was stopped', () => {
     const failed = buildTimeline(turnFrom([showCard('c1'), { type: 'tool-end', id: 'c1', status: 'error', output: 'x' }]))
     expect(failed.rows.map((row) => row.type)).toEqual(['tools'])
@@ -295,6 +313,32 @@ describe('the timeline in the conversation messages', () => {
     if (end && end !== 'running') conversation.apply({ type: 'turn-end', at: 5000, status: end })
     return conversation.messages()[1]!.parts
   }
+
+  it('gives a surface its tool call id, so the chat keeps it mounted as the turn folds', () => {
+    const input = {
+      messages: [
+        { version: '1.0', createSurface: { surfaceId: 'day', catalogId: A2UI_CATALOG_ID, components: [{ id: 'root', component: 'Text', text: 'Hi' }] } }
+      ]
+    }
+    const parts = partsOf([
+      { type: 'tool-start', item: { id: 'u1', kind: 'tool', name: SHOW_UI_TOOL, input, status: 'running' } },
+      { type: 'tool-end', id: 'u1', status: 'done', output: '{}' }
+    ])
+    expect(parts).toContainEqual({ type: 'data-surface', data: { id: 'u1', surface: expect.objectContaining({ surfaceId: 'day' }) } })
+  })
+
+  it('shows a message a button sent as its text, then the action it carries', () => {
+    const action: A2uiAction = {
+      version: '1.0',
+      action: { name: 'send', surfaceId: 'day', sourceComponentId: 'go', timestamp: 'now', context: { reason: 'x' } }
+    }
+    const conversation = createConversation()
+    conversation.send(actionPrompt(action, 'Send'))
+    expect(conversation.messages()[0]!.parts).toEqual([
+      { type: 'text', text: 'Send' },
+      { type: 'data-action', data: { action } }
+    ])
+  })
 
   it('groups consecutive tool calls with their summary while the turn runs', () => {
     const parts = partsOf([

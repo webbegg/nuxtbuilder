@@ -37,7 +37,7 @@ import { registerMentionChannels } from './mention-channels'
 import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffRequest } from './changes'
 import { fileDiff } from './checkpoint'
 import { appToolSet } from './app-tools'
-import { cardAction, commandActions, openActions } from './app-actions'
+import { commandActions, openActions, uiAction } from './app-actions'
 
 export type { AgentQuery } from './engine'
 
@@ -104,7 +104,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
     // folder, and adds its own: showing a page or Settings (ADR 0009), listing and running the
     // page's commands (ADR 0010), and showing a card in the chat (ADR 0011).
     if (assistant) {
-      for (const action of [...openActions(assistant), ...commandActions(assistant), cardAction()]) addAction(action)
+      for (const action of [...openActions(assistant), ...commandActions(assistant), uiAction()]) addAction(action)
     }
 
     // The approvals and questions the turns wait on, counted on the app icon:

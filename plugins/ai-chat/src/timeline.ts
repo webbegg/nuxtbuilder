@@ -3,6 +3,7 @@
 // folds into "Worked for …". Ported from cclient's `src/renderer/src/chat/timeline.js` (its
 // reducer half is the conversation's `apply`). Pure: no Vue, Nuxt or Electron imports.
 import type { ToolCall, ToolStatus, Turn, TurnItem } from './conversation'
+import { SHOW_UI_TOOL, surfaceOf, type Surface } from './a2ui'
 import { cardOf, SHOW_CARD_TOOL, type Card } from './card'
 
 /** A tool's name and input: what its label and summary read. */
@@ -12,18 +13,19 @@ type ToolLike = Pick<ToolCall, 'name'> & { input?: unknown }
 type StreamedTurnItem = Extract<TurnItem, { streaming: boolean }>
 
 /**
- * A row of the timeline: a group of consecutive tool calls, a card Claude showed (a `show-card`
- * call, ADR 0011), or one other item.
+ * A row of the timeline: a group of consecutive tool calls, an A2UI surface Claude showed (a
+ * `show-ui` call, ADR 0012), a card from an older chat (`show-card`, ADR 0011), or one other item.
  */
 export type TimelineRow =
   | { type: 'tools'; id: string; tools: ToolCall[]; summary: string }
   | { type: 'card'; id: string; card: Card }
+  | { type: 'surface'; id: string; surface: Surface }
   | { type: Exclude<TurnItem['kind'], 'tool'>; id: string; item: Exclude<TurnItem, ToolCall> }
 
 export interface Timeline {
   /** The work before the final answer, folded under its label; `null` when nothing folds. */
   fold: { label: string; rows: TimelineRow[] } | null
-  /** The cards of the folded work: they never fold, and show between the fold and the answer. */
+  /** The cards and surfaces of the folded work: they never fold, and show between the fold and the answer. */
   cards: TimelineRow[]
   /** The final answer, once the turn has ended with one. */
   final: StreamedTurnItem | null
@@ -134,22 +136,38 @@ const STATUS_ICONS: Record<ToolStatus, string> = {
 /** The icon of a tool call in `status`. */
 export const toolStatusIcon = (status: ToolStatus): string => STATUS_ICONS[status]
 
-/**
- * The card of `item` when it is a `show-card` call with a card of the catalog, running or done: a
- * call that failed or was stopped showed the model no card, so it shows the user none either.
- */
-const cardOfItem = (item: TurnItem): Card | undefined =>
-  item.kind === 'tool' && item.name === SHOW_CARD_TOOL && (item.status === 'running' || item.status === 'done')
-    ? cardOf(item.input)
-    : undefined
+// The check of each `show-ui` input, by the input: the timeline is rebuilt on every event, and a
+// surface keeps its identity between builds.
+const checked = new WeakMap<object, ReturnType<typeof surfaceOf>>()
+function checkedSurface(input: unknown): ReturnType<typeof surfaceOf> {
+  if (typeof input !== 'object' || input === null) return surfaceOf(input)
+  let result = checked.get(input)
+  if (!result) checked.set(input, (result = surfaceOf(input)))
+  return result
+}
 
-// Consecutive tool calls become one group row; a card, and everything else, is a row of its own.
+/**
+ * The row `item` draws when it is a `show-ui` call with a surface the catalog takes, or a
+ * `show-card` call with a card, running or done: a call that failed or was stopped showed the
+ * model nothing, so it shows the user nothing either.
+ */
+function visualOf(item: TurnItem): TimelineRow | undefined {
+  if (item.kind !== 'tool' || (item.status !== 'running' && item.status !== 'done')) return undefined
+  if (item.name === SHOW_UI_TOOL) {
+    const result = checkedSurface(item.input)
+    return 'surface' in result ? { type: 'surface', id: item.id, surface: result.surface } : undefined
+  }
+  const card = item.name === SHOW_CARD_TOOL ? cardOf(item.input) : undefined
+  return card ? { type: 'card', id: item.id, card } : undefined
+}
+
+// Consecutive tool calls become one group row; a surface or card, and everything else, is a row of its own.
 function toRows(items: readonly TurnItem[]): TimelineRow[] {
   const rows: TimelineRow[] = []
   for (const item of items) {
     const last = rows.at(-1)
-    const card = cardOfItem(item)
-    if (card) rows.push({ type: 'card', id: item.id, card })
+    const visual = visualOf(item)
+    if (visual) rows.push(visual)
     else if (item.kind === 'tool' && last?.type === 'tools') last.tools.push(item)
     else if (item.kind === 'tool') rows.push({ type: 'tools', id: item.id, tools: [item], summary: '' })
     else rows.push({ type: item.kind, id: item.id, item })
@@ -175,7 +193,7 @@ export function buildTimeline(turn: Turn): Timeline {
   }
   const duration = formatDuration(endedAt - startedAt)
   const before = turn.items.slice(0, finalIndex)
-  const work = before.filter((item) => !cardOfItem(item))
+  const work = before.filter((item) => !visualOf(item))
   return {
     fold:
       work.length > 0
@@ -184,7 +202,7 @@ export function buildTimeline(turn: Turn): Timeline {
             rows: toRows(work)
           }
         : null,
-    cards: toRows(before.filter((item) => cardOfItem(item))),
+    cards: toRows(before.filter((item) => visualOf(item))),
     final: turn.items[finalIndex] as StreamedTurnItem,
     rows: toRows(turn.items.slice(finalIndex + 1))
   }

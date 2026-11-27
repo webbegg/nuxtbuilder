@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { DesktopActionInfo, DesktopAssistant } from '@nuxtbuilder/kit/main'
 import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { A2UI_CATALOG_ID } from './a2ui'
 import { createAiChatMain, type AgentQuery } from './main'
 import type { AgentMessage } from './events'
 
@@ -184,15 +185,26 @@ describe('ai-chat’s own actions', () => {
     expect(runCommand).toHaveBeenCalledExactlyOnceWith('tasks.new', { signal })
   })
 
-  it('lets the assistant show a card without asking, checking it against the catalog', async () => {
+  it('lets the assistant show an A2UI surface without asking, checked whole against the catalog', async () => {
     const { ctx } = await setup(agent())
-    const show = ctx.actions.get('show-card')!
+    expect(ctx.actions.has('show-card')).toBe(false)
+    const show = ctx.actions.get('show-ui')!
     expect(show.readOnly).toBe(true)
-    expect(show.description).toMatch(/card/)
+    expect(show.description).toContain(A2UI_CATALOG_ID)
+    expect(show.description).toMatch(/RadioGroup\(label/)
 
-    const card = { title: 'Today', blocks: [{ type: 'text', text: 'Two meetings.' }] }
-    await expect(ctx.runAction('show-card', card)).resolves.toEqual({ shown: true })
-    await expect(ctx.runAction('show-card', { title: 'Today', blocks: [{ type: 'html' }] })).rejects.toThrow()
+    const surface = (component: Record<string, unknown>) => ({
+      messages: [
+        { version: '1.0', createSurface: { surfaceId: 'today', catalogId: A2UI_CATALOG_ID, components: [{ id: 'root', ...component }] } }
+      ]
+    })
+    await expect(ctx.runAction('show-ui', surface({ component: 'Text', text: 'Two meetings.' }))).resolves.toEqual({
+      shown: 'today'
+    })
+    // The model reads A2UI's errors, with their paths, and fixes the call.
+    await expect(ctx.runAction('show-ui', surface({ component: 'Text', text: 7 }))).rejects.toThrow(
+      /VALIDATION_FAILED.*\/messages\/0\/createSurface\/components\/0\/text/s
+    )
   })
 
   it('adds none in an app without an assistant panel', async () => {

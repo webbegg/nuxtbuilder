@@ -3,7 +3,7 @@
 // (ADR 0010). Main-process only.
 import { z } from 'zod'
 import { defineAction, type DesktopAction, type DesktopAssistant } from '@nuxtbuilder/kit/main'
-import { CARD_INPUT } from './card'
+import { A2UI_CATALOG_ID, catalogSignatures, SHOW_UI_INPUT, surfaceOf } from './a2ui'
 
 /** The pages of `assistant` as the model reads them: `/tasks (Tasks), /board (Board)`. */
 const pageList = (assistant: DesktopAssistant): string =>
@@ -53,21 +53,33 @@ export function openActions(assistant: DesktopAssistant): DesktopAction[] {
 }
 
 /**
- * The action that shows a card in the chat (`show-card`, ADR 0011). The card is its input, which
- * the chat draws; it changes nothing, so it is read-only.
+ * The action that shows an A2UI surface in the chat (`show-ui`, ADR 0012). Its messages are the
+ * input, which the chat draws; the host checks them whole first and answers with A2UI's errors,
+ * so the model can fix the call. It changes nothing, so it is read-only.
  */
-export function cardAction(): DesktopAction {
+export function uiAction(): DesktopAction {
   return defineAction({
-    name: 'show-card',
-    title: 'Show a card',
+    name: 'show-ui',
+    title: 'Show UI',
     description:
-      'Shows a card in this chat, drawn by the app: a title, then blocks of markdown text, label and value fields, a list of items (each with an optional subtitle, badge and link) and buttons. ' +
-      'Use one when structure helps the user more than prose: several items, details of one thing, or a choice to make. Skip it for a short answer. ' +
-      'Do not repeat what the card shows in your text; a line around it is enough. ' +
-      'A link or a button with "open" goes to an app page (such as "/tasks") or an https page. A button without "open" sends its label as the user\'s next message, so word it as the user would.',
-    input: z.object(CARD_INPUT),
+      'Shows UI in this chat, drawn by the app from A2UI v1.0 messages: one createSurface with a flat list of components and a data model, then optional updateComponents and updateDataModel for the same surface. ' +
+      'Use it when structure helps more than prose: several items, details of one thing, a choice, or a form for the user to fill in. Skip it for a short answer, and do not repeat what it shows in your text. ' +
+      `Use "catalogId": "${A2UI_CATALOG_ID}". One component has "id": "root". Ids are identifiers such as "send_button". ` +
+      'Children are lists of ids, or a template {"componentId", "path"} drawn once per item of the array at path, where relative paths read from the item. ' +
+      'Any text or value may be a literal, {"@path": "/a/b"} (a JSON Pointer into the data model) or {"@call": fn, "args": {...}} with fn one of required, email, length (min, max), and, or (values), not. ' +
+      'Inputs bind "value" to a path, which the user\'s typing updates. Any component may have "@checks": [{"condition", "message"}]; a button whose checks fail is disabled. ' +
+      'A button sends its label as the user\'s next message, with {"event": {"name", "userMessage", "context"}} and the context read from the data model, so label it as the user would answer. Each component appears once, under one parent; a template holds no template; a surface draws at most 1000 components counting template rows. A Link goes to an app page or an https page. Nothing here changes data: do that with actions after the user answers. ' +
+      'Components (props, ? optional):\n' +
+      catalogSignatures(),
+    input: z.object(SHOW_UI_INPUT),
     readOnly: true,
-    run: () => ({ shown: true })
+    run: (input) => {
+      const result = surfaceOf(input)
+      if ('errors' in result) {
+        throw new Error(`The UI was not shown. Fix these and call again:\n${JSON.stringify(result.errors)}`)
+      }
+      return { shown: result.surface.surfaceId }
+    }
   })
 }
 

@@ -38,15 +38,18 @@ export function cardLinkOf(target: string): CardLink | undefined {
 /** How the chat draws a link to `target`: where it goes, and its icon; none when it is no link. */
 export type CardLinkView =
   | { to: string; icon: 'i-lucide-chevron-right' }
-  | { to: string; target: '_blank'; external: true; icon: 'i-lucide-external-link' }
+  | { to: string; target: '_blank'; external: true; icon: 'i-lucide-external-link'; host: string }
 
-/** The link to `target` as drawn: an app page in the app, a web page in the system browser. */
+/**
+ * The link to `target` as drawn: an app page in the app, a web page in the system browser with its
+ * host shown, since the card's text may come from someone else and say anything.
+ */
 export function cardLinkView(target: string | undefined): CardLinkView | undefined {
   const link = target === undefined ? undefined : cardLinkOf(target)
   if (!link) return undefined
   return link.kind === 'page'
     ? { to: link.path, icon: 'i-lucide-chevron-right' }
-    : { to: link.url, target: '_blank', external: true, icon: 'i-lucide-external-link' }
+    : { to: link.url, target: '_blank', external: true, icon: 'i-lucide-external-link', host: new URL(link.url).host }
 }
 
 /** The first of `buttons` that replies rather than opens: it stands out as the likely next step. */

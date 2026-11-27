@@ -3,9 +3,21 @@
 // tools, errors, approval and question cards, Claude's cards (ADR 0011) and changed files, and
 // copy actions. Shown by the chat page and the assistant panel.
 import type { CardReply } from '../../question-card'
-import type { ApprovalData, CardData, ChangesData, Conversation, FoldData, QuestionData, ToolsData } from '../../conversation'
+import type {
+  ActionData,
+  ApprovalData,
+  CardData,
+  ChangesData,
+  Conversation,
+  FoldData,
+  QuestionData,
+  SurfaceData,
+  ToolsData
+} from '../../conversation'
+import { actionSummary } from '../../a2ui'
 import { cardRepliesOpen } from '../../card'
 import { finalReplyText, sentText } from '../../reply'
+import A2uiSurface from './A2uiSurface.vue'
 import ApprovalCard from './ApprovalCard.vue'
 import ChangedFiles from './ChangedFiles.vue'
 import ChatCard from './ChatCard.vue'
@@ -59,7 +71,7 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
     <template #content="{ message }">
       <template
         v-for="(part, index) in message.parts"
-        :key="`${message.id}-${index}`"
+        :key="part.type === 'data-surface' ? `surface-${(part.data as SurfaceData).id}` : `${message.id}-${index}`"
       >
         <p
           v-if="part.type === 'text' && message.role === 'user'"
@@ -104,6 +116,28 @@ const isRunningReply = (id: string) => props.status !== 'ready' && props.message
           v-else-if="part.type === 'data-tools'"
           :group="part.data as ToolsData"
           class="my-1"
+        />
+        <!-- What a surface's button sent: its values, after its text. -->
+        <p
+          v-else-if="part.type === 'data-action'"
+          class="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted"
+          data-test="ai-chat-sent-action"
+        >
+          <UIcon
+            name="i-lucide-send"
+            class="size-3.5 shrink-0"
+          />
+          <span
+            v-for="[name, sent] in actionSummary((part.data as ActionData).action)"
+            :key="name"
+            class="max-w-48 truncate"
+          >{{ name }}: {{ sent }}</span>
+        </p>
+        <A2uiSurface
+          v-else-if="part.type === 'data-surface'"
+          :surface="(part.data as SurfaceData).surface"
+          :reply="cardRepliesOpen(messages, message.id, status) ? reply : undefined"
+          class="my-2"
         />
         <ChatCard
           v-else-if="part.type === 'data-card'"

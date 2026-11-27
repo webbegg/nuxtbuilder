@@ -15,8 +15,13 @@ defineProps<{
 function linkTo(target: string | undefined): { to: string, target?: '_blank', external?: true } | undefined {
   const view = cardLinkView(target)
   if (!view) return undefined
-  const { icon: _icon, ...props } = view
-  return props
+  return 'host' in view ? { to: view.to, target: view.target, external: view.external } : { to: view.to }
+}
+
+/** The host a link to `target` opens in the browser; none for an app page. */
+const linkHost = (target: string | undefined): string | undefined => {
+  const view = cardLinkView(target)
+  return view && 'host' in view ? view.host : undefined
 }
 
 /** The icon of a link to `target`. */
@@ -82,6 +87,11 @@ const linkIcon = (target: string | undefined): string | undefined => cardLinkVie
                   v-if="item.subtitle"
                   class="block truncate text-xs text-muted"
                 >{{ item.subtitle }}</span>
+                <span
+                  v-if="linkHost(item.link)"
+                  class="block truncate text-xs text-dimmed"
+                  data-test="ai-chat-card-host"
+                >{{ linkHost(item.link) }}</span>
               </span>
               <UBadge
                 v-if="item.badge"
@@ -127,7 +137,7 @@ const linkIcon = (target: string | undefined): string | undefined => cardLinkVie
           >
             <UButton
               v-if="button.open !== undefined"
-              :label="button.label"
+              :label="linkHost(button.open) ? `${button.label} · ${linkHost(button.open)}` : button.label"
               v-bind="linkTo(button.open)"
               size="sm"
               color="neutral"
