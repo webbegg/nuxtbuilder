@@ -12,7 +12,8 @@ subscribe to the plugin's channels. A panel showing a reply on `/notes` would ge
 ## Decision
 
 - Core generates `.nuxt/desktop/shell.mjs` with `{ assistantPanel: <plugin id> | null }`. It is data
-  only, and the Electron main and preload builds read it through `#desktop/shell`.
+  only, and the Electron main and preload builds read it through `#desktop/shell`. (Later ADRs add
+  fields: `pages` and `settingsSections` in ADR 0009, `plugins` in ADR 0013.)
 - Main (`createPluginPush`): that plugin's pushes also go to the main window, on any page of the
   Nuxt origin. Every other window still gets them only on the plugin's own pages. Other plugins'
   pushes are unchanged.
