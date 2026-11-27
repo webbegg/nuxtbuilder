@@ -81,6 +81,32 @@ describe('createPluginPush', () => {
     expect(late.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 2)
   })
 
+  it('still reaches the other windows when one cannot be sent to, then throws its error', () => {
+    const failing = page(`${ORIGIN}/chat`)
+    failing.send.mockImplementation(() => {
+      throw new Error('Object has been destroyed')
+    })
+    const after = page(`${ORIGIN}/chat/alert`)
+    const push = createPluginPush({ origin: ORIGIN, targets: () => [failing, after] }).forPlugin(
+      'chat'
+    )
+    expect(() => push('plugin:chat:event', 1)).toThrow('Object has been destroyed')
+    expect(after.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+  })
+
+  it('still reaches the other windows when one cannot even say its page', () => {
+    const gone = page(`${ORIGIN}/chat`)
+    gone.getURL = () => {
+      throw new Error('Object has been destroyed')
+    }
+    const after = page(`${ORIGIN}/chat/alert`)
+    const push = createPluginPush({ origin: ORIGIN, targets: () => [gone, after] }).forPlugin(
+      'chat'
+    )
+    expect(() => push('plugin:chat:event', 1)).toThrow('Object has been destroyed')
+    expect(after.send).toHaveBeenCalledExactlyOnceWith('plugin:chat:event', 1)
+  })
+
   it('does nothing when no window shows a page of the plugin', () => {
     const push = createPluginPush({ origin: ORIGIN, targets: () => [] }).forPlugin('chat')
     expect(() => push('plugin:chat:event', {})).not.toThrow()
@@ -127,6 +153,27 @@ describe("createPluginPush, for the app's own main code", () => {
     const home = page(`${ORIGIN}/`)
     withApp([home]).forPlugin('notes')('plugin:notes:changed', 1)
     expect(home.send).not.toHaveBeenCalled()
+  })
+
+  // `shell.mjs` is generated, but a damaged one must not widen the app's reach.
+  it.each([
+    ['a string', 'chat'],
+    ['a list with a non-string', ['chat', 42]],
+    ['a list with an id not in kebab-case', ['Chat']],
+    ['a list with an empty id', ['chat', '']],
+    ['an object', { chat: true }]
+  ])('reaches only /app pages when the plugins are %s', (_name, plugins) => {
+    const home = page(`${ORIGIN}/`)
+    const chat = page(`${ORIGIN}/chat`)
+    const own = page(`${ORIGIN}/app`)
+    createPluginPush({
+      origin: ORIGIN,
+      targets: () => [home, chat, own],
+      plugins: plugins as unknown as string[]
+    }).forPlugin('app')('plugin:app:changed', 1)
+    expect(home.send).not.toHaveBeenCalled()
+    expect(chat.send).not.toHaveBeenCalled()
+    expect(own.send).toHaveBeenCalledOnce()
   })
 
   it('reaches only /app pages when the plugins are unknown (an older shell.mjs)', () => {
