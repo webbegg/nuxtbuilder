@@ -30,12 +30,7 @@ function run(
   { cwd = appDir, env = {} }: { cwd?: string; env?: NodeJS.ProcessEnv } = {}
 ): { status: number | null; stdout: string; stderr: string } {
   const base = { ...process.env }
-  for (const name of [
-    'APP_DIR',
-    'PAGE',
-    'NUXTBUILDER_RUN_DIR',
-    'SCREENSHOT_DIR'
-  ]) {
+  for (const name of ['APP_DIR', 'PAGE', 'NUXTBUILDER_RUN_DIR', 'SCREENSHOT_DIR']) {
     delete base[name]
   }
   const res = spawnSync(process.execPath, [BIN, ...args], {

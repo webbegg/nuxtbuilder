@@ -66,11 +66,14 @@ describe("onPush, for the app's own channels", () => {
   )
 
   // Routes match any case, so /Chat is the chat plugin's page too.
-  it.each(['/chat', '/notes/alert', '/Chat', '/NOTES/x', '/chat/'])('refuses on the plugin page %s', (path) => {
-    expect(() => appAt(path, ['chat', 'notes']).onPush('plugin:app:changed', vi.fn())).toThrow(
-      /not allowed on this page/
-    )
-  })
+  it.each(['/chat', '/notes/alert', '/Chat', '/NOTES/x', '/chat/'])(
+    'refuses on the plugin page %s',
+    (path) => {
+      expect(() => appAt(path, ['chat', 'notes']).onPush('plugin:app:changed', vi.fn())).toThrow(
+        /not allowed on this page/
+      )
+    }
+  )
 
   it("drops a push that arrives once the page shows a plugin's page", () => {
     const { onPush, emit, navigate } = appAt('/', ['chat'])
