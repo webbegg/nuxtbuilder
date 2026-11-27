@@ -1,4 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { NOTE_CHANNELS } from './desktop/channels'
+
 export default defineNuxtConfig({
   // The app shell, appearance, window chrome, SPA mode and the Electron Nitro preset come from
   // the core layer.
@@ -31,7 +33,8 @@ export default defineNuxtConfig({
 
   // The app's own actions, without a plugin (kit ADR 0013): `desktop/main.ts` runs in the main
   // process as "app" and adds a note the assistant reads and, with the user's approval, writes.
+  // Home shows the note, through its channels.
   desktop: {
-    main: { entry: './desktop/main.ts' }
+    main: { entry: './desktop/main.ts', channels: Object.values(NOTE_CHANNELS) }
   }
 })

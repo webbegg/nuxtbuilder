@@ -36,6 +36,8 @@ declare module '#desktop/shell' {
     readonly pages?: readonly { readonly label: string; readonly path: string }[]
     /** The ids of the Settings sections; absent in an older `shell.mjs`. */
     readonly settingsSections?: readonly string[]
+    /** Every plugin's id, so the host knows the app's own pages (ADR 0013); absent in an older `shell.mjs`. */
+    readonly plugins?: readonly string[]
   }
   export default shell
 }

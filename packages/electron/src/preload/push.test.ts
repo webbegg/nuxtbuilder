@@ -38,6 +38,62 @@ function onPushAt(path: string): ReturnType<typeof fakeIpcRenderer> & {
   return { ...fake, onPush, navigate: (to: string) => void (current = to) }
 }
 
+// The app's own main code (`desktop.main`, kit ADR 0013) runs as "app": its channels can be listened
+// on from every page that is not a plugin's, as the main process pushes them there.
+describe("onPush, for the app's own channels", () => {
+  const appAt = (path: string, plugins?: readonly string[]): ReturnType<typeof onPushAt> => {
+    const fake = fakeIpcRenderer()
+    let current = path
+    const onPush = createOnPush(
+      [...CHANNELS, 'plugin:app:changed'],
+      fake.ipcRenderer,
+      () => current,
+      null,
+      plugins
+    )
+    return { ...fake, onPush, navigate: (to: string) => void (current = to) }
+  }
+
+  it.each(['/', '/dashboard', '/settings', '/chat-extra', '/app/x'])(
+    'listens on the app page %s',
+    (path) => {
+      const { onPush, emit } = appAt(path, ['chat', 'notes'])
+      const listener = vi.fn()
+      onPush('plugin:app:changed', listener)
+      emit('plugin:app:changed', 'hi')
+      expect(listener).toHaveBeenCalledExactlyOnceWith('hi')
+    }
+  )
+
+  it.each(['/chat', '/notes/alert'])('refuses on the plugin page %s', (path) => {
+    expect(() => appAt(path, ['chat', 'notes']).onPush('plugin:app:changed', vi.fn())).toThrow(
+      /not allowed on this page/
+    )
+  })
+
+  it("drops a push that arrives once the page shows a plugin's page", () => {
+    const { onPush, emit, navigate } = appAt('/', ['chat'])
+    const listener = vi.fn()
+    onPush('plugin:app:changed', listener)
+    navigate('/chat')
+    emit('plugin:app:changed', 1)
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it("keeps plugins' channels on their own pages", () => {
+    expect(() => appAt('/', ['chat', 'notes']).onPush('plugin:notes:event', vi.fn())).toThrow(
+      /not allowed on this page/
+    )
+  })
+
+  it('allows only /app pages when the plugins are unknown (an older shell.mjs)', () => {
+    expect(() => appAt('/').onPush('plugin:app:changed', vi.fn())).toThrow(
+      /not allowed on this page/
+    )
+    expect(() => appAt('/app').onPush('plugin:app:changed', vi.fn())).not.toThrow()
+  })
+})
+
 describe('onPush', () => {
   it("passes the data pushed on a declared channel of the page's plugin, never the raw IPC event", () => {
     const { onPush, emit } = onPushAt('/chat')

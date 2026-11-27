@@ -22,17 +22,22 @@ an app add its actions directly; we want the same, without a second way to run m
 - **The build fails** when the entry is not a file or a channel is not `plugin:app:<name>`. It
   also fails for a plugin with the id `app`, whether or not the app sets `desktop.main`: the id is
   the app's, so it can add main code later without renaming a plugin.
+- **The app's pushes reach the app's own pages** (decided 2026-11-27). A plugin's pushes reach its
+  pages, `/<id>` and below. The app's pages are every other page of the origin, so every plugin
+  declares its id (the `desktop:plugins` hook, main code or not) and `shell.mjs` lists them. The
+  main process sends an `app` push to every window showing a page that is no plugin's, and the
+  preload lets such a page listen on `plugin:app:*`. Plugin pages never get the app's pushes. An
+  older `shell.mjs`, without the list, keeps the app to `/app` pages.
 - **`main` stays out of `app-config.mjs`.** The host reads the rest of `desktop` as config; the
   entry is built into the main bundle, as a plugin's is.
 
 ## Consequences
 
 - An app adds an action with one file and one config line. `apps/agentic-app/desktop/main.ts` adds
-  a note the assistant reads, and writes with the user's approval.
+  a note the assistant reads, and writes with the user's approval. Home shows it, and a write
+  pushes the new text there at once.
 - The app depends on `@nuxtbuilder/kit`, and on zod when its actions take input, as a plugin does.
-- `push` and `alerts` are scoped to a contribution's own pages, `/<id>` and below. For the app
-  that is `/app`, which its pages rarely use. So the app's main code serves its pages through
-  channels (`handle`), and does not push to them yet. Widening that is a separate decision.
+- `alerts` stay scoped to a contribution's own pages, `/<id>` and below: for the app, `/app`.
 - In a layer, `desktop.main.entry` resolves against the app that builds, not the layer, as Nuxt
   merges `desktop` into one section. A layer that brings main code should be a plugin.
 - The app's main code is not type-checked by the app's `typecheck`, which covers the Nuxt side. The

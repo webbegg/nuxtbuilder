@@ -1,5 +1,8 @@
 import { isPluginPagePath } from '@nuxtbuilder/kit/main'
 
+/** The id the app's own main code runs as (`desktop.main`, kit ADR 0013). */
+const APP_ID = 'app'
+
 /** The slice of a window's `webContents` a push needs. */
 export interface PushTargetLike {
   /** The page's id (Electron's `webContents.id`), unique among open windows. */
@@ -21,6 +24,11 @@ export interface PluginPushOptions {
    * pushes reach the main window on any page of the origin. Absent when no plugin adds a panel.
    */
   assistantPanel?: { pluginId: string; mainWindow: () => PushTargetLike | undefined }
+  /**
+   * Every plugin's id. With it, the pushes of the app's own main code ("app") reach every page of
+   * the origin that is not a plugin's; without it (an older build), only `/app` pages.
+   */
+  plugins?: readonly string[]
 }
 
 export interface PluginPush {
@@ -32,7 +40,8 @@ export interface PluginPush {
  * The host side of the plugin push channel. A plugin's push goes to every window whose
  * page is, at that moment, one of the plugin's own pages (`/<id>` and below) on the Nuxt
  * origin; any other window gets nothing. The one exception is the plugin that fills the
- * assistant panel: the main window gets its pushes on any page of the origin.
+ * assistant panel: the main window gets its pushes on any page of the origin. The app's own main
+ * code ("app") is the other: given `plugins`, its pushes reach every page that is not a plugin's.
  * The channel is not checked here: the main-module
  * context only lets the plugin push on its declared channels. A push that cannot be sent
  * (data that does not survive structured cloning) throws to the plugin, as Electron's
@@ -41,18 +50,21 @@ export interface PluginPush {
 export function createPluginPush({
   origin,
   targets,
-  assistantPanel
+  assistantPanel,
+  plugins
 }: PluginPushOptions): PluginPush {
   return {
     forPlugin: (pluginId) => (channel, data) => {
       const panelWindow =
         assistantPanel?.pluginId === pluginId ? assistantPanel.mainWindow() : undefined
+      const appPages = pluginId === APP_ID && plugins !== undefined
       for (const target of targets()) {
         if (target.isDestroyed()) continue
         const url = target.getURL()
         const reaches =
           showsPluginPage(url, origin, pluginId) ||
-          (target.id === panelWindow?.id && onOrigin(url, origin))
+          (target.id === panelWindow?.id && onOrigin(url, origin)) ||
+          (appPages && showsAppPage(url, origin, plugins))
         if (reaches) target.send(channel, data)
       }
     }
@@ -70,6 +82,13 @@ function onOrigin(url: string, origin: string): boolean {
   } catch {
     return false
   }
+}
+
+/** Whether `url` is a page served by `origin` that is none of `plugins`' pages. */
+function showsAppPage(url: string, origin: string, plugins: readonly string[]): boolean {
+  if (!onOrigin(url, origin)) return false
+  const { pathname } = new URL(url)
+  return !plugins.some((id) => isPluginPagePath(id, pathname))
 }
 
 /** Whether `url` is one of plugin `pluginId`'s pages served by `origin`. */

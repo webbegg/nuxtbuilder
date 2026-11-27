@@ -113,7 +113,7 @@ describe('desktop collector module', () => {
     expect(await read('settings-sections.mjs')).toContain('export default []')
     expect(await read('nav-items.mjs')).toContain('Object.freeze([])')
     expect(await read('assistant-panel.mjs')).toContain('export default null')
-    expect(await read('shell.mjs')).toContain('{"assistantPanel":null,"pages":[],"settingsSections":["general","appearance","integrations","notifications"]}')
+    expect(await read('shell.mjs')).toContain('{"assistantPanel":null,"pages":[],"settingsSections":["general","appearance","integrations","notifications"],"plugins":[]}')
     expect(await read('settings-pages.mjs')).toContain('export default []')
   }, 60_000)
 
@@ -239,6 +239,11 @@ describe('desktop collector module', () => {
       expect(manifest).toContain(`import(${JSON.stringify(notes.entry)})`)
       expect(await read('channels.mjs')).toContain('"plugin:app:ping"')
       expect(await read('app-config.mjs')).toContain('export default Object.freeze({"backgroundMode":true})')
+    }, 60_000)
+
+    it('lists every plugin\'s id in shell.mjs, main code or not', async () => {
+      const read = await generateWith({}, optionsPlugin(join(rootDir, 'main-notes.mjs')), defineDesktopPlugin({ meta: { id: 'notes' } }) as unknown as ReturnType<typeof plugin>)
+      expect(await read('shell.mjs')).toContain('"plugins":["calendar","notes"]')
     }, 60_000)
 
     it('needs no channels', async () => {

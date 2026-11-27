@@ -12,6 +12,9 @@ export interface IpcRendererLike {
 
 export type OnPush = (channel: string, listener: (data: unknown) => void) => () => void
 
+/** The id the app's own main code runs as (`desktop.main`, kit ADR 0013). */
+const APP_ID = 'app'
+
 /** The plugin id of a declared channel (`plugin:<id>:<name>`). */
 const pluginIdOf = (channel: string): string | undefined => /^plugin:([^:]+):/.exec(channel)?.[1]
 
@@ -30,16 +33,26 @@ const pluginIdOf = (channel: string): string | undefined => /^plugin:([^:]+):/.e
  * The exception is `panelPluginId`, the plugin that fills the shell's assistant panel, which
  * sits beside every page: its declared channels can be listened on from any page. (The main
  * process sends them only to the main window, on any page, and to the plugin's own pages.)
+ *
+ * The app's own main code (`desktop.main`, kit ADR 0013) runs as "app". Given `plugins`, every
+ * plugin's id, its channels can be listened on from every page that is not a plugin's, as the
+ * main process pushes them there. Without it (an older build), only from `/app` pages.
  */
 export function createOnPush(
   allowed: readonly string[],
   ipcRenderer: IpcRendererLike,
   pagePath: () => string,
-  panelPluginId: string | null = null
+  panelPluginId: string | null = null,
+  plugins?: readonly string[]
 ): OnPush {
   const channels = new Set<unknown>(allowed)
+  const pluginIds = plugins === undefined ? undefined : [...plugins]
+  const appPage = (path: string): boolean =>
+    pluginIds !== undefined && !pluginIds.some((id) => isPluginPagePath(id, path))
   const reaches = (pluginId: string): boolean =>
-    pluginId === panelPluginId || isPluginPagePath(pluginId, pagePath())
+    pluginId === panelPluginId ||
+    isPluginPagePath(pluginId, pagePath()) ||
+    (pluginId === APP_ID && appPage(pagePath()))
   return (channel, listener) => {
     const pluginId = channels.has(channel) ? pluginIdOf(channel) : undefined
     if (pluginId === undefined) throw new Error(`Channel not allowed: ${String(channel)}`)

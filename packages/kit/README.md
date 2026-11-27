@@ -140,7 +140,8 @@ desktop: { main: { entry: './desktop/main.ts', channels: ['plugin:app:sync'] } }
 
 The module runs as `app`, with the same context: actions `app__<name>`, channels
 `plugin:app:<name>` (none when left out), and its own storage. The build fails when the entry is
-not a file or a plugin has the id `app`. `push` and `alerts` reach only `/app` pages.
+not a file or a plugin has the id `app`. Its `push` reaches every page that is not a plugin's
+(`/<plugin id>` and below), where `onPush` may listen on its channels; `alerts` stay under `/app`.
 
 Every member is required, `devSeed` and `onClockChange` included, so a context built by hand (in
 a test, say) stops compiling when the host adds a member. Start one from

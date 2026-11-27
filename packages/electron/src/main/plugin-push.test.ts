@@ -87,6 +87,51 @@ describe('createPluginPush', () => {
   })
 })
 
+// The app's own main code (`desktop.main`, ADR 0013) runs as "app": its pushes reach every page of
+// the app that is not a plugin's, in any window.
+describe("createPluginPush, for the app's own main code", () => {
+  const withApp = (targets: PushTargetLike[]): ReturnType<typeof createPluginPush> =>
+    createPluginPush({ origin: ORIGIN, targets: () => targets, plugins: ['chat', 'notes'] })
+
+  it.each([
+    `${ORIGIN}/`,
+    `${ORIGIN}/dashboard`,
+    `${ORIGIN}/settings`,
+    `${ORIGIN}/chat-extra`,
+    `${ORIGIN}/app/x`
+  ])('sends its pushes to the app page %s', (url) => {
+    const target = page(url)
+    withApp([target]).forPlugin('app')('plugin:app:changed', 1)
+    expect(target.send).toHaveBeenCalledExactlyOnceWith('plugin:app:changed', 1)
+  })
+
+  it.each([`${ORIGIN}/chat`, `${ORIGIN}/notes/alert`, 'http://127.0.0.1:5000/', 'about:blank', ''])(
+    "never sends them to a plugin's page or off the origin: %s",
+    (url) => {
+      const target = page(url)
+      withApp([target]).forPlugin('app')('plugin:app:changed', 1)
+      expect(target.send).not.toHaveBeenCalled()
+    }
+  )
+
+  it("leaves plugins' pushes scoped to their own pages", () => {
+    const home = page(`${ORIGIN}/`)
+    withApp([home]).forPlugin('notes')('plugin:notes:changed', 1)
+    expect(home.send).not.toHaveBeenCalled()
+  })
+
+  it('reaches only /app pages when the plugins are unknown (an older shell.mjs)', () => {
+    const home = page(`${ORIGIN}/`)
+    const own = page(`${ORIGIN}/app`)
+    createPluginPush({ origin: ORIGIN, targets: () => [home, own] }).forPlugin('app')(
+      'plugin:app:changed',
+      1
+    )
+    expect(home.send).not.toHaveBeenCalled()
+    expect(own.send).toHaveBeenCalledOnce()
+  })
+})
+
 // The shell shows the assistant panel beside every page of the main window, so the plugin that
 // fills it gets its pushes there whatever the page.
 describe('createPluginPush, for the plugin that owns the assistant panel', () => {

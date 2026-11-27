@@ -351,10 +351,12 @@ async function registerIpcHandlers(
   alertWindows = alerts
 
   // Plugin pushes reach only the windows, alert windows included, that show the plugin's pages;
-  // those of the plugin that fills the assistant panel also reach the main window on any page.
+  // those of the plugin that fills the assistant panel also reach the main window on any page, and
+  // those of the app's own main code reach every page that is not a plugin's (ADR 0013).
   const pluginPush = createPluginPush({
     origin: trustedOrigin,
     targets: () => BrowserWindow.getAllWindows().map((window) => window.webContents),
+    ...(desktopShell.plugins !== undefined && { plugins: desktopShell.plugins }),
     ...(desktopShell.assistantPanel !== null && {
       assistantPanel: {
         pluginId: desktopShell.assistantPanel,

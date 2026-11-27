@@ -1,17 +1,36 @@
 <script setup lang="ts">
-// The app's home: what the assistant can do here, with prompts to try.
+import { NOTE_CHANNELS } from '../../desktop/channels'
+
+// The app's home: what the assistant can do here, with prompts to try, and the note the app's own
+// main code keeps (desktop/main.ts): read through its channel, and updated by its push.
 const assistant = useAssistantPanel()
+const desktop = useDesktop()
+const note = ref('')
+
+let stop: (() => void) | undefined
+onMounted(async () => {
+  if (!desktop) return
+  stop = desktop.onPush(NOTE_CHANNELS.changed, (text) => {
+    if (typeof text === 'string') note.value = text
+  })
+  const text = await desktop.invoke(NOTE_CHANNELS.read)
+  if (typeof text === 'string') note.value = text
+})
+onUnmounted(() => stop?.())
 
 const prompts = [
   'What\'s on my task list?',
   'Add three tasks to prepare Friday\'s demo.',
   'Mark the first one done, then show me the done tasks.',
-  'Open Settings at the Claude section.'
+  'Open Settings at the Claude section.',
+  'Write my note: call Ana on Monday.'
 ]
 
 useViewContext().define({
   title: 'Home',
-  describe: () => 'The home page of the agentic app. It suggests prompts: ' + prompts.join(' / ')
+  describe: () =>
+    'The home page of the agentic app. It shows the user\'s note (' + (note.value || 'empty') + ') and suggests prompts: '
+    + prompts.join(' / ')
 })
 
 async function copy(prompt: string): Promise<void> {
@@ -40,7 +59,11 @@ async function copy(prompt: string): Promise<void> {
         </div>
 
         <div class="flex flex-wrap gap-2">
-          <UButton to="/tasks" label="Open the tasks" icon="i-lucide-list-todo" />
+          <UButton
+            to="/tasks"
+            label="Open the tasks"
+            icon="i-lucide-list-todo"
+          />
           <UButton
             v-if="assistant.available"
             label="Open the assistant"
@@ -49,6 +72,19 @@ async function copy(prompt: string): Promise<void> {
             variant="outline"
             @click="assistant.open()"
           />
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <h2 class="font-medium">
+            Your note
+          </h2>
+          <p
+            data-test="app-note"
+            class="rounded-md bg-elevated px-3 py-2 text-sm"
+            :class="{ 'text-muted': !note }"
+          >
+            {{ note || 'No note yet. Ask Claude to write one.' }}
+          </p>
         </div>
 
         <div class="flex flex-col gap-2">

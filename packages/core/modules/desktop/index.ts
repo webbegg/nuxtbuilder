@@ -118,6 +118,14 @@ export default defineNuxtModule<DesktopAppConfig>({
       return pages
     })()
 
+    // Same lazy, memoized collection for every plugin's id.
+    let collectedPlugins: Promise<string[]> | undefined
+    const collectPlugins = () => collectedPlugins ??= (async () => {
+      const ids: string[] = []
+      await nuxt.callHook('desktop:plugins', ids)
+      return ids
+    })()
+
     // Same lazy, memoized collection for the nav items plugins add.
     let collectedNavItems: Promise<DesktopNavItem[]> | undefined
     const collectNavItems = () => collectedNavItems ??= (async () => {
@@ -219,7 +227,8 @@ export default defineNuxtModule<DesktopAppConfig>({
       getContents: async () => renderShell({
         assistantPanel: (await collectPanel())?.id ?? null,
         pages: (await collectNavItems()).map(item => ({ label: item.label, path: item.to })),
-        settingsSections: [...SETTINGS_SECTIONS.map(section => section.id), ...(await collectPages()).map(page => page.id)]
+        settingsSections: [...SETTINGS_SECTIONS.map(section => section.id), ...(await collectPages()).map(page => page.id)],
+        plugins: await collectPlugins()
       })
     })
 
