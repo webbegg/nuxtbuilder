@@ -40,7 +40,42 @@ export interface AppToolResult {
 
 const failure = (text: string): AppToolResult => ({ content: [{ type: 'text', text }], isError: true })
 
-/** `value`, what an action returned, as the model reads it: JSON, cut at `MAX_RESULT_LENGTH`. */
+/**
+ * JSON data `value` with at most `items` entries per list and fields per object, and at most
+ * `chars` characters per text; each cut says so, in its place.
+ */
+function shortened(value: unknown, items: number, chars: number): unknown {
+  if (typeof value === 'string') return value.length > chars ? `${value.slice(0, chars)}…[cut]` : value
+  if (Array.isArray(value)) {
+    const kept = value.slice(0, items).map((item) => shortened(item, items, chars))
+    return value.length > items ? [...kept, `[${value.length - items} more items cut]`] : kept
+  }
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value)
+    const kept = entries.slice(0, items).map(([key, item]) => [key, shortened(item, items, chars)])
+    if (entries.length > items) kept.push(['[cut]', `[${entries.length - items} more fields cut]`])
+    return Object.fromEntries(kept)
+  }
+  return value
+}
+
+/**
+ * `text`, JSON longer than `MAX_RESULT_LENGTH`, made to fit: its lists, objects and texts are
+ * shortened, halving their limits until it fits, so it stays valid JSON.
+ */
+function fitted(text: string): string {
+  const data: unknown = JSON.parse(text)
+  let items = text.length
+  let chars = text.length
+  for (;;) {
+    items = Math.floor(items / 2)
+    chars = Math.floor(chars / 2)
+    const fit = JSON.stringify(shortened(data, items, chars))
+    if (fit.length <= MAX_RESULT_LENGTH || (items === 0 && chars === 0)) return fit
+  }
+}
+
+/** `value`, what an action returned, as the model reads it: JSON, cut to `MAX_RESULT_LENGTH`. */
 export function appToolResult(value: unknown): AppToolResult {
   let text: string
   try {
@@ -49,7 +84,7 @@ export function appToolResult(value: unknown): AppToolResult {
     return failure(`The action returned a result that is not JSON: ${errorMessage(error)}`)
   }
   if (text.length > MAX_RESULT_LENGTH) {
-    text = `${text.slice(0, MAX_RESULT_LENGTH)}\n[The result was cut at ${MAX_RESULT_LENGTH} characters.]`
+    text = `${fitted(text)}\n[The result was longer than ${MAX_RESULT_LENGTH} characters, so long lists and texts were cut.]`
   }
   return { content: [{ type: 'text', text }] }
 }

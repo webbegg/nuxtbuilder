@@ -64,7 +64,37 @@ describe('appToolResult', () => {
   it(`cuts a result longer than ${MAX_RESULT_LENGTH} characters, and says so`, () => {
     const text = appToolResult({ text: 'x'.repeat(MAX_RESULT_LENGTH * 2) }).content[0]!.text
     expect(text.length).toBeLessThan(MAX_RESULT_LENGTH + 200)
-    expect(text).toMatch(/cut at 20000 characters/)
+    expect(text).toMatch(/longer than 20000 characters, so long lists and texts were cut/)
+  })
+
+  /** The JSON part of a cut result, parsed: the text before the note on its last line. */
+  const cutJson = (value: unknown): unknown => {
+    const text = appToolResult(value).content[0]!.text
+    expect(text.length).toBeLessThanOrEqual(MAX_RESULT_LENGTH + 200)
+    const note = text.lastIndexOf('\n[')
+    expect(note).toBeGreaterThan(0)
+    return JSON.parse(text.slice(0, note))
+  }
+
+  it('keeps a cut list valid JSON: its first items, then how many more were cut', () => {
+    const tickets = Array.from({ length: 2000 }, (_, index) => ({ key: `IND-${index}`, summary: 'A ticket summary' }))
+    const cut = cutJson({ source: 'api', tickets }) as { source: string; tickets: unknown[] }
+    expect(cut.source).toBe('api')
+    expect(cut.tickets[0]).toEqual({ key: 'IND-0', summary: 'A ticket summary' })
+    expect(cut.tickets.at(-1)).toMatch(/^\[\d+ more items cut\]$/)
+  })
+
+  it('keeps a cut text valid JSON, cutting the text itself', () => {
+    const cut = cutJson({ text: 'x'.repeat(MAX_RESULT_LENGTH * 2) }) as { text: string }
+    expect(cut.text.startsWith('xxx')).toBe(true)
+    expect(cut.text.endsWith('[cut]')).toBe(true)
+  })
+
+  it('keeps an object with very many fields valid JSON', () => {
+    const fields = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`field${index}`, index]))
+    const cut = cutJson(fields) as Record<string, unknown>
+    expect(cut.field0).toBe(0)
+    expect(Object.values(cut).at(-1)).toMatch(/^\[\d+ more fields cut\]$/)
   })
 
   it('reports a result that is not JSON as a failure', () => {
