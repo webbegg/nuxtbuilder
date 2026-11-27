@@ -105,23 +105,35 @@ export const createJiraMain = ({
     /** Project → its board's columns, read once per connection; none when it has no board. */
     const boards = new Map<string, string[][]>()
 
+    /**
+     * `fetch` that also stops each request when `signal`, the assistant's run, stops. A request
+     * keeps its own timeout too.
+     */
+    const fetchWith = (signal?: AbortSignal): typeof globalThis.fetch =>
+      signal === undefined
+        ? fetch
+        : (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal })
+
     /** A project's board columns; none when it has no board or it cannot be read (then read again next time). */
-    async function boardColumns(current: JiraCredentials, project: string): Promise<string[][]> {
+    async function boardColumns(current: JiraCredentials, project: string, signal?: AbortSignal): Promise<string[][]> {
       const known = boards.get(project)
       if (known) return known
+      const get = fetchWith(signal)
       try {
-        const board = boardIdFrom(await listBoards(fetch, current, project), project)
-        const columns = board === undefined ? [] : boardColumnsFrom(await boardConfiguration(fetch, current, board))
+        const board = boardIdFrom(await listBoards(get, current, project), project)
+        const columns = board === undefined ? [] : boardColumnsFrom(await boardConfiguration(get, current, board))
         boards.set(project, columns)
         return columns
-      } catch {
+      } catch (error) {
+        // A stopped run stops; it answers no tickets in the wrong order.
+        if (signal?.aborted) throw error
         return []
       }
     }
 
-    async function ordered(current: JiraCredentials, tickets: JiraTicket[]): Promise<JiraTicket[]> {
+    async function ordered(current: JiraCredentials, tickets: JiraTicket[], signal?: AbortSignal): Promise<JiraTicket[]> {
       const projects = [...new Set(tickets.map((ticket) => projectOf(ticket.key)))]
-      const columns = await Promise.all(projects.map((project) => boardColumns(current, project)))
+      const columns = await Promise.all(projects.map((project) => boardColumns(current, project, signal)))
       return orderTickets(tickets, new Map(projects.map((project, index) => [project, columns[index]!])))
     }
 
@@ -161,12 +173,12 @@ export const createJiraMain = ({
     })
 
     /** The Atlassian CLI's answer to `args`; `undefined` when it is not installed. */
-    async function cliSearch(args: readonly string[]): Promise<unknown> {
+    async function cliSearch(args: readonly string[], signal?: AbortSignal): Promise<unknown> {
       const program = await acli.find()
       if (program === undefined) return undefined
       let output: string
       try {
-        output = await acli.run(program, [...args])
+        output = await (signal ? acli.run(program, [...args], { signal }) : acli.run(program, [...args]))
       } catch (cause) {
         const reason = errorMessage(cause).split('\n')[0]!.trim()
         throw new Error(
@@ -184,26 +196,28 @@ export const createJiraMain = ({
       return answer
     }
 
-    async function cliTickets(): Promise<JiraTicketList> {
-      const answer = await cliSearch(ACLI_SEARCH_ARGS)
+    async function cliTickets(signal?: AbortSignal): Promise<JiraTicketList> {
+      const answer = await cliSearch(ACLI_SEARCH_ARGS, signal)
       if (answer === undefined) return { source: 'none' }
       // The CLI reads no boards: in progress before to do, in the search's order (latest update first).
       return { source: 'cli', tickets: orderTickets(ticketsFrom(answer), new Map()) }
     }
 
-    async function tickets(): Promise<JiraTicketList> {
+    async function tickets(signal?: AbortSignal): Promise<JiraTicketList> {
       const current = await credentials()
-      if (!current) return cliTickets()
-      return { source: 'api', tickets: await ordered(current, ticketsFrom(await searchOpenTickets(fetch, current))) }
+      if (!current) return cliTickets(signal)
+      const found = ticketsFrom(await searchOpenTickets(fetchWith(signal), current))
+      return { source: 'api', tickets: await ordered(current, found, signal) }
     }
 
     handle(JIRA_CHANNELS.tickets, () => tickets())
 
     // Jira Cloud has no unread state: the comments by others on the user's recently updated open
     // tickets. Reads only; nothing is ever written to Jira. The CLI reads tickets only.
-    async function comments(): Promise<JiraCommentsResult> {
+    async function comments(signal?: AbortSignal): Promise<JiraCommentsResult> {
       const current = await credentials()
       if (!current) return { source: (await acli.find()) === undefined ? 'none' : 'cli', comments: [] }
+      const fetch = fetchWith(signal)
       const accountId = accountIdFrom(await myself(fetch, current))
       if (accountId === undefined) throw new Error('Jira did not say which account the API token belongs to.')
       const tickets = ticketsFrom(await searchTickets(fetch, current, RECENT_OPEN_TICKETS_JQL)).slice(0, MAX_COMMENT_TICKETS)
@@ -212,8 +226,9 @@ export const createJiraMain = ({
         tickets.map(async (ticket) => {
           try {
             return commentsFrom(await listComments(fetch, current, ticket.key), { site: current.site, accountId, ticket, now })
-          } catch {
-            // One ticket's comments failing leaves only that ticket out.
+          } catch (error) {
+            // One ticket's comments failing leaves only that ticket out; a stopped run stops.
+            if (signal?.aborted) throw error
             return []
           }
         })
@@ -232,7 +247,7 @@ export const createJiraMain = ({
           'The open Jira tickets assigned to the user, in board order: key, summary, status, priority, type and URL. `source` says where they came from: the API, the Atlassian CLI, or none when Jira is not set up.',
         input: z.object({}),
         readOnly: true,
-        run: () => tickets()
+        run: (_input, { signal }) => tickets(signal)
       })
     )
     addAction(
@@ -243,7 +258,7 @@ export const createJiraMain = ({
           'The latest comments other people left on the user\'s recently updated open Jira tickets, newest first. Only with an API token set; the CLI reads no comments.',
         input: z.object({}),
         readOnly: true,
-        run: () => comments()
+        run: (_input, { signal }) => comments(signal)
       })
     )
 

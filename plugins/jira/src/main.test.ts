@@ -475,6 +475,73 @@ describe('jira open channel', () => {
 })
 
 describe('jira actions for the assistant', () => {
+  it('hands every request the run\'s signal, so a stopped chat stops the reads', async () => {
+    const jira = fakeJira(['IND-1'], { board: true, comments: { 'IND-1': [jiraComment('1', 1)] } })
+    const { ctx, call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+    jira.mock.mockClear()
+    const run = new AbortController()
+    await ctx.runAction('tickets', {}, { signal: run.signal })
+    await ctx.runAction('comments', {}, { signal: run.signal })
+    expect(jira.mock.mock.calls.length).toBeGreaterThan(2)
+    run.abort()
+    for (const [, init] of jira.mock.mock.calls as unknown as Array<[string, RequestInit]>) expect(init.signal?.aborted).toBe(true)
+  })
+
+  it('keeps each request\'s own timeout next to the run\'s signal', async () => {
+    const timeout = new AbortController()
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal)
+    try {
+      const jira = fakeJira(['IND-1'])
+      const { ctx, call } = await setup({ fetch: jira.fetch })
+      await call('plugin:jira:connect', CONNECT)
+      jira.mock.mockClear()
+      const run = new AbortController()
+      await ctx.runAction('tickets', {}, { signal: run.signal })
+      const sent = (jira.mock.mock.calls[0] as unknown as [string, RequestInit])[1].signal!
+      expect(sent.aborted).toBe(false)
+      timeout.abort()
+      expect(sent.aborted).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  /** A Jira that stops the run, and fails, when `url` matches `stopAt`: a run stopped mid-way. */
+  async function stoppedAt(stopAt: RegExp, options: Parameters<typeof fakeJira>[1]) {
+    const jira = fakeJira(['IND-1'], options)
+    const { ctx, call } = await setup({ fetch: jira.fetch })
+    await call('plugin:jira:connect', CONNECT)
+    const run = new AbortController()
+    const answer = jira.mock.getMockImplementation()!
+    jira.mock.mockImplementation(async (input, init) => {
+      if (stopAt.test(String(input))) {
+        run.abort()
+        throw new DOMException('This operation was aborted', 'AbortError')
+      }
+      return answer(input, init)
+    })
+    return { ctx, signal: run.signal }
+  }
+
+  it('rejects, rather than answering no comments, when the run stops during the comment reads', async () => {
+    const { ctx, signal } = await stoppedAt(/\/comment\?/, { comments: { 'IND-1': [jiraComment('1', 1)] } })
+    await expect(ctx.runAction('comments', {}, { signal })).rejects.toThrow()
+  })
+
+  it('rejects, rather than answering unordered tickets, when the run stops during the board read', async () => {
+    const { ctx, signal } = await stoppedAt(/\/board\?/, { board: true })
+    await expect(ctx.runAction('tickets', {}, { signal })).rejects.toThrow()
+  })
+
+  it('hands the Atlassian CLI the run\'s signal', async () => {
+    const run = vi.fn(async () => '[]')
+    const { ctx } = await setup({ acli: { find: async () => '/opt/homebrew/bin/acli', run } })
+    const { signal } = new AbortController()
+    await ctx.runAction('tickets', {}, { signal })
+    expect((run.mock.calls[0] as unknown[])[2]).toEqual({ signal })
+  })
+
   it('lists the open tickets and the recent comments, read-only, as the channels do', async () => {
     const { ctx, call } = await setup()
     await call('plugin:jira:connect', CONNECT)

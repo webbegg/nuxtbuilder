@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACLI_SEARCH_ARGS, acliCandidates, findAcli } from './acli'
+import { ACLI_SEARCH_ARGS, acliCandidates, findAcli, runProgram } from './acli'
 import { MAX_TICKETS, OPEN_TICKETS_JQL } from './jira'
 
 describe('acliCandidates', () => {
@@ -55,5 +55,23 @@ describe('ACLI_SEARCH_ARGS', () => {
       String(MAX_TICKETS),
       '--json'
     ])
+  })
+})
+
+describe('runProgram', () => {
+  // Node itself as the program, so the test runs on every system.
+  const LONG = ['-e', 'setTimeout(() => {}, 20000)']
+
+  it('kills the program when the signal aborts, so a stopped run stops it', async () => {
+    const controller = new AbortController()
+    const started = Date.now()
+    const running = runProgram(process.execPath, LONG, { signal: controller.signal })
+    setTimeout(() => controller.abort(), 100)
+    await expect(running).rejects.toThrow()
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+
+  it('answers the program\'s output without a signal', async () => {
+    expect(await runProgram(process.execPath, ['-e', 'process.stdout.write("ok")'])).toBe('ok')
   })
 })

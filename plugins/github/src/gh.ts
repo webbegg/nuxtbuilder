@@ -8,7 +8,7 @@ import { posix, win32 } from 'node:path'
 import { MAX_UNREAD, PULL_REQUESTS_QUERY, REPOSITORIES_QUERY } from './github'
 
 /** Runs `file` with `args` and resolves with its standard output; rejects with its error output. */
-export type RunProgram = (file: string, args: string[]) => Promise<string>
+export type RunProgram = (file: string, args: string[], options?: { signal?: AbortSignal }) => Promise<string>
 
 /** Where Homebrew (Apple Silicon, then Intel Macs and Linuxbrew) and MacPorts install programs. */
 const PACKAGE_MANAGER_DIRECTORIES = ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin']
@@ -61,12 +61,13 @@ const isExecutable = (path: string) =>
   )
 
 /** Runs a program without a shell; the rejection's message is its error output, when it has one. */
-export const runProgram: RunProgram = (file, args) =>
+export const runProgram: RunProgram = (file, args, { signal } = {}) =>
   new Promise((resolve, reject) => {
     execFile(
       file,
       args,
-      { maxBuffer: 16 * 1024 * 1024, timeout: RUN_TIMEOUT_MS, windowsHide: true },
+      // An aborted `signal` (the assistant's run was stopped) kills the program.
+      { maxBuffer: 16 * 1024 * 1024, timeout: RUN_TIMEOUT_MS, windowsHide: true, ...(signal && { signal }) },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)
         const output = String(stderr).trim() || String(stdout).trim()

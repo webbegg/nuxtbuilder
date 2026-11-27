@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GH_ARGS, findGh, ghCandidates } from './gh'
+import { GH_ARGS, findGh, ghCandidates, runProgram } from './gh'
 import { PULL_REQUESTS_QUERY } from './github'
 
 describe('ghCandidates', () => {
@@ -33,5 +33,23 @@ describe('findGh', () => {
 describe('GH_ARGS', () => {
   it('runs the pull request query through gh api graphql', () => {
     expect(GH_ARGS).toEqual(['api', 'graphql', '-f', `query=${PULL_REQUESTS_QUERY}`])
+  })
+})
+
+describe('runProgram', () => {
+  // Node itself as the program, so the test runs on every system.
+  const LONG = ['-e', 'setTimeout(() => {}, 20000)']
+
+  it('kills the program when the signal aborts, so a stopped run stops it', async () => {
+    const controller = new AbortController()
+    const started = Date.now()
+    const running = runProgram(process.execPath, LONG, { signal: controller.signal })
+    setTimeout(() => controller.abort(), 100)
+    await expect(running).rejects.toThrow()
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+
+  it('answers the program\'s output without a signal', async () => {
+    expect(await runProgram(process.execPath, ['-e', 'process.stdout.write("ok")'])).toBe('ok')
   })
 })
