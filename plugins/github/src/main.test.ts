@@ -131,6 +131,33 @@ describe('github actions for the assistant', () => {
     for (const call of run.mock.calls) expect((call as unknown[])[2]).toEqual({ signal })
   })
 
+it('rejects, rather than answering without comments, when the run stops during the comment reads', async () => {
+    const notification = {
+      id: '1',
+      unread: true,
+      reason: 'comment',
+      updated_at: '2026-11-06T08:00:00Z',
+      subject: {
+        title: 'Thread 1',
+        url: 'https://api.github.com/repos/acme/web/issues/1',
+        latest_comment_url: 'https://api.github.com/repos/acme/web/issues/comments/7',
+        type: 'Issue'
+      },
+      repository: { full_name: 'acme/web', html_url: 'https://github.com/acme/web' }
+    }
+    const stop = new AbortController()
+    const run = vi.fn(async (_file: string, args: string[]) => {
+      if (args.includes('repos/acme/web/issues/comments/7')) {
+        stop.abort()
+        throw new Error('The operation was aborted')
+      }
+      return JSON.stringify([notification])
+    })
+    const { ctx } = await setup({ run })
+    await expect(ctx.runAction('notifications', {}, { signal: stop.signal })).rejects.toThrow()
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
   it('reads the unread notifications through gh', async () => {
     const run = vi.fn(async () => '[]')
     const { ctx } = await setup({ run })

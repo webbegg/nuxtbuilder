@@ -123,7 +123,9 @@ export const createGithubMain = ({ gh, timers = nodeTimers, log = console }: Git
           try {
             const comment = unreadCommentFrom(await ghJson(ghApiArgs(commentPath), 'read a comment', signal))
             return comment === undefined ? unread : { ...unread, comment }
-          } catch {
+          } catch (error) {
+            // A stopped run stops, rather than answering without the comments.
+            if (signal?.aborted) throw error
             return unread
           }
         })

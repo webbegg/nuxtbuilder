@@ -105,27 +105,35 @@ export const createJiraMain = ({
     /** Project → its board's columns, read once per connection; none when it has no board. */
     const boards = new Map<string, string[][]>()
 
-    /** `fetch` with `signal` on every request: the assistant's run, which stops them when it stops. */
+    /**
+     * `fetch` that also stops each request when `signal`, the assistant's run, stops. A request
+     * keeps its own timeout too.
+     */
     const fetchWith = (signal?: AbortSignal): typeof globalThis.fetch =>
-      signal === undefined ? fetch : (input, init) => fetch(input, { ...init, signal })
+      signal === undefined
+        ? fetch
+        : (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal })
 
     /** A project's board columns; none when it has no board or it cannot be read (then read again next time). */
-    async function boardColumns(current: JiraCredentials, project: string, get = fetch): Promise<string[][]> {
+    async function boardColumns(current: JiraCredentials, project: string, signal?: AbortSignal): Promise<string[][]> {
       const known = boards.get(project)
       if (known) return known
+      const get = fetchWith(signal)
       try {
         const board = boardIdFrom(await listBoards(get, current, project), project)
         const columns = board === undefined ? [] : boardColumnsFrom(await boardConfiguration(get, current, board))
         boards.set(project, columns)
         return columns
-      } catch {
+      } catch (error) {
+        // A stopped run stops; it answers no tickets in the wrong order.
+        if (signal?.aborted) throw error
         return []
       }
     }
 
-    async function ordered(current: JiraCredentials, tickets: JiraTicket[], get = fetch): Promise<JiraTicket[]> {
+    async function ordered(current: JiraCredentials, tickets: JiraTicket[], signal?: AbortSignal): Promise<JiraTicket[]> {
       const projects = [...new Set(tickets.map((ticket) => projectOf(ticket.key)))]
-      const columns = await Promise.all(projects.map((project) => boardColumns(current, project, get)))
+      const columns = await Promise.all(projects.map((project) => boardColumns(current, project, signal)))
       return orderTickets(tickets, new Map(projects.map((project, index) => [project, columns[index]!])))
     }
 
@@ -198,8 +206,8 @@ export const createJiraMain = ({
     async function tickets(signal?: AbortSignal): Promise<JiraTicketList> {
       const current = await credentials()
       if (!current) return cliTickets(signal)
-      const get = fetchWith(signal)
-      return { source: 'api', tickets: await ordered(current, ticketsFrom(await searchOpenTickets(get, current)), get) }
+      const found = ticketsFrom(await searchOpenTickets(fetchWith(signal), current))
+      return { source: 'api', tickets: await ordered(current, found, signal) }
     }
 
     handle(JIRA_CHANNELS.tickets, () => tickets())
@@ -218,8 +226,9 @@ export const createJiraMain = ({
         tickets.map(async (ticket) => {
           try {
             return commentsFrom(await listComments(fetch, current, ticket.key), { site: current.site, accountId, ticket, now })
-          } catch {
-            // One ticket's comments failing leaves only that ticket out.
+          } catch (error) {
+            // One ticket's comments failing leaves only that ticket out; a stopped run stops.
+            if (signal?.aborted) throw error
             return []
           }
         })
