@@ -156,6 +156,30 @@ export function remoteServersFrom(stored: unknown): RemoteServer[] {
   return servers
 }
 
+/** The tool names Settings' read-only field holds: split by commas, spaces or lines, once each. */
+export function readOnlyToolsFromText(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).filter((name) => name !== ''))]
+}
+
+/**
+ * The headers Settings' field holds: one `Name: value` per line, blank lines skipped. Throws for
+ * a line with no name or no value; the error never repeats the line, which may be a secret.
+ */
+export function headersFromText(text: string): Record<string, string> {
+  const headers: Record<string, string> = {}
+  for (const [index, line] of text.split('\n').entries()) {
+    if (line.trim() === '') continue
+    const colon = line.indexOf(':')
+    const name = colon > 0 ? line.slice(0, colon).trim() : ''
+    const value = colon > 0 ? line.slice(colon + 1).trim() : ''
+    if (name === '' || value === '') {
+      throw new Error(`Header line ${index + 1} must read "Name: value".`)
+    }
+    headers[name] = value
+  }
+  return headers
+}
+
 /**
  * `servers` with `server` saved: in place of the one of the same name, or at the end. Throws when
  * that would make more than `MAX_REMOTE_SERVERS`.

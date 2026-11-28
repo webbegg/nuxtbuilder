@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_REMOTE_SERVERS,
   REMOTE_SERVER_CHANNELS,
+  headersFromText,
+  readOnlyToolsFromText,
   remoteServerSaveProblem,
   remoteServersFrom,
   savedRemoteServers,
@@ -77,6 +79,31 @@ describe('a remote server to save', () => {
     expect(remoteServerSaveProblem(save({ readOnlyTools: ['has space'] }))).toMatch(/read-only/)
     expect(remoteServerSaveProblem(save({ readOnlyTools: [3] }))).toMatch(/read-only/)
     expect(remoteServerSaveProblem(save({ readOnlyTools: Array(201).fill('t') }))).toMatch(/read-only/)
+  })
+})
+
+describe('the Settings form of a server', () => {
+  it('reads the read-only tools from names split by commas, spaces or lines, once each', () => {
+    expect(readOnlyToolsFromText('')).toEqual([])
+    expect(readOnlyToolsFromText(' list_issues, get_issue\nlist_issues  search ')).toEqual([
+      'list_issues',
+      'get_issue',
+      'search'
+    ])
+  })
+
+  it('reads the headers from one "Name: value" per line, keeping colons in the value', () => {
+    expect(headersFromText('')).toEqual({})
+    expect(headersFromText(' Authorization: Bearer ak_1:2 \n\nx-api-key:abc')).toEqual({
+      Authorization: 'Bearer ak_1:2',
+      'x-api-key': 'abc'
+    })
+  })
+
+  it('refuses a header line with no name or no value, without repeating it', () => {
+    expect(() => headersFromText('just-a-secret-value')).toThrow(/Name: value/)
+    expect(() => headersFromText('just-a-secret-value')).not.toThrow(/secret/)
+    expect(() => headersFromText('x-key:   ')).toThrow(/Name: value/)
   })
 })
 
