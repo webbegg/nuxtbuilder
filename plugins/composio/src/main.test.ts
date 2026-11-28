@@ -40,25 +40,70 @@ interface FakeOptions {
   execute?: Record<string, unknown>
   /** Sessions Composio no longer knows. */
   goneSessions?: Set<string>
+  /** The keys it accepts, besides `key`. */
+  otherKeys?: string[]
+  /** Held before answering the first session it makes. */
+  holdFirstSession?: Promise<void>
+  /** Execute answers 404, as for a tool Composio does not know. */
+  executeNotFound?: boolean
+  /** Execute answers only once the request is stopped. */
+  hangExecute?: boolean
+  /** The accounts in pages, by cursor, instead of `accounts`. */
+  accountPages?: unknown[][]
 }
 
 /** A Composio backend that accepts `KEY`; every request is recorded. */
-function fakeComposio({ key = KEY, accounts = [account('ca_1', 'linear')], execute, goneSessions = new Set() }: FakeOptions = {}) {
-  const requests: Array<{ method: string; url: URL; body: unknown; init: RequestInit }> = []
+function fakeComposio({
+  key = KEY,
+  accounts = [account('ca_1', 'linear')],
+  execute,
+  goneSessions = new Set(),
+  otherKeys = [],
+  holdFirstSession,
+  executeNotFound = false,
+  hangExecute = false,
+  accountPages
+}: FakeOptions = {}) {
+  const requests: Array<{ method: string; url: URL; body: unknown; init: RequestInit; key: string | null }> = []
+  /** Session id → the key it was made with. */
+  const sessionKeys = new Map<string, string>()
   let sessions = 0
   const fetch = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input))
     const method = init.method ?? 'GET'
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
-    requests.push({ method, url, body, init })
-    if (new Headers(init.headers).get('x-api-key') !== key) {
-      return json({ error: { message: `Invalid API key ${new Headers(init.headers).get('x-api-key')}`, status: 401 } }, 401)
+    const sentKey = new Headers(init.headers).get('x-api-key')
+    requests.push({ method, url, body, init, key: sentKey })
+    const aborted = (): never => {
+      throw new DOMException('The operation was aborted.', 'AbortError')
+    }
+    if (init.signal?.aborted) aborted()
+    if (sentKey !== key && !otherKeys.includes(sentKey ?? '')) {
+      return json({ error: { message: `Invalid API key ${sentKey}`, status: 401 } }, 401)
     }
     const path = url.pathname.replace('/api/v3.1', '')
     const session = /^\/tool_router\/session\/([^/]+)\/(\w+)$/.exec(path)
     if (session && goneSessions.has(session[1]!)) return json({ error: { message: 'Session not found', status: 404 } }, 404)
-    if (method === 'GET' && path === '/connected_accounts') return json({ items: accounts, next_cursor: null })
-    if (method === 'POST' && path === '/tool_router/session') return json({ session_id: `trs_${++sessions}`, mcp: {} }, 201)
+    const sessionInfo = /^\/tool_router\/session\/([^/]+)$/.exec(path)
+    if (method === 'GET' && sessionInfo) {
+      return goneSessions.has(sessionInfo[1]!)
+        ? json({ error: { message: 'Session not found', status: 404 } }, 404)
+        : json({ session_id: sessionInfo[1] })
+    }
+    if (method === 'GET' && path === '/connected_accounts') {
+      if (!accountPages) return json({ items: accounts, next_cursor: null })
+      const page = Number(url.searchParams.get('cursor') ?? '0')
+      return json({ items: accountPages[page], next_cursor: page + 1 < accountPages.length ? String(page + 1) : null })
+    }
+    if (method === 'POST' && path === '/tool_router/session') {
+      const id = `trs_${++sessions}`
+      sessionKeys.set(id, sentKey!)
+      if (sessions === 1 && holdFirstSession) {
+        await Promise.race([holdFirstSession, new Promise((resolve) => init.signal?.addEventListener('abort', resolve))])
+        if (init.signal?.aborted) aborted()
+      }
+      return json({ session_id: id, mcp: {} }, 201)
+    }
     if (method === 'POST' && session?.[2] === 'link') {
       return json({ link_token: 'lt', redirect_url: 'https://connect.composio.dev/link/lk_1', connected_account_id: 'ca_new' }, 201)
     }
@@ -87,12 +132,17 @@ function fakeComposio({ key = KEY, accounts = [account('ca_1', 'linear')], execu
       })
     }
     if (method === 'POST' && session?.[2] === 'execute') {
+      if (executeNotFound) return json({ error: { message: 'Tool not found', status: 404 } }, 404)
+      if (hangExecute) {
+        await new Promise((resolve) => init.signal?.addEventListener('abort', resolve))
+        throw new DOMException('The operation was aborted.', 'AbortError')
+      }
       return json(execute ?? { result_type: 'completed', data: { issues: [{ id: 'LIN-1' }] }, error: null, log_id: 'log_1' })
     }
     if (method === 'DELETE' && path.startsWith('/connected_accounts/')) return json({ success: true })
     return json({ error: { message: 'Not found' } }, 404)
   })
-  return { fetch: fetch as unknown as typeof globalThis.fetch, requests }
+  return { fetch: fetch as unknown as typeof globalThis.fetch, requests, sessionKeys }
 }
 
 async function setup({ fake = fakeComposio(), key }: { fake?: ReturnType<typeof fakeComposio>; key?: string } = {}) {
@@ -173,6 +223,14 @@ describe('the connected accounts', () => {
     expect(s.requests).toHaveLength(0)
   })
 
+  it('are read page by page', async () => {
+    const s = await setup({
+      fake: fakeComposio({ accountPages: [[account('ca_1', 'linear')], [account('ca_2', 'notion')]] }),
+      key: KEY
+    })
+    expect(((await s.call(COMPOSIO_CHANNELS.accounts)) as Array<{ id: string }>).map((a) => a.id)).toEqual(['ca_1', 'ca_2'])
+  })
+
   it('are the user\'s own, without their state', async () => {
     const s = await setup({
       fake: fakeComposio({ accounts: [account('ca_1', 'linear'), account('ca_2', 'notion', { alias: 'work', status: 'INITIATED' })] }),
@@ -221,6 +279,37 @@ describe('the connected accounts', () => {
     const s = await setup({ fake: fakeComposio({ goneSessions: new Set(['trs_1']) }), key: KEY })
     expect(await s.call(COMPOSIO_CHANNELS.connect, 'notion')).toEqual({ accountId: 'ca_new' })
     expect(s.requests.filter((r) => r.url.pathname.endsWith('/tool_router/session'))).toHaveLength(2)
+  })
+
+  it('never use a session made for the key before, even one still being made', async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const fake = fakeComposio({ otherKeys: ['ak_other_key'], holdFirstSession: held })
+    const s = await setup({ fake, key: KEY })
+    const first = s.run('search-tools', { query: 'x' })
+    await vi.waitFor(() => expect(fake.sessionKeys.size).toBe(1))
+    await s.call(COMPOSIO_CHANNELS.setKey, 'ak_other_key')
+    const second = s.run('search-tools', { query: 'y' })
+    release()
+    await Promise.all([first, second])
+    for (const request of s.requests.filter((r) => /\/session\/[^/]+\//.test(r.url.pathname))) {
+      const id = /\/session\/([^/]+)\//.exec(request.url.pathname)![1]!
+      expect(fake.sessionKeys.get(id)).toBe(request.key)
+    }
+    expect(fake.sessionKeys.get(s.storedValues.get('session') as string)).toBe('ak_other_key')
+  })
+
+  it('make a session another call is waiting on even when the first caller stops', async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const s = await setup({ fake: fakeComposio({ holdFirstSession: held }), key: KEY })
+    const stop = new AbortController()
+    const stopped = s.run('search-tools', { query: 'x' }, stop.signal)
+    const waiting = s.call(COMPOSIO_CHANNELS.searchTools, 'y')
+    stop.abort()
+    release()
+    await expect(stopped).rejects.toThrow()
+    await expect(waiting).resolves.toMatchObject({ apps: [{ toolkit: 'linear' }] })
   })
 
   it('make a new session for a new key', async () => {
@@ -328,14 +417,27 @@ describe('the actions', () => {
   })
 
   it('stop their request when the run stops', async () => {
-    const s = await setup({ key: KEY })
+    const s = await setup({ fake: fakeComposio({ hangExecute: true }), key: KEY })
     const stop = new AbortController()
     const running = s.run('run', { tool: 'LINEAR_CREATE_LINEAR_ISSUE', arguments: {} }, stop.signal)
-    await running
-    const signal = s.requests.at(-1)!.init.signal!
-    expect(signal.aborted).toBe(false)
+    await vi.waitFor(() => expect(s.requests.some((r) => r.url.pathname.endsWith('/execute'))).toBe(true))
     stop.abort()
-    expect(signal.aborted).toBe(true)
+    await expect(running).rejects.toThrow(/stopped/)
+  })
+
+  it('never run a tool twice when Composio answers 404 for a session it still knows', async () => {
+    const s = await setup({ fake: fakeComposio({ executeNotFound: true }), key: KEY })
+    await expect(s.run('run', { tool: 'LINEAR_CREATE_LINEAR_ISSUE', arguments: {} })).rejects.toThrow(/Tool not found/)
+    expect(s.requests.filter((r) => r.url.pathname.endsWith('/execute'))).toHaveLength(1)
+    expect(s.requests.filter((r) => r.url.pathname.endsWith('/tool_router/session') && r.method === 'POST')).toHaveLength(1)
+  })
+
+  it('run a tool only as one of the user\'s own accounts', async () => {
+    const s = await setup({ key: KEY })
+    await expect(s.run('run', { tool: 'LINEAR_CREATE_LINEAR_ISSUE', arguments: {}, account: 'ca_someone_else' })).rejects.toThrow(
+      /account/
+    )
+    expect(s.requests.some((r) => r.url.pathname.endsWith('/execute'))).toBe(false)
   })
 
   it('never repeat the key in an error', async () => {

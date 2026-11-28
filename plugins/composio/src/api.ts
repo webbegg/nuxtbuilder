@@ -5,6 +5,15 @@ import { COMPOSIO_API } from './composio'
 /** How long one request may take. */
 export const REQUEST_TIMEOUT_MS = 30_000
 
+/** The longest answer read, in characters; a longer one is refused rather than passed on. */
+export const MAX_RESPONSE_LENGTH = 5_000_000
+
+/** The most pages of connected accounts read. */
+const MAX_ACCOUNT_PAGES = 10
+
+/** The longest part of Composio's error message an error repeats. */
+const MAX_MESSAGE_LENGTH = 500
+
 /** A request Composio answered with an error status. */
 export class ComposioError extends Error {
   constructor(
@@ -28,6 +37,8 @@ export interface ComposioApi {
   check(userId: string, signal?: AbortSignal): Promise<void>
   /** The user's connected accounts, as Composio answers them (`items`). */
   accounts(userId: string, signal?: AbortSignal): Promise<unknown[]>
+  /** Whether Composio still knows the session `id`. */
+  sessionExists(id: string, signal?: AbortSignal): Promise<boolean>
   /** Makes a session for the user; answers its id. */
   createSession(userId: string, signal?: AbortSignal): Promise<string>
   /** Starts connecting `toolkit` in the session; answers the Connect Link and the new account's id. */
@@ -42,19 +53,21 @@ export interface ComposioApi {
   deleteAccount(id: string, signal?: AbortSignal): Promise<void>
 }
 
-const record = (value: unknown): Record<string, unknown> =>
+/** `value` when it is a plain object, else an empty one: for reading Composio's answers. */
+export const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 
 /** The message in a Composio error body, `{ error: { message } }`, if any. */
 function messageOf(body: unknown): string | undefined {
   const error = record(body).error
   const message = typeof error === 'string' ? error : record(error).message
-  return typeof message === 'string' && message.trim() !== '' ? message.trim().slice(0, 500) : undefined
+  return typeof message === 'string' && message.trim() !== '' ? message.trim() : undefined
 }
 
 export function createComposioApi(fetch: typeof globalThis.fetch, key: string): ComposioApi {
-  /** `text` with the key taken out, should Composio ever repeat it. */
-  const redacted = (text: string): string => text.split(key).join('[key]')
+  /** Composio's `message`, with the key taken out should Composio ever repeat it, then cut short. */
+  const said = (message: string | undefined): string =>
+    message === undefined ? '.' : `: ${message.split(key).join('[key]').slice(0, MAX_MESSAGE_LENGTH)}`
 
   async function request(method: string, path: string, { query, body, signal }: Request = {}): Promise<unknown> {
     const url = new URL(`${COMPOSIO_API}${path}`)
@@ -73,9 +86,18 @@ export function createComposioApi(fetch: typeof globalThis.fetch, key: string): 
       if (timeout.aborted) throw new Error('Composio did not answer in time.', { cause })
       throw new Error('Could not reach Composio. Check the network.', { cause })
     }
+    let text: string
+    try {
+      text = await response.text()
+    } catch (cause) {
+      if (signal?.aborted) throw new Error('The Composio request was stopped.', { cause })
+      throw new Error('Composio\'s answer could not be read.', { cause })
+    }
+    // Its answer goes on to a page or the model: a huge one is refused, not passed on.
+    if (text.length > MAX_RESPONSE_LENGTH) throw new ComposioError('Composio\'s answer is too large to use.', response.status)
     let answer: unknown
     try {
-      answer = await response.json()
+      answer = JSON.parse(text)
     } catch {
       answer = undefined
     }
@@ -85,15 +107,9 @@ export function createComposioApi(fetch: typeof globalThis.fetch, key: string): 
     }
     const message = messageOf(answer)
     if (response.status === 403) {
-      throw new ComposioError(
-        redacted(`The Composio key lacks a permission this needs${message ? `: ${message}` : '.'}`),
-        403
-      )
+      throw new ComposioError(`The Composio key lacks a permission this needs${said(message)}`, 403)
     }
-    throw new ComposioError(
-      redacted(`Composio answered ${response.status}${message ? `: ${message}` : '.'}`),
-      response.status
-    )
+    throw new ComposioError(`Composio answered ${response.status}${said(message)}`, response.status)
   }
 
   const items = (answer: unknown): unknown[] => {
@@ -107,7 +123,29 @@ export function createComposioApi(fetch: typeof globalThis.fetch, key: string): 
     },
 
     async accounts(userId, signal) {
-      return items(await request('GET', '/connected_accounts', { query: { user_ids: userId, limit: '100' }, signal }))
+      const found: unknown[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < MAX_ACCOUNT_PAGES; page++) {
+        const answer = await request('GET', '/connected_accounts', {
+          query: { user_ids: userId, limit: '100', ...(cursor !== undefined && { cursor }) },
+          signal
+        })
+        found.push(...items(answer))
+        const next = record(answer).next_cursor
+        if (typeof next !== 'string' || next === '') break
+        cursor = next
+      }
+      return found
+    },
+
+    async sessionExists(id, signal) {
+      try {
+        await request('GET', `/tool_router/session/${encodeURIComponent(id)}`, { signal })
+        return true
+      } catch (error) {
+        if (error instanceof ComposioError && error.status === 404) return false
+        throw error
+      }
     },
 
     async createSession(userId, signal) {

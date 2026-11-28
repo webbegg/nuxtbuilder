@@ -5,7 +5,7 @@ Framework terms (plugin, channel, main module, action) are defined in
 
 - **Composio key**: the user's own Composio project API key, pasted in Settings. Kept in the
   plugin's secrets; never shipped in an app, never answered to a page.
-- **Toolkit**: an app Composio connects, by its slug, such as `linear` or `google_calendar`. The UI
+- **Toolkit**: an app Composio connects, by its slug, such as `linear` or `notion`. The UI
   says "app".
 - **Connected account**: one sign-in to a toolkit, made through a Connect Link and kept by
   Composio. Belongs to this install's user id.

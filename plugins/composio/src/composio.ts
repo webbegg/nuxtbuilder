@@ -77,7 +77,7 @@ const MAX_KEY_LENGTH = 256
 /** The most tools on the read-only list. */
 export const MAX_READ_ONLY_TOOLS = 300
 
-/** A Composio toolkit slug, such as `linear` or `google_calendar`. */
+/** A Composio toolkit slug, such as `linear` or `hacker_news`. */
 export const TOOLKIT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 /** A Composio tool slug, such as `LINEAR_LIST_LINEAR_ISSUES`. */
@@ -97,7 +97,7 @@ export function keyProblem(value: unknown): string | undefined {
 /** Why `value` is not a toolkit to connect, or `undefined`. */
 export function toolkitProblem(value: unknown): string | undefined {
   if (typeof value === 'string' && TOOLKIT_PATTERN.test(value)) return undefined
-  return 'Name the app as Composio does, in lower case, such as linear or google_calendar.'
+  return 'Name the app as Composio does, in lower case, such as linear or notion.'
 }
 
 /** Why `value` is not a read-only list, or `undefined`. */

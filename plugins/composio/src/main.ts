@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { defineAction, defineDesktopMain, type DesktopMainRegister } from '@nuxtbuilder/kit/main'
-import { ComposioError, createComposioApi, type ComposioApi } from './api'
+import { ComposioError, createComposioApi, record, type ComposioApi } from './api'
 import {
   COMPOSIO_CHANNELS,
   MAX_READ_ONLY_TOOLS,
@@ -32,9 +32,6 @@ const READ_ONLY_KEY = 'read-only-tools'
 export const MAX_SEARCH_TOOLS = 10
 
 const refusal = (action: string, reason: string): Error => new Error(`Plugin "composio" cannot ${action}: ${reason}`)
-
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
@@ -93,7 +90,7 @@ export interface ComposioMainDependencies {
  * `secrets`; no channel answers it. Composio's tools reach the assistant through three fixed
  * actions: `search-tools` and `read` only read (`read` runs only the tools on the user's
  * read-only list), and `run` runs any tool, so the user approves each run. Pages get the same
- * search and read, never `run`.
+ * search and read, never `run` (the renderer is the app's own code: it also sets the list).
  */
 export const createComposioMain = ({
   fetch,
@@ -103,16 +100,30 @@ export const createComposioMain = ({
     const connection = async (): Promise<ComposioConnection> =>
       (await secrets.get(KEY_SECRET)) === undefined ? { status: 'none' } : { status: 'connected' }
 
-    /** The API with the saved key; `undefined` without one. */
-    async function savedApi(): Promise<ComposioApi | undefined> {
+    /**
+     * Counts the key changes. A session belongs to the key it was made with: one made, or being
+     * made, before a change is never used or saved after it.
+     */
+    let generation = 0
+
+    /** The API with the saved key, and the key's generation; `undefined` without one. */
+    async function savedApi(): Promise<{ composio: ComposioApi; generation: number } | undefined> {
+      const current = generation
       const key = await secrets.get(KEY_SECRET)
-      return key === undefined ? undefined : createComposioApi(fetch, key)
+      return key === undefined ? undefined : { composio: createComposioApi(fetch, key), generation: current }
     }
 
-    async function api(): Promise<ComposioApi> {
+    async function api(): Promise<{ composio: ComposioApi; generation: number }> {
       const found = await savedApi()
       if (!found) throw new Error('Composio is not set up: add your Composio API key in Settings → Integrations.')
       return found
+    }
+
+    /** Forgets the session; the next call makes one with the key saved then. */
+    async function keyChanged(): Promise<void> {
+      generation++
+      makingSession = undefined
+      await storage.delete(SESSION_KEY)
     }
 
     let makingUserId: Promise<string> | undefined
@@ -128,38 +139,67 @@ export const createComposioMain = ({
         makingUserId = undefined
       }))
 
-    let makingSession: Promise<string> | undefined
-    /** The id of the session for the current key, made when there is none. */
-    async function session(composio: ComposioApi, signal?: AbortSignal): Promise<string> {
+    /** The session being made, and the key generation it is for. */
+    let makingSession: { generation: number; id: Promise<string> } | undefined
+
+    /**
+     * The id of the session for `current`'s key, made when there is none. Making one is shared by
+     * every caller, so it takes no caller's signal: one caller stopping stops no other.
+     */
+    async function session({ composio, generation: made }: { composio: ComposioApi; generation: number }): Promise<string> {
       const saved = await storage.get(SESSION_KEY)
+      if (made !== generation) throw new Error('The Composio key changed; try again.')
       if (typeof saved === 'string' && saved !== '') return saved
-      makingSession ??= (async () => {
-        const made = await composio.createSession(await userId(), signal)
-        await storage.set(SESSION_KEY, made)
-        return made
-      })().finally(() => {
-        makingSession = undefined
-      })
-      return makingSession
+      if (makingSession?.generation !== made) {
+        const id = (async () => {
+          const created = await composio.createSession(await userId())
+          if (generation === made) await storage.set(SESSION_KEY, created)
+          return created
+        })()
+        const pending = { generation: made, id }
+        makingSession = pending
+        void id.then(
+          () => {
+            if (makingSession === pending) makingSession = undefined
+          },
+          () => {
+            if (makingSession === pending) makingSession = undefined
+          }
+        )
+      }
+      return makingSession!.id
     }
 
-    /** `work` in the session; once more in a new session when Composio no longer knows the saved one. */
+    /** `signal`'s stop as an error, if it stopped while waiting on the shared session. */
+    const stillRunning = (signal?: AbortSignal): void => {
+      if (signal?.aborted) throw new Error('The Composio request was stopped.')
+    }
+
+    /**
+     * `work` in the session. When it answers 404 and Composio no longer knows the session, once
+     * more in a new one: the 404 came before any work ran. Any other 404, such as an unknown tool,
+     * is the answer, so an approved run never runs twice.
+     */
     async function inSession<T>(work: (composio: ComposioApi, id: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
-      const composio = await api()
-      const id = await session(composio, signal)
+      const current = await api()
+      const id = await session(current)
+      stillRunning(signal)
       try {
-        return await work(composio, id)
+        return await work(current.composio, id)
       } catch (error) {
         if (!(error instanceof ComposioError) || error.status !== 404) throw error
+        if (await current.composio.sessionExists(id, signal)) throw error
         if ((await storage.get(SESSION_KEY)) === id) await storage.delete(SESSION_KEY)
-        return work(composio, await session(composio, signal))
+        const next = await session(current)
+        stillRunning(signal)
+        return work(current.composio, next)
       }
     }
 
     async function accounts(signal?: AbortSignal): Promise<ComposioAccount[]> {
-      const composio = await savedApi()
-      if (!composio) return []
-      const found = await composio.accounts(await userId(), signal)
+      const current = await savedApi()
+      if (!current) return []
+      const found = await current.composio.accounts(await userId(), signal)
       return found.flatMap((item) => accountFrom(item) ?? [])
     }
 
@@ -183,7 +223,7 @@ export const createComposioMain = ({
       const schemas = record(answer.tool_schemas)
       const missing = slugs.filter((slug) => record(schemas[slug]).input_schema === undefined)
       const fetched = new Map(
-        (await (await api()).tools(missing, signal)).map((item) => [record(item).slug, record(item)] as const)
+        (await (await api()).composio.tools(missing, signal)).map((item) => [record(item).slug, record(item)] as const)
       )
       const listed = new Set(await readOnlyTools())
       const tools = slugs.map((slug): ComposioTool => {
@@ -209,6 +249,10 @@ export const createComposioMain = ({
 
     /** Runs `call` in the session; answers what the tool answered, or throws why it did not run. */
     async function execute(call: ComposioToolCall, signal?: AbortSignal): Promise<unknown> {
+      // Composio scopes a session to its user; this checks it here too, before anything runs.
+      if (call.account !== undefined && !(await accounts(signal)).some((account) => account.id === call.account)) {
+        throw new Error(`The account ${call.account} is not one of the user's connected accounts.`)
+      }
       const body = { tool_slug: call.tool, arguments: call.arguments, ...(call.account !== undefined && { account: call.account }) }
       const answer = await inSession((composio, id) => composio.execute(id, body, signal), signal)
       switch (answer.result_type) {
@@ -244,13 +288,13 @@ export const createComposioMain = ({
       await createComposioApi(fetch, key).check(await userId())
       await secrets.set(KEY_SECRET, key)
       // A session belongs to a key's project.
-      await storage.delete(SESSION_KEY)
+      await keyChanged()
       return connection()
     })
 
     handle(COMPOSIO_CHANNELS.removeKey, async () => {
       await secrets.delete(KEY_SECRET)
-      await storage.delete(SESSION_KEY)
+      await keyChanged()
       return connection()
     })
 
@@ -269,7 +313,7 @@ export const createComposioMain = ({
       if (typeof id !== 'string' || !(await accounts()).some((account) => account.id === id)) {
         throw refusal('disconnect the account', 'that is not one of your connected accounts.')
       }
-      await (await api()).deleteAccount(id)
+      await (await api()).composio.deleteAccount(id)
       return accounts()
     })
 
