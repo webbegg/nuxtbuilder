@@ -170,9 +170,21 @@ export const createComposioMain = ({
       return makingSession!.id
     }
 
-    /** `signal`'s stop as an error, if it stopped while waiting on the shared session. */
-    const stillRunning = (signal?: AbortSignal): void => {
-      if (signal?.aborted) throw new Error('The Composio request was stopped.')
+    /** The shared `session`, or the stop of this caller's `signal`, whichever comes first. */
+    function sessionUntilStopped(
+      current: { composio: ComposioApi; generation: number },
+      signal?: AbortSignal
+    ): Promise<string> {
+      const stopped = (): Error => new Error('The Composio request was stopped.')
+      if (signal?.aborted) return Promise.reject(stopped())
+      if (!signal) return session(current)
+      return new Promise((resolve, reject) => {
+        const onAbort = (): void => reject(stopped())
+        signal.addEventListener('abort', onAbort, { once: true })
+        session(current)
+          .then(resolve, reject)
+          .finally(() => signal.removeEventListener('abort', onAbort))
+      })
     }
 
     /**
@@ -182,17 +194,14 @@ export const createComposioMain = ({
      */
     async function inSession<T>(work: (composio: ComposioApi, id: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
       const current = await api()
-      const id = await session(current)
-      stillRunning(signal)
+      const id = await sessionUntilStopped(current, signal)
       try {
         return await work(current.composio, id)
       } catch (error) {
         if (!(error instanceof ComposioError) || error.status !== 404) throw error
         if (await current.composio.sessionExists(id, signal)) throw error
         if ((await storage.get(SESSION_KEY)) === id) await storage.delete(SESSION_KEY)
-        const next = await session(current)
-        stillRunning(signal)
-        return work(current.composio, next)
+        return work(current.composio, await sessionUntilStopped(current, signal))
       }
     }
 

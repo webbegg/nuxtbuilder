@@ -307,8 +307,9 @@ describe('the connected accounts', () => {
     const stopped = s.run('search-tools', { query: 'x' }, stop.signal)
     const waiting = s.call(COMPOSIO_CHANNELS.searchTools, 'y')
     stop.abort()
+    // The stopped run ends at once, not when the session is made.
+    await expect(stopped).rejects.toThrow(/stopped/)
     release()
-    await expect(stopped).rejects.toThrow()
     await expect(waiting).resolves.toMatchObject({ apps: [{ toolkit: 'linear' }] })
   })
 
