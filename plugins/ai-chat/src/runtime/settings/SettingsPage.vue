@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Registered with `ctx.addSettingsPage` in module.ts (Settings → Claude): the Anthropic API key, with
-// Save, Replace and Remove. It only ever learns whether a key is set: the key typed here goes
-// to the main module once and is never read back (see src/main.ts).
+// Save, Replace and Remove, and the remote MCP servers (`RemoteServersCard`). It only ever learns
+// whether a key is set: the key typed here goes to the main module once and is never read back
+// (see src/main.ts).
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import {
   API_KEY_CHANNELS,
@@ -10,6 +11,7 @@ import {
   loadApiKeyState,
   type ApiKeyState
 } from '../../api-key'
+import RemoteServersCard from './RemoteServersCard.vue'
 
 const desktop = useDesktop()
 const state = ref<ApiKeyState>()
@@ -45,86 +47,90 @@ onMounted(load)
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <span class="font-medium">Anthropic API key</span>
-    </template>
+  <div class="flex flex-col gap-4">
+    <UCard>
+      <template #header>
+        <span class="font-medium">Anthropic API key</span>
+      </template>
 
-    <p
-      v-if="state === 'unavailable'"
-      class="text-sm text-muted"
-    >
-      The API key can only be set in the desktop app.
-    </p>
+      <p
+        v-if="state === 'unavailable'"
+        class="text-sm text-muted"
+      >
+        The API key can only be set in the desktop app.
+      </p>
 
-    <div
-      v-else
-      class="flex flex-col gap-3"
-    >
-      <div class="flex items-center justify-between gap-4">
-        <p
-          v-if="state === 'set'"
-          class="text-sm"
-          data-test="ai-chat-key-set"
+      <div
+        v-else
+        class="flex flex-col gap-3"
+      >
+        <div class="flex items-center justify-between gap-4">
+          <p
+            v-if="state === 'set'"
+            class="text-sm"
+            data-test="ai-chat-key-set"
+          >
+            An API key is set.
+          </p>
+          <p
+            v-else
+            class="text-sm text-muted"
+            data-test="ai-chat-key-missing"
+          >
+            No API key is set. The chat uses your Claude Code login.
+          </p>
+
+          <UButton
+            v-if="state === 'set'"
+            label="Remove"
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            @click="remove"
+          />
+        </div>
+
+        <form
+          class="flex items-center gap-2"
+          @submit.prevent="save"
         >
-          An API key is set.
+          <UInput
+            v-model="draft"
+            type="password"
+            autocomplete="off"
+            :spellcheck="false"
+            :placeholder="state === 'set' ? 'Paste a new key to replace it' : 'sk-ant-...'"
+            aria-label="Anthropic API key"
+            class="flex-1"
+            :disabled="state === undefined"
+          />
+          <UButton
+            type="submit"
+            :label="state === 'set' ? 'Replace' : 'Save'"
+            :loading="busy"
+            :disabled="state === undefined || draft.trim() === ''"
+          />
+        </form>
+
+        <p class="text-xs text-muted">
+          The key is stored encrypted on this device and is only sent to Anthropic.
         </p>
         <p
-          v-else
-          class="text-sm text-muted"
-          data-test="ai-chat-key-missing"
+          class="text-xs text-muted"
+          data-test="ai-chat-history-unencrypted"
         >
-          No API key is set. The chat uses your Claude Code login.
+          Your chat history is saved on this device unencrypted, in the app's data folder.
         </p>
-
-        <UButton
-          v-if="state === 'set'"
-          label="Remove"
-          color="neutral"
-          variant="outline"
-          :disabled="busy"
-          @click="remove"
-        />
       </div>
 
-      <form
-        class="flex items-center gap-2"
-        @submit.prevent="save"
-      >
-        <UInput
-          v-model="draft"
-          type="password"
-          autocomplete="off"
-          :spellcheck="false"
-          :placeholder="state === 'set' ? 'Paste a new key to replace it' : 'sk-ant-...'"
-          aria-label="Anthropic API key"
-          class="flex-1"
-          :disabled="state === undefined"
-        />
-        <UButton
-          type="submit"
-          :label="state === 'set' ? 'Replace' : 'Save'"
-          :loading="busy"
-          :disabled="state === undefined || draft.trim() === ''"
-        />
-      </form>
-
-      <p class="text-xs text-muted">
-        The key is stored encrypted on this device and is only sent to Anthropic.
-      </p>
       <p
-        class="text-xs text-muted"
-        data-test="ai-chat-history-unencrypted"
+        v-if="error"
+        class="mt-2 text-sm text-error"
       >
-        Your chat history is saved on this device unencrypted, in the app's data folder.
+        {{ error }}
       </p>
-    </div>
+    </UCard>
 
-    <p
-      v-if="error"
-      class="mt-2 text-sm text-error"
-    >
-      {{ error }}
-    </p>
-  </UCard>
+    <RemoteServersCard />
+  </div>
 </template>

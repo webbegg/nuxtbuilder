@@ -60,6 +60,11 @@ The user's allow or deny of one action Claude wants to take in a linked chat tha
 doesn't let it take on its own. Stopping a turn denies every pending approval.
 _Avoid_: Permission prompt, confirmation
 
+**Remote server**:
+An MCP server the user added in Settings → Claude, reached over HTTP, such as Composio's. A chat
+with no folder can use its tools; each one asks first unless the user listed it as read-only.
+_Avoid_: Connector, integration (the app's own plugins), MCP config
+
 **Question**:
 A choice Claude puts to the user during a turn, answered or dismissed on a card like an approval.
 _Avoid_: Prompt (what the user writes), poll

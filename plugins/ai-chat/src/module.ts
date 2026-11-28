@@ -1,5 +1,6 @@
 import { defineDesktopPlugin } from '@nuxtbuilder/kit'
 import { API_KEY_CHANNELS } from './api-key'
+import { REMOTE_SERVER_CHANNELS } from './remote-servers'
 import { CHAT_CHANNELS } from './chat'
 import { ASK_CHANNELS } from './ask'
 import { HISTORY_CHANNELS } from './history'
@@ -52,7 +53,8 @@ export default defineDesktopPlugin<AiChatOptions>({
       APPROVAL_CHANNELS,
       MENTION_CHANNELS,
       WORKSPACE_CHANNELS,
-      CHANGES_CHANNELS
+      CHANGES_CHANNELS,
+      REMOTE_SERVER_CHANNELS
     ].flatMap((channels) => Object.values(channels))
   },
 

@@ -161,6 +161,42 @@ chat page, gets them as tools (`app-tools.ts`):
 - A linked chat gets no app server: its tools work on its folder. `plugin:ai-chat:ask` gets none
   either.
 
+### Remote MCP servers
+
+Settings → Claude has a "Remote MCP servers" section (`RemoteServersCard.vue`, kit ADR 0014). The
+user adds servers there, such as Composio's MCP endpoint, and a chat with no folder gets their
+tools next to the app's actions (`remote-tools.ts`):
+
+- Each server has a name (lower-case letters, digits and dashes, not `app`), a streamable HTTP
+  URL (HTTPS, or plain HTTP on `localhost`), a list of read-only tools (names as the SDK writes
+  them: letters, digits, `_` and `-`) and optional headers. At most 20 servers
+  (`remote-servers.ts`).
+- The SDK gets each one as an `http` server under its name, so its tools are
+  `mcp__<name>__<tool>`.
+- A tool runs without asking only when the user put it on its server's read-only list. Any other
+  tool shows the approval card, "Claude wants to use <tool> (<server>)". A server's own
+  `readOnlyHint` is not trusted, since the server sets it. A tool of a server that is not saved is
+  denied.
+- The URL and the header values, such as `Authorization: Bearer …`, are kept in the plugin's
+  encrypted `secrets` (`remote-server-store.ts`), under the server's name: some providers, such
+  as Composio, put a session or a key in the URL. The list in `storage`, and every channel's
+  answer, hold only the URL's origin and the headers' names. Settings never shows a saved URL.
+- Editing a server keeps its URL unless a new one is typed, and its headers unless new ones are
+  typed, *Clear headers* is pressed, or the URL moves to another origin: saved headers are never
+  sent to another host. A server's name cannot change once saved.
+- A turn leaves out a server whose secret cannot be read, lacks a header, or holds a URL on
+  another origin than the list's, rather than call it so. Servers that cannot be read at all
+  never stop the chat.
+- The channels are `plugin:ai-chat:remote-servers` (the list), `plugin:ai-chat:save-remote-server`
+  (a `RemoteServerSave`; without `url` or `headers` the saved ones stay) and
+  `plugin:ai-chat:remove-remote-server` (a name). Every save is checked; an error never repeats
+  the URL or a header's value.
+- A linked chat and `plugin:ai-chat:ask` get no remote server.
+
+What a remote tool sends and answers goes through the server's owner, and the section says so.
+Its answers can hold what other people wrote: like a page's text, they can steer Claude to
+propose a change, which still waits for the user.
+
 The page and the panel share their open chats and one subscription to
 `plugin:ai-chat:event` (`createChatHub`). As the plugin that fills the panel, ai-chat gets its
 pushes on every page of the main window (kit ADR 0008), so a reply keeps streaming wherever the

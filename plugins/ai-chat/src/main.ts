@@ -38,6 +38,8 @@ import { CHANGES_CHANNELS, createTurnSnapshots, diffRequestProblem, type DiffReq
 import { fileDiff } from './checkpoint'
 import { appToolSet } from './app-tools'
 import { commandActions, openActions, uiAction } from './app-actions'
+import { REMOTE_SERVER_CHANNELS, remoteServerSaveProblem, type RemoteServerSave } from './remote-servers'
+import { createRemoteServerStore } from './remote-server-store'
 
 export type { AgentQuery } from './engine'
 
@@ -97,6 +99,23 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       return status()
     })
 
+    // The remote MCP servers of Settings → Claude (kit ADR 0014). Their header values stay in the
+    // secrets: every channel answers the list, which holds only the headers' names.
+    const remoteServers = createRemoteServerStore({ storage, secrets })
+
+    handle(REMOTE_SERVER_CHANNELS.list, () => remoteServers.list())
+
+    handle(REMOTE_SERVER_CHANNELS.save, (_event, server) =>
+      remoteServers.save(
+        accepted<RemoteServerSave>(server, remoteServerSaveProblem(server), 'save the server')
+      )
+    )
+
+    handle(REMOTE_SERVER_CHANNELS.remove, (_event, name) => {
+      if (typeof name !== 'string') throw refusal('remove the server', 'The server name must be text.')
+      return remoteServers.remove(name)
+    })
+
     // Every chat is saved in the plugin's storage (see `chat-history.ts`).
     const history = createChatHistory({ storage, dataDirectory })
 
@@ -122,6 +141,7 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
       approvals,
       readApiKey,
       ...(assistant && { appTools: (signal) => appToolSet(assistant, signal) }),
+      remoteServers: () => remoteServers.connections(),
       emit: (chatId, event) => {
         if (event.type === 'files-changed') turnSnapshots.add(chatId, event.from, event.to)
         push(CHAT_CHANNELS.event, { chatId, event } satisfies ChatPush)

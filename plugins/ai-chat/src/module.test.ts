@@ -108,7 +108,7 @@ describe('ai-chat plugin module', () => {
     expect(hook.mock.calls.map(([name]) => name)).not.toContain('desktop:general-settings-sections')
   })
 
-  it('contributes a main module that exists, with the API key, chat, ask, history, link, approval, mention and branch channels', async () => {
+  it('contributes a main module that exists, with the API key, chat, ask, history, link, approval, mention, branch and remote server channels', async () => {
     await aiChat({}, nuxt)
 
     expect(await collect('desktop:main-contributions')).toEqual([
@@ -139,7 +139,10 @@ describe('ai-chat plugin module', () => {
           'plugin:ai-chat:switch-branch',
           'plugin:ai-chat:create-branch',
           'plugin:ai-chat:set-branch-mode',
-          'plugin:ai-chat:diff'
+          'plugin:ai-chat:diff',
+          'plugin:ai-chat:remote-servers',
+          'plugin:ai-chat:save-remote-server',
+          'plugin:ai-chat:remove-remote-server'
         ],
         // The plugin's options, with their defaults, as the main module gets them.
         options: { page: true, panel: true }

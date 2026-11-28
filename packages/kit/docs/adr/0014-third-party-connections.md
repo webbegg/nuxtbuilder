@@ -32,11 +32,15 @@ outside can steer it to read and to propose, never to change.
   would reach every user's accounts. The user pastes their own key in Settings, as they do with
   their Anthropic key. It is kept with `ctx.secrets` and never reaches a page.
 - **Step 1: ai-chat connects to remote MCP servers.** Settings gets a list of servers, each with a
-  name and an HTTP URL, and optional headers whose values are kept as secrets. ai-chat passes them
+  name and an HTTP URL, and optional headers. The URL and the header values are kept as secrets,
+  since some providers, such as Composio, put a session or a key in the URL; Settings sees only
+  the URL's origin and the headers' names (decided 2026-11-28, after review). ai-chat passes them
   to the SDK's `mcpServers` (`type: 'http'`) next to its `app` server, in chats that are not linked
   to a folder. This works for Composio's MCP endpoint and for any other MCP provider, with no new
   dependency.
   - A server's name follows the channel name rule and may not be `app`.
+  - Saved headers are sent only to the origin they were typed for: a URL moved to another host
+    drops them.
   - Every tool of a remote server goes through `canUseTool` and asks for approval. A server's own
     `readOnlyHint` is not trusted, since the server sets it. A tool runs without a card only when
     the user put it on that server's read-only list in Settings.
