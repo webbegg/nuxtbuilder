@@ -24,6 +24,13 @@ import type { PendingApprovals } from './pending-approvals'
 import { workingFolderOf } from './workspace'
 import { snapshot, turnChanges } from './checkpoint'
 import { APP_SERVER, appToolPermission, type AppToolSet } from './app-tools'
+import { remoteMcpServers, withRemoteTools, type RemoteServerConnection } from './remote-tools'
+
+/** The permission of a chat whose only tools are remote ones: anything else is denied. */
+const noOtherTool: NonNullable<Options['canUseTool']> = async () => ({
+  behavior: 'deny',
+  message: 'This chat can only use the app’s actions and its servers’ tools.'
+})
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
@@ -102,6 +109,11 @@ export interface ChatEngineDependencies {
    * `undefined` when the app has none; left out when the plugin does not fill the assistant panel.
    */
   appTools?: (signal: AbortSignal) => AppToolSet | undefined
+  /**
+   * The remote MCP servers the user added, with their headers, for a turn of a chat with no folder
+   * (kit ADR 0014); none when unset.
+   */
+  remoteServers?: () => Promise<readonly RemoteServerConnection[]>
   /** How long `ask` waits for an answer, in milliseconds; 3 minutes when unset. */
   askDeadlineMs?: number
 }
@@ -134,6 +146,7 @@ export function createChatEngine({
   links,
   approvals,
   appTools = () => undefined,
+  remoteServers = async () => [],
   askDeadlineMs = ASK_DEADLINE_MS
 }: ChatEngineDependencies) {
   /** Where the SDK keeps its local copy of each transcript (`CLAUDE_CONFIG_DIR`). */
@@ -142,8 +155,8 @@ export function createChatEngine({
   /**
    * The SDK options of an unlinked chat: none of Claude Code's tools, and an empty folder of its
    * own as the working directory, so it never runs in the app's working directory. The app's
-   * actions, if any, are its only tools: the read-only ones run, the others wait for the user's
-   * approval through `canUseTool`.
+   * actions and the remote servers' tools, if any, are its only tools: the read-only ones run, the
+   * others wait for the user's approval through `canUseTool`.
    */
   async function unlinkedOptions(
     chatId: string,
@@ -154,16 +167,22 @@ export function createChatEngine({
     const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
+    const remote = await remoteServers()
     const app = appTools(signal)
+    const hasTools = app !== undefined || remote.length > 0
     return {
       cwd,
       tools: [],
-      ...(app && {
-        mcpServers: { [APP_SERVER]: app.server },
+      ...(hasTools && {
+        mcpServers: { ...(app && { [APP_SERVER]: app.server }), ...remoteMcpServers(remote) },
         // No `allowedTools`: an entry there skips `canUseTool` for the whole tool. `canUseTool`
-        // allows the read-only actions itself.
+        // allows the read-only actions and tools itself.
         permissionMode: 'default',
-        canUseTool: appToolPermission(app.actions, ask)
+        canUseTool: withRemoteTools(
+          remote.map((connection) => connection.server),
+          ask,
+          app ? appToolPermission(app.actions, ask) : noOtherTool
+        )
       }),
       env: agentEnvironment(apiKey, configDirectory),
       // Neither the user's nor a folder's Claude settings apply.

@@ -1,0 +1,132 @@
+// The remote MCP server channels of Settings → Claude (kit ADR 0014): header values go to the
+// secrets and never come back; the turns of a chat with no folder get the saved servers.
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
+import { createAiChatMain, type AgentQuery } from './main'
+import type { AgentMessage } from './events'
+import { REMOTE_SERVER_CHANNELS } from './remote-servers'
+
+const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/settings/ai-chat' } }
+const SECRET = 'ak_live_0123456789'
+
+const agent = () =>
+  vi.fn<AgentQuery>(
+    () =>
+      (async function* () {
+        yield { type: 'system', subtype: 'init', session_id: '3f0c3a8e-0000-4000-8000-00000000000d' } as AgentMessage
+        yield { type: 'result', subtype: 'success', is_error: false, result: 'Done' } as AgentMessage
+      })() as unknown as ReturnType<AgentQuery>
+  )
+
+let dataDirectory: string
+
+beforeEach(async () => {
+  dataDirectory = await mkdtemp(join(tmpdir(), 'ai-chat-remote-channels-'))
+})
+
+afterEach(async () => {
+  await rm(dataDirectory, { recursive: true, force: true })
+})
+
+async function setup(storedValues = new Map<string, unknown>(), secretValues = new Map<string, string>()) {
+  const query = agent()
+  const ctx = fakeDesktopMainContext({ dataDirectory }, { pluginId: 'ai-chat', storedValues, secretValues })
+  await createAiChatMain({ query })(ctx)
+  const call = (channel: string, ...args: unknown[]) =>
+    Promise.resolve().then(() => ctx.handlers.get(channel)!(EVENT, ...args))
+  const turnOptions = async () => {
+    await call('plugin:ai-chat:send', { chatId: 'chat-1', prompt: 'Hi' })
+    return vi.mocked(query).mock.calls.at(-1)![0].options
+  }
+  return { ctx, call, turnOptions, storedValues, secretValues }
+}
+
+const LINEAR = {
+  name: 'linear',
+  url: 'https://linear.example.com/mcp',
+  readOnlyTools: ['list_issues'],
+  headers: { authorization: `Bearer ${SECRET}` }
+}
+
+describe('the remote server channels', () => {
+  it('list no servers at first', async () => {
+    const { call } = await setup()
+    expect(await call(REMOTE_SERVER_CHANNELS.list)).toEqual([])
+  })
+
+  it('save a server, answering it with its header names only', async () => {
+    const { call, secretValues } = await setup()
+    const answer = await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    expect(answer).toEqual([
+      { name: 'linear', url: LINEAR.url, readOnlyTools: ['list_issues'], headerNames: ['authorization'] }
+    ])
+    expect(JSON.stringify(answer)).not.toContain(SECRET)
+    expect(JSON.stringify(await call(REMOTE_SERVER_CHANNELS.list))).not.toContain(SECRET)
+    expect([...secretValues.values()].join()).toContain(SECRET)
+  })
+
+  it('keep the stored list free of header values', async () => {
+    const { call, storedValues } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    expect(JSON.stringify([...storedValues.values()])).not.toContain(SECRET)
+  })
+
+  it('keep the saved headers when a save leaves them out', async () => {
+    const { call, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    const answer = await call(REMOTE_SERVER_CHANNELS.save, { name: LINEAR.name, url: LINEAR.url, readOnlyTools: [] })
+    expect(answer).toEqual([expect.objectContaining({ readOnlyTools: [], headerNames: ['authorization'] })])
+    expect((await turnOptions()).mcpServers).toMatchObject({
+      linear: { headers: { authorization: `Bearer ${SECRET}` } }
+    })
+  })
+
+  it('replace the headers when a save gives new ones, and drop them all when it gives none', async () => {
+    const { call, secretValues } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call(REMOTE_SERVER_CHANNELS.save, { ...LINEAR, headers: { 'x-key': 'other' } })
+    expect([...secretValues.values()].join()).not.toContain(SECRET)
+    const answer = await call(REMOTE_SERVER_CHANNELS.save, { ...LINEAR, headers: {} })
+    expect(answer).toEqual([expect.objectContaining({ headerNames: [] })])
+    expect(secretValues.size).toBe(0)
+  })
+
+  it('remove a server and its headers', async () => {
+    const { call, secretValues } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    expect(await call(REMOTE_SERVER_CHANNELS.remove, 'linear')).toEqual([])
+    expect(secretValues.size).toBe(0)
+    expect(await call(REMOTE_SERVER_CHANNELS.remove, 'linear')).toEqual([])
+  })
+
+  it('refuse a malformed server without repeating a header value', async () => {
+    const { call } = await setup()
+    const error = await call(REMOTE_SERVER_CHANNELS.save, { ...LINEAR, headers: { 'x-key': `${SECRET}\n` } }).catch(
+      (cause: unknown) => cause
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).not.toContain(SECRET)
+    await expect(call(REMOTE_SERVER_CHANNELS.save, { ...LINEAR, name: 'app' })).rejects.toThrow(/app/)
+    await expect(call(REMOTE_SERVER_CHANNELS.remove, 42)).rejects.toThrow()
+    expect(await call(REMOTE_SERVER_CHANNELS.list)).toEqual([])
+  })
+})
+
+describe('a turn of a chat with no folder', () => {
+  it('gets each saved server with the headers from the secrets', async () => {
+    const { call, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    expect((await turnOptions()).mcpServers).toEqual({
+      linear: { type: 'http', url: LINEAR.url, headers: { authorization: `Bearer ${SECRET}` } }
+    })
+  })
+
+  it('gets no server whose stored entry is malformed', async () => {
+    const stored = new Map<string, unknown>([['remote-servers', [{ name: 'app', url: 'https://x.example.com' }]]])
+    const { turnOptions } = await setup(stored)
+    expect((await turnOptions()).mcpServers).toBeUndefined()
+  })
+})
