@@ -167,7 +167,8 @@ export function createChatEngine({
     const cwd = chatFolder(dataDirectory, chatId)
     await mkdir(cwd, { recursive: true })
     await mkdir(configDirectory, { recursive: true })
-    const remote = await remoteServers()
+    // Servers that cannot be read never stop a chat that may not need them.
+    const remote = await remoteServers().catch(() => [])
     const app = appTools(signal)
     const hasTools = app !== undefined || remote.length > 0
     return {

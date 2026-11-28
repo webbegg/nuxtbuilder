@@ -33,6 +33,10 @@ describe('a remote tool\'s name', () => {
     expect(remoteToolOf('mcp__my-tools__a__b')).toEqual({ server: 'my-tools', tool: 'a__b' })
   })
 
+  it('is no remote tool with a server name in upper case, which no saved server can have', () => {
+    expect(remoteToolOf('mcp__Linear__list_issues')).toBeUndefined()
+  })
+
   it('is not the app server\'s, nor a built-in tool', () => {
     expect(remoteToolOf('mcp__app__tasks__add')).toBeUndefined()
     expect(remoteToolOf('Bash')).toBeUndefined()
@@ -63,6 +67,13 @@ describe('the permission of a turn with remote servers', () => {
       ...options,
       title: 'Claude wants to use create_issue (linear)'
     })
+  })
+
+  it('asks about a tool whose name only looks like a listed one', async () => {
+    const { ask, canUseTool } = setup([server('linear', { readOnlyTools: ['list_issues'] })])
+    await canUseTool('mcp__linear__list_issues__x', {}, options)
+    await canUseTool('mcp__linear-x__list_issues', {}, options)
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 
   it('does not let one server\'s list allow another server\'s tool', async () => {

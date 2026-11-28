@@ -22,7 +22,10 @@ export interface RemoteServerStore {
   save(server: RemoteServerSave): Promise<RemoteServer[]>
   /** Removes the server named `name` and its header values, if any; answers the list. */
   remove(name: string): Promise<RemoteServer[]>
-  /** Each saved server with its header values, for one turn. */
+  /**
+   * Each saved server with its header values, for one turn. A server whose headers cannot be read
+   * is left out.
+   */
   connections(): Promise<RemoteServerConnection[]>
 }
 
@@ -63,7 +66,11 @@ export function createRemoteServerStore({
       serially(async () => {
         const servers = await list()
         const kept = servers.find((saved) => saved.name === request.name)
-        const headerNames = request.headers ? Object.keys(request.headers) : (kept?.headerNames ?? [])
+        // Saved headers stay only on the origin they were typed for: never sent to another host.
+        const sameOrigin = kept !== undefined && new URL(kept.url).origin === new URL(request.url).origin
+        const dropsKept = kept !== undefined && kept.headerNames.length > 0 && !sameOrigin
+        const headers = request.headers ?? (dropsKept ? {} : undefined)
+        const headerNames = headers ? Object.keys(headers) : (kept?.headerNames ?? [])
         const server: RemoteServer = {
           name: request.name,
           url: request.url,
@@ -72,9 +79,9 @@ export function createRemoteServerStore({
         }
         // Throws, changing nothing, when the list is full.
         const next = savedRemoteServers(servers, server)
-        if (request.headers) {
+        if (headers) {
           if (headerNames.length === 0) await secrets.delete(remoteHeadersSecret(request.name))
-          else await secrets.set(remoteHeadersSecret(request.name), JSON.stringify(request.headers))
+          else await secrets.set(remoteHeadersSecret(request.name), JSON.stringify(headers))
         }
         await storage.set(REMOTE_SERVERS_KEY, next)
         return next
@@ -90,7 +97,7 @@ export function createRemoteServerStore({
 
     async connections() {
       const servers = await list()
-      return Promise.all(
+      const read = await Promise.allSettled(
         servers.map(async (server) => ({
           server,
           headers:
@@ -98,6 +105,14 @@ export function createRemoteServerStore({
               ? {}
               : headersFrom(await secrets.get(remoteHeadersSecret(server.name)), server.headerNames)
         }))
+      )
+      // A server whose headers cannot be read, or are not all there, is left out of the turn:
+      // called without them, it would answer as someone else, or not at all.
+      return read.flatMap((result) =>
+        result.status === 'fulfilled' &&
+        result.value.server.headerNames.every((name) => Object.hasOwn(result.value.headers, name))
+          ? [result.value]
+          : []
       )
     }
   }

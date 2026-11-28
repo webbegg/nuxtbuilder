@@ -78,6 +78,8 @@ describe('a remote server to save', () => {
     expect(remoteServerSaveProblem(save({ readOnlyTools: 'all' }))).toMatch(/read-only/)
     expect(remoteServerSaveProblem(save({ readOnlyTools: ['has space'] }))).toMatch(/read-only/)
     expect(remoteServerSaveProblem(save({ readOnlyTools: [3] }))).toMatch(/read-only/)
+    // The SDK writes a dot in a tool's name as `_`: a name with one would never match.
+    expect(remoteServerSaveProblem(save({ readOnlyTools: ['notes.list'] }))).toMatch(/read-only/)
     expect(remoteServerSaveProblem(save({ readOnlyTools: Array(201).fill('t') }))).toMatch(/read-only/)
   })
 })

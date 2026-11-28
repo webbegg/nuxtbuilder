@@ -41,7 +41,7 @@ async function setup(storedValues = new Map<string, unknown>(), secretValues = n
     await call('plugin:ai-chat:send', { chatId: 'chat-1', prompt: 'Hi' })
     return vi.mocked(query).mock.calls.at(-1)![0].options
   }
-  return { ctx, call, turnOptions, storedValues, secretValues }
+  return { ctx, call, query, turnOptions, storedValues, secretValues }
 }
 
 const LINEAR = {
@@ -94,6 +94,28 @@ describe('the remote server channels', () => {
     expect(secretValues.size).toBe(0)
   })
 
+  it('drop the saved headers when a save moves the server to another origin without new ones', async () => {
+    const { call, secretValues, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    const answer = await call(REMOTE_SERVER_CHANNELS.save, {
+      name: 'linear',
+      url: 'https://elsewhere.example.net/mcp',
+      readOnlyTools: []
+    })
+    expect(answer).toEqual([expect.objectContaining({ url: 'https://elsewhere.example.net/mcp', headerNames: [] })])
+    expect([...secretValues.values()].join()).not.toContain(SECRET)
+    expect(JSON.stringify((await turnOptions()).mcpServers)).not.toContain(SECRET)
+  })
+
+  it('keep the saved headers when a save changes only the path on the same origin', async () => {
+    const { call, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'linear', url: 'https://linear.example.com/v2/mcp', readOnlyTools: [] })
+    expect((await turnOptions()).mcpServers).toMatchObject({
+      linear: { url: 'https://linear.example.com/v2/mcp', headers: { authorization: `Bearer ${SECRET}` } }
+    })
+  })
+
   it('remove a server and its headers', async () => {
     const { call, secretValues } = await setup()
     await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
@@ -124,9 +146,49 @@ describe('a turn of a chat with no folder', () => {
     })
   })
 
+  it('gets no server whose saved headers are gone, rather than calling it without them', async () => {
+    const { call, secretValues, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'open', url: 'https://open.example.com/mcp', readOnlyTools: [] })
+    secretValues.clear()
+    expect(Object.keys((await turnOptions()).mcpServers ?? {})).toEqual(['open'])
+  })
+
+  it('gets the other servers when the headers of one cannot be read', async () => {
+    const { ctx, call, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'open', url: 'https://open.example.com/mcp', readOnlyTools: [] })
+    const get = ctx.secrets.get.bind(ctx.secrets)
+    vi.spyOn(ctx.secrets, 'get').mockImplementation(async (key: string) => {
+      if (key.startsWith('remote-server-headers:')) throw new Error('The keychain is locked.')
+      return get(key)
+    })
+    expect(Object.keys((await turnOptions()).mcpServers ?? {})).toEqual(['open'])
+  })
+
+  it('still runs when the servers cannot be read at all', async () => {
+    const { ctx, turnOptions } = await setup()
+    vi.spyOn(ctx.storage, 'get').mockImplementation(async (key: string) => {
+      if (key === 'remote-servers') throw new Error('The storage file is damaged.')
+      return undefined
+    })
+    expect((await turnOptions()).mcpServers).toBeUndefined()
+  })
+
   it('gets no server whose stored entry is malformed', async () => {
     const stored = new Map<string, unknown>([['remote-servers', [{ name: 'app', url: 'https://x.example.com' }]]])
     const { turnOptions } = await setup(stored)
     expect((await turnOptions()).mcpServers).toBeUndefined()
+  })
+})
+
+describe('an answer for another plugin (ask)', () => {
+  it('never gets the remote servers', async () => {
+    const { call, query } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call('plugin:ai-chat:ask', { system: 'S', prompt: 'P' })
+    const options = vi.mocked(query).mock.calls.at(-1)![0].options
+    expect(options.mcpServers ?? {}).toEqual({})
+    expect(JSON.stringify(options)).not.toContain(SECRET)
   })
 })

@@ -168,8 +168,9 @@ user adds servers there, such as Composio's MCP endpoint, and a chat with no fol
 tools next to the app's actions (`remote-tools.ts`):
 
 - Each server has a name (lower-case letters, digits and dashes, not `app`), a streamable HTTP
-  URL (HTTPS, or plain HTTP on `localhost`), a list of read-only tools and optional headers. At
-  most 20 servers (`remote-servers.ts`).
+  URL (HTTPS, or plain HTTP on `localhost`), a list of read-only tools (names as the SDK writes
+  them: letters, digits, `_` and `-`) and optional headers. At most 20 servers
+  (`remote-servers.ts`).
 - The SDK gets each one as an `http` server under its name, so its tools are
   `mcp__<name>__<tool>`.
 - A tool runs without asking only when the user put it on its server's read-only list. Any other
@@ -179,7 +180,10 @@ tools next to the app's actions (`remote-tools.ts`):
 - Header values, such as `Authorization: Bearer …`, are kept in the plugin's encrypted `secrets`
   (`remote-server-store.ts`), under the server's name. The list in `storage`, and every channel's
   answer, hold only the headers' names. Editing a server keeps its headers unless new ones are
-  typed, or *Clear headers* is pressed. A server's name cannot change once saved.
+  typed, *Clear headers* is pressed, or the URL moves to another origin: saved headers are never
+  sent to another host. A server's name cannot change once saved.
+- A turn leaves out a server whose headers cannot be read or are missing, rather than call it
+  without them. Servers that cannot be read at all never stop the chat.
 - The channels are `plugin:ai-chat:remote-servers` (the list), `plugin:ai-chat:save-remote-server`
   (a `RemoteServerSave`; without `headers` the saved ones stay) and
   `plugin:ai-chat:remove-remote-server` (a name). Every save is checked; an error never repeats a

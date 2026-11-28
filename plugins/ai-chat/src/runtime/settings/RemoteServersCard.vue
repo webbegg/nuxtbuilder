@@ -208,7 +208,7 @@ onMounted(load)
         <UFormField
           label="Headers"
           :help="editedServer && editedServer.headerNames.length > 0
-            ? `Saved: ${editedServer.headerNames.join(', ')}. Leave empty to keep them.`
+            ? `Saved: ${editedServer.headerNames.join(', ')}. Leave empty to keep them; a URL on another host drops them.`
             : 'One “Name: value” per line, such as Authorization: Bearer …'"
         >
           <UTextarea

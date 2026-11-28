@@ -47,7 +47,8 @@ const HEADER_NAME_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 /** Printable ASCII, spaces included, as in `Bearer <token>`. */
 const HEADER_VALUE_PATTERN = /^[\x20-\x7E]{1,4096}$/
 const MAX_READ_ONLY_TOOLS = 200
-const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/
+/** A tool's name as the SDK writes it in `mcp__<server>__<tool>`, where any other character is `_`. */
+const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
 /** Hosts that are this computer, where plain HTTP never leaves the machine. */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
