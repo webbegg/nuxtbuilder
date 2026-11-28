@@ -183,6 +183,9 @@ importers:
       '@nuxtbuilder/plugin-ai-chat':
         specifier: workspace:*
         version: link:../../plugins/ai-chat
+      '@nuxtbuilder/plugin-composio':
+        specifier: workspace:*
+        version: link:../../plugins/composio
       '@nuxtbuilder/plugin-tasks':
         specifier: workspace:*
         version: link:../../plugins/tasks

@@ -13,7 +13,10 @@ export default defineNuxtConfig({
     '@nuxtbuilder/plugin-ai-chat',
     // A task list the user and the assistant both work on: pages, view context, a command, and
     // the actions list, add, complete and remove.
-    '@nuxtbuilder/plugin-tasks'
+    '@nuxtbuilder/plugin-tasks',
+    // Third-party apps through Composio, with the user's own key (kit ADR 0014): Settings →
+    // Integrations, and the actions search-tools, read and run.
+    '@nuxtbuilder/plugin-composio'
   ],
 
   devtools: {

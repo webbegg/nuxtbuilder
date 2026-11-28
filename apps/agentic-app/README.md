@@ -9,6 +9,7 @@ with these plugins:
 | --- | --- |
 | [ai-chat](../../plugins/ai-chat/README.md) | Claude in the assistant panel (⌘J) and on `/ai-chat`. It gets every plugin's actions as tools of a chat with no folder, and adds `open-page` and `open-settings` |
 | [tasks](../../plugins/tasks/README.md) | A task list at `/tasks` and `/tasks/done`, with the actions `list` (read-only), `add`, `complete` and `remove` |
+| [composio](../../plugins/composio/README.md) | Apps such as Linear or Notion through your own Composio key (Settings → Integrations), with the actions `search-tools` and `read` (read-only) and `run` (asks first) |
 
 ## Run it
 
@@ -31,6 +32,9 @@ Open the panel (⌘J) on any page and ask:
 - "Show me the done tasks." Claude runs `ai-chat__open-page` with `/tasks/done`. The page opens as
   a deep link would.
 - "Open Settings at the Claude section." This runs `ai-chat__open-settings`.
+- With a Composio key and Linear connected in Settings → Integrations: "What are my open Linear
+  issues?" Claude runs `composio__search-tools`, then `composio__read` for a tool on your
+  read-only list, or `composio__run`, which shows an approval card with the tool and its input.
 
 Deny a card, and Claude is told you denied it.
 

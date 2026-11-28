@@ -284,7 +284,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
       v-if="error"
       class="mt-2 text-sm text-error"
     >
-      {{ error }}
+      {{ readableError(error) }}
     </p>
   </UCard>
 </template>
