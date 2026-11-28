@@ -258,11 +258,17 @@ export const createComposioMain = ({
 
     /** Runs `call` in the session; answers what the tool answered, or throws why it did not run. */
     async function execute(call: ComposioToolCall, signal?: AbortSignal): Promise<unknown> {
-      // Composio scopes a session to its user; this checks it here too, before anything runs.
-      if (call.account !== undefined && !(await accounts(signal)).some((account) => account.id === call.account)) {
-        throw new Error(`The account ${call.account} is not one of the user's connected accounts.`)
+      let named = false
+      if (call.account !== undefined) {
+        // Composio scopes a session to its user; this checks it here too, before anything runs.
+        const own = await accounts(signal)
+        const chosen = own.find((account) => account.id === call.account)
+        if (!chosen) throw new Error(`The account ${call.account} is not one of the user's connected accounts.`)
+        // With one account for the app, Composio picks it, and it refuses `account` unless the
+        // project has multi-account on: name it only when there is a choice.
+        named = own.filter((account) => account.toolkit === chosen.toolkit).length > 1
       }
-      const body = { tool_slug: call.tool, arguments: call.arguments, ...(call.account !== undefined && { account: call.account }) }
+      const body = { tool_slug: call.tool, arguments: call.arguments, ...(named && { account: call.account }) }
       const answer = await inSession((composio, id) => composio.execute(id, body, signal), signal)
       switch (answer.result_type) {
         case 'completed':

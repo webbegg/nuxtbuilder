@@ -386,11 +386,26 @@ describe('the actions', () => {
     expect(await s.run('read', { tool: 'LINEAR_LIST_LINEAR_ISSUES', arguments: { first: 5 }, account: 'ca_1' })).toEqual({
       issues: [{ id: 'LIN-1' }]
     })
+    // The user's only Linear account: Composio picks it, and refuses `account` unless the
+    // project has multi-account on.
     expect(s.requests.find((r) => r.url.pathname.endsWith('/execute'))!.body).toEqual({
       tool_slug: 'LINEAR_LIST_LINEAR_ISSUES',
-      arguments: { first: 5 },
-      account: 'ca_1'
+      arguments: { first: 5 }
     })
+  })
+
+  it('name the account only when the user has more than one for its app', async () => {
+    const s = await setup({
+      fake: fakeComposio({ accounts: [account('ca_1', 'linear'), account('ca_2', 'linear'), account('ca_3', 'notion')] }),
+      key: KEY
+    })
+    await s.run('run', { tool: 'LINEAR_CREATE_LINEAR_ISSUE', arguments: {}, account: 'ca_2' })
+    await s.run('run', { tool: 'NOTION_CREATE_PAGE', arguments: {}, account: 'ca_3' })
+    const bodies = s.requests.filter((r) => r.url.pathname.endsWith('/execute')).map((r) => r.body)
+    expect(bodies).toEqual([
+      { tool_slug: 'LINEAR_CREATE_LINEAR_ISSUE', arguments: {}, account: 'ca_2' },
+      { tool_slug: 'NOTION_CREATE_PAGE', arguments: {} }
+    ])
   })
 
   it('read refuses any other tool, asking Composio nothing', async () => {

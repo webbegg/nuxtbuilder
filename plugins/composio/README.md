@@ -41,8 +41,10 @@ Plain `fetch` against Composio's REST API v3.1 (`https://backend.composio.dev/ap
   (`POST …/session/{id}/link`), disconnect (`DELETE /connected_accounts/{id}`, only for one of the
   user's own accounts), search (`POST …/session/{id}/search`, then `GET /tools?tool_slugs=…` for
   the schemas it left out) and run (`POST …/session/{id}/execute`; an `account` must be one of the
-  user's own). A request times out after 30 seconds and stops when the assistant's run stops. An
-  answer over 5,000,000 characters is refused. An error never repeats the key, even in part.
+  user's own, and is sent only when the user has more than one account for that app, since
+  Composio refuses it unless the project has multi-account on). A request times out after 30
+  seconds and stops when the assistant's run stops. An answer over 5,000,000 characters is
+  refused. An error never repeats the key, even in part.
 - A connected account's `state`, which can hold credentials, and Composio's user details are never
   answered.
 
