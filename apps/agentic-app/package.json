@@ -30,6 +30,7 @@
     "@nuxtbuilder/electron": "workspace:*",
     "@nuxtbuilder/kit": "workspace:*",
     "@nuxtbuilder/plugin-ai-chat": "workspace:*",
+    "@nuxtbuilder/plugin-composio": "workspace:*",
     "@nuxtbuilder/plugin-tasks": "workspace:*",
     "electron": "^39.2.6",
     "electron-builder": "^26.0.12",

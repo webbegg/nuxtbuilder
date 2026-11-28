@@ -30,7 +30,9 @@ outside can steer it to read and to propose, never to change.
   "connection source" API in the kit waits until a second provider needs it.
 - **Each user brings their own Composio key.** No Composio project key ships inside an app, as it
   would reach every user's accounts. The user pastes their own key in Settings, as they do with
-  their Anthropic key. It is kept with `ctx.secrets` and never reaches a page.
+  their Anthropic key. It is kept with `ctx.secrets` and never reaches a page. It is a project API
+  key from the user's own Composio project, ideally scoped. A user key (`uak_`) is refused, since
+  it reaches every project its owner can (the user chose this on 2026-11-28).
 - **Step 1: ai-chat connects to remote MCP servers.** Settings gets a list of servers, each with a
   name and an HTTP URL, and optional headers. The URL and the header values are kept as secrets,
   since some providers, such as Composio, put a session or a key in the URL; Settings sees only
@@ -54,8 +56,13 @@ outside can steer it to read and to propose, never to change.
     `composio__run` runs one tool, so it always asks for approval, and the card shows the tool and
     its input. `composio__read` (read-only) runs only the tools on the user's read-only list and
     refuses the others.
-  - Its channels give the app's pages the same calls, under the same read-only list.
+  - Its channels give the app's pages the same calls, under the same read-only list, and no
+    `run`. Settings, which sets the list, is a page too: the channels trust the app's own
+    renderer, as every plugin's channels do.
   - It uses one stable user id, made once and kept in the plugin's storage.
+  - It calls Composio's REST API (v3.1) with plain `fetch`, in one Composio session per key, with
+    Composio's own connection tools, code workbench and paid instant accounts turned off. The REST
+    API covers every call the plugin makes, so it needs no SDK (decided while building step 2).
 - **Our own connectors stay.** Google Calendar and GitHub keep their plugins: no third party, no
   per-call cost, and their cached data still shows offline.
 
@@ -70,6 +77,7 @@ outside can steer it to read and to propose, never to change.
 - The user needs a Composio account and pays its plan. That is one more setup step, the same kind
   as the Anthropic key.
 - Composio sources need the network. A failed call shows as a failed tool call in the chat.
-- `@composio/core` becomes a dependency of `plugins/composio` only.
+- `plugins/composio` adds no dependency: no `@composio/core`. It follows Composio's REST API
+  instead, so a change there is ours to follow.
 - Untested before step 2: whether Composio's Gmail connection avoids Google's yearly security
   review for apps that read mail. Until that is known, mail stays out of scope.
