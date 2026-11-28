@@ -5,9 +5,10 @@ import type { CanUseTool, McpHttpServerConfig } from '@anthropic-ai/claude-agent
 import { APP_SERVER } from './app-tools'
 import type { RemoteServer } from './remote-servers'
 
-/** A saved server with the values of its headers, read from the secrets for one turn. */
+/** A saved server with its URL and header values, read from the secrets for one turn. */
 export interface RemoteServerConnection {
   server: RemoteServer
+  url: string
   headers: Record<string, string>
 }
 
@@ -16,11 +17,11 @@ export function remoteMcpServers(
   connections: readonly RemoteServerConnection[]
 ): Record<string, McpHttpServerConfig> {
   return Object.fromEntries(
-    connections.map(({ server, headers }) => [
+    connections.map(({ server, url, headers }) => [
       server.name,
       {
         type: 'http' as const,
-        url: server.url,
+        url,
         ...(Object.keys(headers).length > 0 && { headers: { ...headers } })
       }
     ])

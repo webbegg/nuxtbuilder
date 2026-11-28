@@ -5,7 +5,7 @@ import { remoteMcpServers, remoteToolOf, withRemoteTools } from './remote-tools'
 
 const server = (name: string, extra: Partial<RemoteServer> = {}): RemoteServer => ({
   name,
-  url: `https://${name}.example.com/mcp`,
+  origin: `https://${name}.example.com`,
   readOnlyTools: [],
   headerNames: [],
   ...extra
@@ -17,8 +17,8 @@ describe('the SDK config of the remote servers', () => {
   it('is one HTTP server per saved server, with its headers', () => {
     expect(
       remoteMcpServers([
-        { server: server('linear'), headers: { 'x-key': 'k1' } },
-        { server: server('notion'), headers: {} }
+        { server: server('linear'), url: 'https://linear.example.com/mcp', headers: { 'x-key': 'k1' } },
+        { server: server('notion'), url: 'https://notion.example.com/mcp', headers: {} }
       ])
     ).toEqual({
       linear: { type: 'http', url: 'https://linear.example.com/mcp', headers: { 'x-key': 'k1' } },

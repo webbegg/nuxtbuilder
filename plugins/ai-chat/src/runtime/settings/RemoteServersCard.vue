@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Settings → Claude: the remote MCP servers a chat with no folder may use (kit ADR 0014). A
-// server's header values go to the main module once and are never read back: the list it
-// answers holds only their names (see src/remote-server-store.ts).
+// server's URL and header values go to the main module once and are never read back: the list it
+// answers holds only the URL's origin and the headers' names (see src/remote-server-store.ts).
 import { errorMessage } from '@nuxtbuilder/kit/shared'
 import {
   REMOTE_SERVER_CHANNELS,
@@ -21,6 +21,7 @@ const { run, busy, error } = useAsyncAction()
 const editing = ref<string>()
 const formOpen = ref(false)
 const name = ref('')
+/** A new URL; left empty, an edited server keeps its saved one. */
 const url = ref('')
 const readOnly = ref('')
 /** New header lines; left empty, an edited server keeps its saved headers. */
@@ -40,7 +41,7 @@ async function load(): Promise<void> {
 function openForm(server?: RemoteServer): void {
   editing.value = server?.name
   name.value = server?.name ?? ''
-  url.value = server?.url ?? ''
+  url.value = ''
   readOnly.value = server?.readOnlyTools.join('\n') ?? ''
   headers.value = ''
   formOpen.value = true
@@ -48,6 +49,7 @@ function openForm(server?: RemoteServer): void {
 
 function closeForm(): void {
   formOpen.value = false
+  url.value = ''
   headers.value = ''
 }
 
@@ -58,14 +60,16 @@ const save = (clearHeaders = false) =>
     const typed = headersFromText(headers.value)
     // A new server, or new header lines, sends its headers; otherwise the saved ones stay.
     const sendHeaders = clearHeaders || editing.value === undefined || Object.keys(typed).length > 0
+    const typedUrl = url.value.trim()
     const request: RemoteServerSave = {
       name: name.value.trim(),
-      url: url.value.trim(),
+      ...(typedUrl !== '' && { url: typedUrl }),
       readOnlyTools: readOnlyToolsFromText(readOnly.value),
       ...(sendHeaders && { headers: clearHeaders ? {} : typed })
     }
     const problem = remoteServerSaveProblem(request)
     if (problem !== undefined) throw new Error(problem)
+    if (editing.value === undefined && request.url === undefined) throw new Error('Enter the server URL.')
     servers.value = remoteServersFrom(await desktop.invoke(REMOTE_SERVER_CHANNELS.save, request))
     closeForm()
   })
@@ -127,7 +131,7 @@ onMounted(load)
           <div class="min-w-0">
             <p class="text-sm font-medium">
               {{ server.name }}
-              <span class="font-normal text-muted">· {{ hostOf(server.url) }}</span>
+              <span class="font-normal text-muted">· {{ hostOf(server.origin) }}</span>
             </p>
             <p class="text-xs text-muted">
               {{ server.readOnlyTools.length }} read-only
@@ -184,13 +188,17 @@ onMounted(load)
         </UFormField>
         <UFormField
           label="URL"
-          help="The server's streamable HTTP endpoint. HTTPS, or plain HTTP on this computer."
+          :help="editedServer
+            ? `Saved: ${editedServer.origin}/… Leave empty to keep it; a URL on another host drops the saved headers.`
+            : 'The server\'s streamable HTTP endpoint. HTTPS, or plain HTTP on this computer.'"
         >
+          <!-- The URL may hold a secret: it is never shown again once saved. -->
           <UInput
             v-model="url"
-            type="url"
+            type="password"
+            autocomplete="off"
             :spellcheck="false"
-            placeholder="https://"
+            :placeholder="editedServer ? 'Paste a new URL to replace it' : 'https://'"
             class="w-full"
           />
         </UFormField>
@@ -208,7 +216,7 @@ onMounted(load)
         <UFormField
           label="Headers"
           :help="editedServer && editedServer.headerNames.length > 0
-            ? `Saved: ${editedServer.headerNames.join(', ')}. Leave empty to keep them; a URL on another host drops them.`
+            ? `Saved: ${editedServer.headerNames.join(', ')}. Leave empty to keep them.`
             : 'One “Name: value” per line, such as Authorization: Bearer …'"
         >
           <UTextarea
@@ -220,7 +228,8 @@ onMounted(load)
           />
         </UFormField>
         <p class="text-xs text-muted">
-          Header values are stored encrypted on this device and are only sent to the server.
+          The URL and the header values are stored encrypted on this device and are only sent to
+          the server.
         </p>
         <div class="flex justify-end gap-2">
           <UButton
@@ -242,7 +251,7 @@ onMounted(load)
             type="submit"
             label="Save"
             :loading="busy"
-            :disabled="name.trim() === '' || url.trim() === ''"
+            :disabled="name.trim() === '' || (editing === undefined && url.trim() === '')"
           />
         </div>
       </form>

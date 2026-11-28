@@ -1,7 +1,9 @@
 // The remote MCP servers the user adds in Settings → Claude (kit ADR 0014): what Settings sees, the
 // channels that change them, and the checks on what the renderer sends. Shared by the main module
-// and the renderer, so it stays free of Nuxt and Electron imports. A server's header values are
-// secrets: they go to the main module once and are never read back; only their names are.
+// and the renderer, so it stays free of Nuxt and Electron imports. A server's URL and header values
+// are secrets (some providers, such as Composio, put a session or key in the URL): they go to the
+// main module once and are never read back. Settings sees only the URL's origin and the headers'
+// names.
 
 export const REMOTE_SERVER_CHANNELS = {
   /** Answers the saved `RemoteServer`s. */
@@ -12,22 +14,26 @@ export const REMOTE_SERVER_CHANNELS = {
   remove: 'plugin:ai-chat:remove-remote-server'
 } as const
 
-/** A saved remote MCP server, as storage keeps it and Settings sees it. It never holds a header's value. */
+/** A saved remote MCP server, as storage keeps it and Settings sees it. It never holds a secret. */
 export interface RemoteServer {
   /** Its name in tool names (`mcp__<name>__<tool>`). */
   name: string
-  /** Its streamable HTTP endpoint. */
-  url: string
+  /** The origin of its URL, such as `https://mcp.example.com`; the URL itself is a secret. */
+  origin: string
   /** The tools the user said only read: they run without an approval card. */
   readOnlyTools: string[]
   /** The names of the headers sent with each request; their values are secrets. */
   headerNames: string[]
 }
 
-/** A server as Settings sends it to be saved. Without `headers`, the saved ones are kept. */
+/**
+ * A server as Settings sends it to be saved. Without `url` or `headers`, the saved ones are kept;
+ * a new server needs a `url`.
+ */
 export interface RemoteServerSave {
   name: string
-  url: string
+  /** Its streamable HTTP endpoint. */
+  url?: string
   readOnlyTools: string[]
   headers?: Record<string, string>
 }
@@ -83,6 +89,15 @@ function urlProblem(url: unknown): string | undefined {
   return undefined
 }
 
+/** The origin of a URL that passed `urlProblem`, such as `https://mcp.example.com`. */
+export const originOf = (url: string): string => new URL(url).origin
+
+/** Why `origin` is not the origin of an acceptable URL, or `undefined`. */
+function originProblem(origin: unknown): string | undefined {
+  if (typeof origin !== 'string') return 'The server origin must be text.'
+  return urlProblem(origin) ?? (originOf(origin) === origin ? undefined : 'Not an origin.')
+}
+
 /** Why `tools` is not a read-only list, or `undefined`. */
 function readOnlyProblem(tools: unknown): string | undefined {
   if (
@@ -118,7 +133,7 @@ export function remoteServerSaveProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return 'The server must be an object.'
   return (
     nameProblem(value.name) ??
-    urlProblem(value.url) ??
+    (value.url === undefined ? undefined : urlProblem(value.url)) ??
     readOnlyProblem(value.readOnlyTools) ??
     headersProblem(value.headers)
   )
@@ -129,7 +144,7 @@ function isRemoteServer(value: unknown): value is RemoteServer {
   return (
     isRecord(value) &&
     nameProblem(value.name) === undefined &&
-    urlProblem(value.url) === undefined &&
+    originProblem(value.origin) === undefined &&
     readOnlyProblem(value.readOnlyTools) === undefined &&
     Array.isArray(value.headerNames) &&
     value.headerNames.every((name) => typeof name === 'string' && HEADER_NAME_PATTERN.test(name))
@@ -149,7 +164,7 @@ export function remoteServersFrom(stored: unknown): RemoteServer[] {
     seen.add(value.name)
     servers.push({
       name: value.name,
-      url: value.url,
+      origin: value.origin,
       readOnlyTools: [...value.readOnlyTools],
       headerNames: [...value.headerNames]
     })

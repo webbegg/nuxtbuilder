@@ -19,7 +19,7 @@ const save = (extra: Record<string, unknown> = {}): Record<string, unknown> => (
 
 const server = (name: string, extra: Partial<RemoteServer> = {}): RemoteServer => ({
   name,
-  url: `https://${name}.example.com/mcp`,
+  origin: `https://${name}.example.com`,
   readOnlyTools: [],
   headerNames: [],
   ...extra
@@ -38,6 +38,17 @@ describe('a remote server to save', () => {
     expect(remoteServerSaveProblem(save())).toBeUndefined()
     expect(remoteServerSaveProblem(save({ readOnlyTools: ['LINEAR_LIST_ISSUES'] }))).toBeUndefined()
     expect(remoteServerSaveProblem(save({ headers: { 'x-api-key': 'ak_123 456' } }))).toBeUndefined()
+  })
+
+  it('may leave the URL out, to keep the saved one', () => {
+    expect(remoteServerSaveProblem({ name: 'composio', readOnlyTools: [] })).toBeUndefined()
+    expect(remoteServerSaveProblem({ name: 'composio', url: 7, readOnlyTools: [] })).toMatch(/URL/)
+  })
+
+  it('never repeats the URL, which may hold a secret, in a problem', () => {
+    const url = `https://mcp.example.com/session-secret-${'x'.repeat(2048)}`
+    expect(remoteServerSaveProblem(save({ url }))).not.toContain('session-secret')
+    expect(remoteServerSaveProblem(save({ url: 'ftp://h/session-secret' }))).not.toContain('session-secret')
   })
 
   it('must be an object', () => {
@@ -116,9 +127,11 @@ describe('the saved remote servers', () => {
     expect(
       remoteServersFrom([
         server('linear', { readOnlyTools: ['list'], headerNames: ['x-key'] }),
-        { name: 'app', url: 'https://x.example.com', readOnlyTools: [], headerNames: [] },
-        { name: 'nourl', readOnlyTools: [], headerNames: [] },
-        { ...server('plain'), url: 'http://example.com/mcp' },
+        { name: 'app', origin: 'https://x.example.com', readOnlyTools: [], headerNames: [] },
+        { name: 'noorigin', readOnlyTools: [], headerNames: [] },
+        { name: 'withurl', url: 'https://x.example.com/mcp', readOnlyTools: [], headerNames: [] },
+        { ...server('plain'), origin: 'http://example.com' },
+        { ...server('path'), origin: 'https://x.example.com/mcp' },
         server('linear')
       ])
     ).toEqual([server('linear', { readOnlyTools: ['list'], headerNames: ['x-key'] })])

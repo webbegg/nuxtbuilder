@@ -25,6 +25,6 @@ describe('ai-chat Settings section', () => {
   it('says that remote tools ask first and that their data goes through the server\'s owner', () => {
     expect(serversTemplate).toMatch(/asks you before each tool call/)
     expect(serversTemplate).toMatch(/goes through the server's owner/)
-    expect(serversTemplate).toMatch(/Header values are stored encrypted/)
+    expect(serversTemplate).toMatch(/The URL and the header values are stored encrypted/)
   })
 })

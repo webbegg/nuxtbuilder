@@ -177,17 +177,20 @@ tools next to the app's actions (`remote-tools.ts`):
   tool shows the approval card, "Claude wants to use <tool> (<server>)". A server's own
   `readOnlyHint` is not trusted, since the server sets it. A tool of a server that is not saved is
   denied.
-- Header values, such as `Authorization: Bearer …`, are kept in the plugin's encrypted `secrets`
-  (`remote-server-store.ts`), under the server's name. The list in `storage`, and every channel's
-  answer, hold only the headers' names. Editing a server keeps its headers unless new ones are
+- The URL and the header values, such as `Authorization: Bearer …`, are kept in the plugin's
+  encrypted `secrets` (`remote-server-store.ts`), under the server's name: some providers, such
+  as Composio, put a session or a key in the URL. The list in `storage`, and every channel's
+  answer, hold only the URL's origin and the headers' names. Settings never shows a saved URL.
+- Editing a server keeps its URL unless a new one is typed, and its headers unless new ones are
   typed, *Clear headers* is pressed, or the URL moves to another origin: saved headers are never
   sent to another host. A server's name cannot change once saved.
-- A turn leaves out a server whose headers cannot be read or are missing, rather than call it
-  without them. Servers that cannot be read at all never stop the chat.
+- A turn leaves out a server whose secret cannot be read, lacks a header, or holds a URL on
+  another origin than the list's, rather than call it so. Servers that cannot be read at all
+  never stop the chat.
 - The channels are `plugin:ai-chat:remote-servers` (the list), `plugin:ai-chat:save-remote-server`
-  (a `RemoteServerSave`; without `headers` the saved ones stay) and
-  `plugin:ai-chat:remove-remote-server` (a name). Every save is checked; an error never repeats a
-  header's value.
+  (a `RemoteServerSave`; without `url` or `headers` the saved ones stay) and
+  `plugin:ai-chat:remove-remote-server` (a name). Every save is checked; an error never repeats
+  the URL or a header's value.
 - A linked chat and `plugin:ai-chat:ask` get no remote server.
 
 What a remote tool sends and answers goes through the server's owner, and the section says so.

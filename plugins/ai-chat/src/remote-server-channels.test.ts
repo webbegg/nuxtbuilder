@@ -8,6 +8,7 @@ import { fakeDesktopMainContext } from '@nuxtbuilder/kit/testing'
 import { createAiChatMain, type AgentQuery } from './main'
 import type { AgentMessage } from './events'
 import { REMOTE_SERVER_CHANNELS } from './remote-servers'
+import { remoteServerSecret } from './remote-server-store'
 
 const EVENT = { senderFrame: { url: 'http://127.0.0.1:3000/settings/ai-chat' } }
 const SECRET = 'ak_live_0123456789'
@@ -44,9 +45,12 @@ async function setup(storedValues = new Map<string, unknown>(), secretValues = n
   return { ctx, call, query, turnOptions, storedValues, secretValues }
 }
 
+/** A secret some providers, such as Composio, put in the URL itself. */
+const URL_SECRET = 'sess_0123456789abcdef'
+
 const LINEAR = {
   name: 'linear',
-  url: 'https://linear.example.com/mcp',
+  url: `https://linear.example.com/mcp/${URL_SECRET}`,
   readOnlyTools: ['list_issues'],
   headers: { authorization: `Bearer ${SECRET}` }
 }
@@ -57,21 +61,44 @@ describe('the remote server channels', () => {
     expect(await call(REMOTE_SERVER_CHANNELS.list)).toEqual([])
   })
 
-  it('save a server, answering it with its header names only', async () => {
+  it('save a server, answering it with its origin and header names only', async () => {
     const { call, secretValues } = await setup()
     const answer = await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
     expect(answer).toEqual([
-      { name: 'linear', url: LINEAR.url, readOnlyTools: ['list_issues'], headerNames: ['authorization'] }
+      {
+        name: 'linear',
+        origin: 'https://linear.example.com',
+        readOnlyTools: ['list_issues'],
+        headerNames: ['authorization']
+      }
     ])
-    expect(JSON.stringify(answer)).not.toContain(SECRET)
-    expect(JSON.stringify(await call(REMOTE_SERVER_CHANNELS.list))).not.toContain(SECRET)
-    expect([...secretValues.values()].join()).toContain(SECRET)
+    for (const secret of [SECRET, URL_SECRET]) {
+      expect(JSON.stringify(answer)).not.toContain(secret)
+      expect(JSON.stringify(await call(REMOTE_SERVER_CHANNELS.list))).not.toContain(secret)
+      expect([...secretValues.values()].join()).toContain(secret)
+    }
   })
 
-  it('keep the stored list free of header values', async () => {
+  it('keep the stored list free of the URL and the header values', async () => {
     const { call, storedValues } = await setup()
     await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
     expect(JSON.stringify([...storedValues.values()])).not.toContain(SECRET)
+    expect(JSON.stringify([...storedValues.values()])).not.toContain(URL_SECRET)
+  })
+
+  it('keep the saved URL when a save leaves it out', async () => {
+    const { call, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'linear', readOnlyTools: [] })
+    expect((await turnOptions()).mcpServers).toEqual({
+      linear: { type: 'http', url: LINEAR.url, headers: { authorization: `Bearer ${SECRET}` } }
+    })
+  })
+
+  it('refuse a new server without a URL', async () => {
+    const { call } = await setup()
+    await expect(call(REMOTE_SERVER_CHANNELS.save, { name: 'linear', readOnlyTools: [] })).rejects.toThrow(/URL/)
+    expect(await call(REMOTE_SERVER_CHANNELS.list)).toEqual([])
   })
 
   it('keep the saved headers when a save leaves them out', async () => {
@@ -91,7 +118,8 @@ describe('the remote server channels', () => {
     expect([...secretValues.values()].join()).not.toContain(SECRET)
     const answer = await call(REMOTE_SERVER_CHANNELS.save, { ...LINEAR, headers: {} })
     expect(answer).toEqual([expect.objectContaining({ headerNames: [] })])
-    expect(secretValues.size).toBe(0)
+    expect([...secretValues.values()].join()).not.toContain('other')
+    expect([...secretValues.values()].join()).toContain(URL_SECRET)
   })
 
   it('drop the saved headers when a save moves the server to another origin without new ones', async () => {
@@ -102,7 +130,7 @@ describe('the remote server channels', () => {
       url: 'https://elsewhere.example.net/mcp',
       readOnlyTools: []
     })
-    expect(answer).toEqual([expect.objectContaining({ url: 'https://elsewhere.example.net/mcp', headerNames: [] })])
+    expect(answer).toEqual([expect.objectContaining({ origin: 'https://elsewhere.example.net', headerNames: [] })])
     expect([...secretValues.values()].join()).not.toContain(SECRET)
     expect(JSON.stringify((await turnOptions()).mcpServers)).not.toContain(SECRET)
   })
@@ -150,8 +178,17 @@ describe('a turn of a chat with no folder', () => {
     const { call, secretValues, turnOptions } = await setup()
     await call(REMOTE_SERVER_CHANNELS.save, LINEAR)
     await call(REMOTE_SERVER_CHANNELS.save, { name: 'open', url: 'https://open.example.com/mcp', readOnlyTools: [] })
-    secretValues.clear()
+    secretValues.set(remoteServerSecret('linear'), JSON.stringify({ url: LINEAR.url, headers: {} }))
     expect(Object.keys((await turnOptions()).mcpServers ?? {})).toEqual(['open'])
+  })
+
+  it('gets no server whose saved URL is gone, or is on another origin than the one shown', async () => {
+    const { call, secretValues, turnOptions } = await setup()
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'gone', url: 'https://gone.example.com/mcp', readOnlyTools: [] })
+    await call(REMOTE_SERVER_CHANNELS.save, { name: 'moved', url: 'https://moved.example.com/mcp', readOnlyTools: [] })
+    secretValues.delete(remoteServerSecret('gone'))
+    secretValues.set(remoteServerSecret('moved'), JSON.stringify({ url: 'https://other.example.net/mcp', headers: {} }))
+    expect((await turnOptions()).mcpServers).toBeUndefined()
   })
 
   it('gets the other servers when the headers of one cannot be read', async () => {
@@ -160,7 +197,7 @@ describe('a turn of a chat with no folder', () => {
     await call(REMOTE_SERVER_CHANNELS.save, { name: 'open', url: 'https://open.example.com/mcp', readOnlyTools: [] })
     const get = ctx.secrets.get.bind(ctx.secrets)
     vi.spyOn(ctx.secrets, 'get').mockImplementation(async (key: string) => {
-      if (key.startsWith('remote-server-headers:')) throw new Error('The keychain is locked.')
+      if (key === remoteServerSecret('linear')) throw new Error('The keychain is locked.')
       return get(key)
     })
     expect(Object.keys((await turnOptions()).mcpServers ?? {})).toEqual(['open'])
@@ -190,5 +227,6 @@ describe('an answer for another plugin (ask)', () => {
     const options = vi.mocked(query).mock.calls.at(-1)![0].options
     expect(options.mcpServers ?? {}).toEqual({})
     expect(JSON.stringify(options)).not.toContain(SECRET)
+    expect(JSON.stringify(options)).not.toContain(URL_SECRET)
   })
 })

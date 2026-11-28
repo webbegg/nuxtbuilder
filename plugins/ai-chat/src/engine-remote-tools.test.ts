@@ -26,10 +26,11 @@ afterEach(async () => {
 const LINEAR: RemoteServerConnection = {
   server: {
     name: 'linear',
-    url: 'https://linear.example.com/mcp',
+    origin: 'https://linear.example.com',
     readOnlyTools: ['list_issues'],
     headerNames: ['x-key']
   },
+  url: 'https://linear.example.com/mcp',
   headers: { 'x-key': 'secret-1' }
 }
 
