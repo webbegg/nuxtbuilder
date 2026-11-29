@@ -67,6 +67,10 @@ export interface StartupDeps {
   sendMenuAction: (action: MenuAction) => void
   /** Shows and focuses the main window; `false` when there is none to show. */
   focusMainWindow: () => boolean
+  /** Whether the main window is open, visible and has focus. */
+  isMainWindowFocused: () => boolean
+  /** Closes the main window, if there is one. */
+  closeMainWindow: () => void
   /** One running copy per app (Electron's single-instance lock). */
   singleInstance: { requestLock(): boolean }
   /**
@@ -289,10 +293,18 @@ export async function startMain(deps: StartupDeps): Promise<void> {
   if (usesDock) deps.onMainWindowClosed(() => deps.dock.hide())
 
   if (background) {
+    // `toggle-window`: a left click opens the main window, or closes it when it has focus.
+    // Linux trays often report no clicks at all, so there the menu stays on every click.
+    const toggles = deps.desktop.tray?.leftClick === 'toggle-window' && deps.platform !== 'linux'
+    const toggleMainWindow = (): void => {
+      if (deps.isMainWindowFocused()) deps.closeMainWindow()
+      else openMainWindow()
+    }
     const tray = deps.tray.create({
       icon: deps.desktop.tray?.icon,
       tooltip: deps.desktop.tray?.tooltip,
-      template: deps.platform === 'darwin' && deps.desktop.tray?.icon !== undefined
+      template: deps.platform === 'darwin' && deps.desktop.tray?.icon !== undefined,
+      ...(toggles ? { onClick: toggleMainWindow } : {})
     })
     // Host items first, then each plugin's group; re-rendered whenever a plugin changes its items.
     const renderTray = (): void =>

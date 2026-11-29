@@ -164,6 +164,12 @@ export interface DesktopAppConfig {
     icon?: string
     /** Tooltip shown when hovering the tray icon. */
     tooltip?: string
+    /**
+     * What a left click on the tray icon does. `'menu'` (the default) opens the tray menu.
+     * `'toggle-window'` opens the main window, or closes it when it has focus; a right click
+     * then opens the menu. On Linux every click opens the menu: tray clicks are unreliable there.
+     */
+    leftClick?: 'menu' | 'toggle-window'
   }
   /**
    * Tell the user of a newer release: the packaged app checks the latest published release of

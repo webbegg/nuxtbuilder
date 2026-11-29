@@ -79,6 +79,8 @@ interface SetupOptions {
   lockGranted?: boolean
   /** Whether a main window exists for `focusMainWindow` to show. */
   mainWindowOpen?: boolean
+  /** Whether the main window is open and has focus (`isMainWindowFocused`). */
+  mainWindowFocused?: boolean
   /** Plugin main modules, registered for real by the fake `registerIpc`. */
   plugins?: PluginContribution[]
   /** The arguments the app was launched with (Windows and Linux pass a deep link there). */
@@ -116,6 +118,7 @@ function setup(options: SetupOptions = {}): Ctx {
     platform = 'linux',
     lockGranted = true,
     mainWindowOpen = false,
+    mainWindowFocused = false,
     plugins = [],
     launchArgs = ['/app'],
     earlyOpenUrls = []
@@ -210,6 +213,8 @@ function setup(options: SetupOptions = {}): Ctx {
       calls.push('focusMainWindow')
       return mainWindowOpen
     }),
+    isMainWindowFocused: vi.fn(() => mainWindowFocused),
+    closeMainWindow: vi.fn(() => calls.push('closeMainWindow')),
     singleInstance: {
       requestLock: vi.fn(() => {
         calls.push('requestLock')
@@ -817,6 +822,57 @@ describe('startup: tray', () => {
   it('elsewhere, renders the declared icon as is', async () => {
     const ctx = await started({ desktop: BACKGROUND, platform: 'win32' })
     expect(ctx.trays[0].options.template).toBe(false)
+  })
+
+  it('by default, a left click opens the menu (no click handler)', async () => {
+    const ctx = await started({ desktop: BACKGROUND, platform: 'darwin' })
+    expect(ctx.trays[0].options.onClick).toBeUndefined()
+  })
+
+  const TOGGLE: DesktopAppConfig = {
+    ...BACKGROUND,
+    tray: { ...BACKGROUND.tray, leftClick: 'toggle-window' }
+  }
+
+  it.each(['darwin', 'win32'] as const)(
+    'with leftClick toggle-window on %s, a left click with no window open creates the main window',
+    async (platform) => {
+      const ctx = await started({ desktop: TOGGLE, platform, mainWindowOpen: false })
+      ctx.trays[0].options.onClick?.()
+      expect(ctx.deps.createWindow).toHaveBeenCalledOnce()
+      expect(ctx.deps.closeMainWindow).not.toHaveBeenCalled()
+    }
+  )
+
+  it('with leftClick toggle-window, a left click brings an open window that lost focus to the front', async () => {
+    const ctx = await started({ desktop: TOGGLE, platform: 'darwin', mainWindowOpen: true })
+    ctx.trays[0].options.onClick?.()
+    expect(ctx.deps.focusMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.dock.show).toHaveBeenCalledOnce()
+    expect(ctx.deps.closeMainWindow).not.toHaveBeenCalled()
+  })
+
+  it('with leftClick toggle-window, a left click closes the main window when it has focus', async () => {
+    const ctx = await started({
+      desktop: TOGGLE,
+      platform: 'darwin',
+      mainWindowOpen: true,
+      mainWindowFocused: true
+    })
+    ctx.trays[0].options.onClick?.()
+    expect(ctx.deps.closeMainWindow).toHaveBeenCalledOnce()
+    expect(ctx.deps.focusMainWindow).not.toHaveBeenCalled()
+    expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+  })
+
+  it('with leftClick toggle-window, still offers the menu (for a right click)', async () => {
+    const ctx = await started({ desktop: TOGGLE, platform: 'darwin' })
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit'])
+  })
+
+  it('with leftClick toggle-window on Linux, keeps the menu on every click (tray clicks are unreliable there)', async () => {
+    const ctx = await started({ desktop: TOGGLE, platform: 'linux' })
+    expect(ctx.trays[0].options.onClick).toBeUndefined()
   })
 
   it('without a declared icon, asks for the framework icon, never as a template', async () => {
