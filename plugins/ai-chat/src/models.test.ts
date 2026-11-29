@@ -1,6 +1,7 @@
 // Ported from cclient's `src/main/models.test.js` and `src/renderer/src/chat/modelSettings.test.js`.
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_MODEL_OPTIONS,
   EFFORT_LABELS,
   modelOptions,
   modelSettingsProblem,
@@ -75,6 +76,48 @@ describe('modelOptions', () => {
   it('without a selection or a model list it keeps the previous defaults', () => {
     expect(modelOptions(MODELS, undefined)).toEqual({ thinking: ADAPTIVE })
     expect(modelOptions([], { model: 'opus', effort: 'high' })).toEqual({ thinking: ADAPTIVE })
+  })
+})
+
+// The listing as the CLI gives it today: Haiku 5.5 under its `haiku` alias, after costlier ones.
+const WITH_HAIKU = toModelList([
+  ...SDK_MODELS,
+  {
+    value: 'haiku',
+    displayName: 'Haiku 5.5',
+    description: 'Fastest for quick answers',
+    supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    supportsAdaptiveThinking: true
+  }
+] as never)
+
+describe('the default pick: Haiku 5.5 at medium effort', () => {
+  it('runs a turn with no pick, or an unlisted one, on Haiku at medium effort', () => {
+    const haiku = { model: 'haiku', effort: 'medium', thinking: ADAPTIVE }
+    expect(modelOptions(WITH_HAIKU, undefined)).toEqual(haiku)
+    expect(modelOptions(WITH_HAIKU, { model: 'gone', effort: 'max' })).toEqual(haiku)
+  })
+
+  it('still runs a listed pick as picked', () => {
+    expect(modelOptions(WITH_HAIKU, { model: 'default', effort: 'high' })).toEqual({
+      model: 'default',
+      effort: 'high',
+      thinking: ADAPTIVE
+    })
+  })
+
+  it('shows Haiku at medium effort when nothing listed was saved', () => {
+    const haiku = { model: 'haiku', effort: 'medium' }
+    expect(normalizeSettings(WITH_HAIKU, null)).toEqual(haiku)
+    expect(normalizeSettings(WITH_HAIKU, { model: 'gone', effort: 'xhigh' })).toEqual(haiku)
+    expect(normalizeSettings(WITH_HAIKU, { model: 'default', effort: null })).toEqual({
+      model: 'default',
+      effort: null
+    })
+  })
+
+  it('is what a run without a listing (an ask, a send with no pick) uses', () => {
+    expect(DEFAULT_MODEL_OPTIONS).toEqual({ model: 'haiku', effort: 'medium', thinking: ADAPTIVE })
   })
 })
 

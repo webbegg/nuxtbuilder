@@ -406,11 +406,14 @@ request lists again.
 
 - `plugin:ai-chat:models` answers the list: `{ value, name, description, efforts, adaptiveThinking }`.
 - `plugin:ai-chat:model-settings` answers the saved pick, `{ model, effort }`, kept to what the
-  list still offers (the first model otherwise). A `null` effort lets the model decide.
+  list still offers. With no saved pick, or one no longer listed, it answers the default pick:
+  Haiku 5.5 (`haiku`) at medium effort, or the first model when `haiku` is not listed. A `null`
+  effort lets the model decide.
 - `plugin:ai-chat:set-model-settings` saves a pick in the plugin's `storage` (`model-settings`), so
   it is restored on the next start.
 - `send` takes the pick as `settings`. The turn runs with that `model`, its `effort`, and adaptive
-  thinking when the model supports it.
+  thinking when the model supports it. A `send` with no `settings`, and every `ask`, run on the
+  default pick (`DEFAULT_MODEL_OPTIONS`): the CLI's own default is its costliest model.
 
 `set-model-settings` and `send` reject a model the list does not hold and an effort that model
 does not take.

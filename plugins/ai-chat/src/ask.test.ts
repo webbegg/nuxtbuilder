@@ -79,6 +79,17 @@ describe('ai-chat ask', () => {
     expect(options.outputFormat).toBeUndefined()
   })
 
+  it('answers with Haiku 5.5 at medium effort, to keep one-off answers cheap', async () => {
+    const query = fakeQuery(() => answer('ok'))
+    const { ask } = await setup(query)
+
+    await ask({ system: 's', prompt: 'p' })
+
+    const { options } = query.mock.calls[0]![0]
+    expect(options.model).toBe('haiku')
+    expect(options.effort).toBe('medium')
+  })
+
   it('signs in with the Claude Code login when no API key is set', async () => {
     const query = fakeQuery(() => answer('ok'))
     const { ask } = await setup(query, { key: null })
