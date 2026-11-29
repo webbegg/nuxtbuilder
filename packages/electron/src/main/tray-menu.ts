@@ -20,6 +20,11 @@ export interface TrayOptions {
   tooltip?: string
   /** Render the icon as a macOS template image, so it follows the menu bar's light or dark look. */
   template: boolean
+  /**
+   * Runs on a left click instead of opening the menu; a right click then opens the menu.
+   * `undefined` keeps the menu on every click.
+   */
+  onClick?: () => void
 }
 
 /** The registered tray, as startup drives it. */

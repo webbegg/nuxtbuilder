@@ -329,6 +329,10 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
   app name), and a menu with Open (show or create the main window) and Quit (`app.quit()`, so the
   usual before-quit shutdown runs). On macOS a declared icon is a template image: name it
   `<name>Template.png` and add a `@2x` variant. Without a declared icon it uses the framework icon.
+- A left click opens the tray menu, unless `desktop.tray.leftClick` is `'toggle-window'`: then a
+  left click opens the main window (or brings it to the front), or closes it when it has focus,
+  and a right click opens the menu. On Linux every click opens the menu, since Linux trays often
+  report no clicks.
 - It creates no main window at start, and closing every window does not quit the app.
 
 Without background mode nothing changes: one main window at start, and closing every window quits

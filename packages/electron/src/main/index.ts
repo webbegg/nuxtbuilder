@@ -224,7 +224,7 @@ function createAlertBrowserWindow(
 // Held at module level: a Tray that is garbage-collected disappears from the menu bar.
 let tray: Tray | undefined
 
-function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHandle {
+function createTray({ icon: iconPath, tooltip, template, onClick }: TrayOptions): TrayHandle {
   // The app's icon lives in its own folder (the asar once packaged, see electron-builder
   // `files`); without one, use the framework icon at tray size.
   const image = iconPath
@@ -235,9 +235,31 @@ function createTray({ icon: iconPath, tooltip, template }: TrayOptions): TrayHan
   tray = new Tray(image)
   tray.setToolTip(tooltip ?? app.getName())
   console.log('[tray] registered', iconPath ?? 'with the framework icon')
-  return {
-    setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items))
+  if (!onClick) {
+    return { setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items)) }
   }
+  // A context menu would open on every click, so keep the menu and pop it up on a right click.
+  let menu = Menu.buildFromTemplate([])
+  tray.on('click', onClick)
+  tray.on('right-click', () => tray?.popUpContextMenu(menu))
+  return {
+    setMenu: (items) => {
+      menu = Menu.buildFromTemplate(items)
+    }
+  }
+}
+
+function isMainWindowFocused(): boolean {
+  return (
+    mainWindow !== undefined &&
+    !mainWindow.isDestroyed() &&
+    mainWindow.isVisible() &&
+    mainWindow.isFocused()
+  )
+}
+
+function closeMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
 }
 
 // Only answer IPC calls coming from pages on the Nuxt origin.
@@ -510,6 +532,8 @@ app.whenReady().then(async () => {
       ),
     sendMenuAction,
     focusMainWindow,
+    isMainWindowFocused,
+    closeMainWindow,
     singleInstance: { requestLock: () => app.requestSingleInstanceLock() },
     dock: {
       hide: () => app.dock?.hide(),
