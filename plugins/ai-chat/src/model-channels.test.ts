@@ -282,6 +282,32 @@ describe('ai-chat turns with a model pick', () => {
     expect(options).not.toHaveProperty('thinking')
   })
 
+  const HAIKU_55: ModelInfo = {
+    value: 'haiku',
+    displayName: 'Haiku 5.5',
+    description: 'Fastest for quick answers',
+    supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    supportsAdaptiveThinking: true
+  }
+  const ADAPTIVE = { type: 'adaptive', display: 'summarized' }
+
+  it('runs a turn with no pick, and an ask, on Haiku at medium effort when it is listed', async () => {
+    const query = fakeQuery(async () => [...SDK_MODELS, HAIKU_55])
+    const { call } = await setup(query)
+
+    await send(call, undefined)
+    expect(turnOptions(query)).toMatchObject({ model: 'haiku', effort: 'medium', thinking: ADAPTIVE })
+
+    await call('plugin:ai-chat:ask', { system: 's', prompt: 'p', schema: { type: 'object' } })
+    expect(turnOptions(query)).toMatchObject({
+      model: 'haiku',
+      effort: 'medium',
+      thinking: ADAPTIVE,
+      outputFormat: { type: 'json_schema', schema: { type: 'object' } }
+    })
+  })
+
+
   it.each([
     ['an unlisted model', { model: '--evil', effort: null }, /model is not available/],
     ['an unlisted effort', { model: 'default', effort: 'turbo' }, /effort level is not available/]

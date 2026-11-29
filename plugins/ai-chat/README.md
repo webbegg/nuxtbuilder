@@ -413,7 +413,8 @@ request lists again.
   it is restored on the next start.
 - `send` takes the pick as `settings`. The turn runs with that `model`, its `effort`, and adaptive
   thinking when the model supports it. A `send` with no `settings`, and every `ask`, run on the
-  default pick (`DEFAULT_MODEL_OPTIONS`): the CLI's own default is its costliest model.
+  default pick (`DEFAULT_MODEL_OPTIONS`), unchecked so no listing session starts first. The
+  CLI's own default is its costliest model.
 
 `set-model-settings` and `send` reject a model the list does not hold and an effort that model
 does not take.

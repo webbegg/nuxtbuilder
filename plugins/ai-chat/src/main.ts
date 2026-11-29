@@ -167,6 +167,8 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
 
     // One-off answers for other plugins' pages (see `ask.ts`): no tools, so the text it is
     // given (messages from other services, say) can make Claude say things, never do them.
+    // Like a send with no pick, it runs on the default pick unchecked: listing the models first
+    // would start one more agent process before the answer.
     handle(ASK_CHANNELS.ask, (_event, request) =>
       engine.ask(
         accepted<AskRequest>(request, askRequestProblem(request), 'answer'),
