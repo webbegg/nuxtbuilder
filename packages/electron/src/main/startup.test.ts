@@ -932,6 +932,17 @@ describe('startup: tray', () => {
     expect(ctx.deps.popover.create).not.toHaveBeenCalled()
   })
 
+  // The desktop module refuses this when the app builds; the host must not leave a dead icon.
+  it('with leftClick popover but no popover page, keeps the menu on the left click and says why', async () => {
+    const desktop: DesktopAppConfig = { ...BACKGROUND, tray: { leftClick: 'popover' } }
+    const ctx = await started({ desktop, platform: 'darwin' })
+    expect(ctx.trays[0].options.onClick).toBeUndefined()
+    expect(ctx.deps.popover.create).not.toHaveBeenCalled()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[tray] desktop.tray.leftClick is "popover" but desktop.tray.popover is not set: the left click opens the menu.'
+    )
+  })
+
   it('without background mode, makes no popover', async () => {
     const ctx = await started({ desktop: { tray: POPOVER.tray }, platform: 'darwin' })
     expect(ctx.deps.popover.create).not.toHaveBeenCalled()

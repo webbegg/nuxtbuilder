@@ -115,6 +115,7 @@ function setup(options: { loadError?: Error } = {}): Setup {
       show: vi.fn(() => void (window.visible = true)),
       hide: vi.fn(() => void (window.visible = false)),
       focus: vi.fn(),
+      close: vi.fn(),
       setPosition: vi.fn(),
       setVisibleOnAllWorkspaces: vi.fn(),
       once: on,
@@ -237,13 +238,17 @@ describe('createPopover', () => {
     expect(popover.owns(windows[1])).toBe(true)
   })
 
-  it('logs a page that fails to load', async () => {
-    const { popover, windows, log } = setup({ loadError: new Error('refused') })
+  it('logs a page that fails to load, and the next toggle tries again in a new window', async () => {
+    const { popover, windows, log, createWindow } = setup({ loadError: new Error('refused') })
     popover.toggle()
+    await vi.waitFor(() => expect(windows[0]?.close).toHaveBeenCalledOnce())
+    windows[0]!.destroyed = true
+    windows[0]?.emit('closed')
+    popover.toggle()
+    expect(createWindow).toHaveBeenCalledTimes(2)
     await vi.waitFor(() =>
       expect(log.error).toHaveBeenCalledWith('[popover] the page failed to load', expect.any(Error))
     )
-    expect(windows).toHaveLength(1)
   })
 
   it('owns only its own window', () => {

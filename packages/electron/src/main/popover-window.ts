@@ -88,6 +88,7 @@ export interface PopoverWindowLike {
   show(): void
   hide(): void
   focus(): void
+  close(): void
   setPosition(x: number, y: number): void
   setVisibleOnAllWorkspaces(
     visible: boolean,
@@ -188,8 +189,12 @@ export function createPopover(options: PopoverOptions): Popover {
       loading = false
       reveal(created)
     })
+    // A page that failed to load never gets ready to show: close it, so the next toggle tries
+    // again in a new window instead of waiting on this one.
     created.loadURL(options.url).catch((error: unknown) => {
       log.error('[popover] the page failed to load', error)
+      if (window === created) loading = false
+      if (!created.isDestroyed()) created.close()
     })
   }
 

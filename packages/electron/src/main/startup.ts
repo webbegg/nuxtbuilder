@@ -308,7 +308,14 @@ export async function startMain(deps: StartupDeps): Promise<void> {
     // `popover`: a left click opens or closes the popover under the icon. Linux trays often
     // report no clicks at all, so there the menu stays on every click.
     const config = deps.desktop.tray
-    const leftClick = deps.platform === 'linux' ? 'menu' : (config?.leftClick ?? 'menu')
+    let leftClick = deps.platform === 'linux' ? 'menu' : (config?.leftClick ?? 'menu')
+    // The desktop module refuses this when the app builds; never leave an icon that does nothing.
+    if (leftClick === 'popover' && config?.popover === undefined) {
+      log.error(
+        '[tray] desktop.tray.leftClick is "popover" but desktop.tray.popover is not set: the left click opens the menu.'
+      )
+      leftClick = 'menu'
+    }
     const toggleMainWindow = (): void => {
       if (deps.isMainWindowFocused()) deps.closeMainWindow()
       else openMainWindow()
