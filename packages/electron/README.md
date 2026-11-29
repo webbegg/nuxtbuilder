@@ -342,6 +342,11 @@ menu is built by `buildTrayMenu` (`src/main/tray-menu.ts`): host items first, th
 plugin that set items through its context's `tray`, in manifest order. The menu is rebuilt
 whenever a plugin sets or clears its items.
 
+A plugin's `tray.setTitle(text)` shows text beside the icon in the macOS menu bar, such as a
+countdown. The bar shows every plugin's title in manifest order, joined with ` · `, with digits
+of one width. A title change sets only the title: the menu is not rebuilt. Other systems show no
+title.
+
 ### App icon badge
 
 Each plugin sets its own count with its context's `badge`. `startMain` shows the total of every

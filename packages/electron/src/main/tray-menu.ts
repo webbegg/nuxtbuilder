@@ -30,6 +30,8 @@ export interface TrayOptions {
 /** The registered tray, as startup drives it. */
 export interface TrayHandle {
   setMenu(items: TrayMenuItem[]): void
+  /** Text beside the icon (macOS menu bar only); `''` shows none. */
+  setTitle(title: string): void
 }
 
 /** The host's own actions, always at the top of the menu. */

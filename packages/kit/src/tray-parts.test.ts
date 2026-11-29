@@ -54,6 +54,7 @@ describe('createTrayParts', () => {
     const ctx = fakeDesktopMainContext()
     const tray: DesktopTray = {
       set: (items) => ctx.tray.set(items),
+      setTitle: (title) => ctx.tray.setTitle(title),
       clear: () => {
         cleared.push('clear')
         ctx.tray.clear()
@@ -69,6 +70,15 @@ describe('createTrayParts', () => {
 
     expect(ctx.trayItems).toEqual([])
     expect(cleared).toEqual(['clear'])
+  })
+
+  it("sets the plugin's one tray title from any part", async () => {
+    const ctx = fakeDesktopMainContext()
+    const parts = createTrayParts(ctx.tray)
+    parts.part().setTitle('Focus 25m')
+    expect(ctx.trayTitle).toBe('Focus 25m')
+    parts.part().setTitle('')
+    expect(ctx.trayTitle).toBe('')
   })
 
   it('keeps its own copy of the items a part was given', async () => {

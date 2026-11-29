@@ -235,8 +235,11 @@ function createTray({ icon: iconPath, tooltip, template, onClick }: TrayOptions)
   tray = new Tray(image)
   tray.setToolTip(tooltip ?? app.getName())
   console.log('[tray] registered', iconPath ?? 'with the framework icon')
+  // macOS only (Electron ignores it elsewhere). Digits keep one width, so a countdown in the
+  // title does not shift the menu-bar icons beside it.
+  const setTitle = (title: string): void => tray?.setTitle(title, { fontType: 'monospacedDigit' })
   if (!onClick) {
-    return { setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items)) }
+    return { setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items)), setTitle }
   }
   // A context menu would open on every click, so keep the menu and pop it up on a right click.
   let menu = Menu.buildFromTemplate([])
@@ -245,7 +248,8 @@ function createTray({ icon: iconPath, tooltip, template, onClick }: TrayOptions)
   return {
     setMenu: (items) => {
       menu = Menu.buildFromTemplate(items)
-    }
+    },
+    setTitle
   }
 }
 

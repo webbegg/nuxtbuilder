@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { checkBadgeCount, checkDesktopNotification, defineDesktopMain } from './main'
+import {
+  checkBadgeCount,
+  checkDesktopNotification,
+  checkTrayTitle,
+  defineDesktopMain,
+  TRAY_TITLE_MAX_LENGTH
+} from './main'
 import { fakeDesktopMainContext } from './testing'
 
 describe('defineDesktopMain', () => {
@@ -71,6 +77,29 @@ describe('defineDesktopMain', () => {
     expect(alerts.update).toHaveBeenCalledWith({ greeting: 'hello' })
     expect(ctx.openedUrls).toEqual(['https://example.com'])
     expect(alerts.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('checkTrayTitle', () => {
+  it('accepts a short one-line text, and the empty text that clears it', () => {
+    // An emoji joined with a zero-width joiner (U+200D) is one picture, not a control.
+    const emoji = '\u{1F469}\u200d\u{1F4BB} 25m'
+    for (const title of ['', '25m', 'Standup in 12m', emoji, 'x'.repeat(TRAY_TITLE_MAX_LENGTH)]) {
+      expect(() => checkTrayTitle(title)).not.toThrow()
+    }
+  })
+
+  it.each([
+    ['a number', 25, 'Tray title must be a string'],
+    ['undefined', undefined, 'Tray title must be a string'],
+    ['a line break', 'Now\nNext', 'Tray title must be one line'],
+    ['an ANSI escape', '\u001b[31m25m', 'Tray title must be one line'],
+    ['a tab', 'a\tb', 'Tray title must be one line'],
+    ['a next-line mark', 'a\u0085b', 'Tray title must be one line'],
+    ['a bidi override', 'a\u202eb', 'Tray title must be one line'],
+    ['a too long text', 'x'.repeat(TRAY_TITLE_MAX_LENGTH + 1), 'Tray title must be at most 40 characters']
+  ])('refuses %s', (_name, title, message) => {
+    expect(() => checkTrayTitle(title)).toThrow(message)
   })
 })
 

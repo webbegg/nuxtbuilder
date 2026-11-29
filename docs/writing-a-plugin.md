@@ -156,6 +156,7 @@ the rest is optional.
 | `onClockChange(hook)` | Runs when the wall clock jumps (set by the user or by network time) or the time zone changes, not as time passes normally. The host checks every 10 s, so a wake from sleep may run it once too. Re-plan wall-clock work there, as on `onResume`. A failure is logged |
 | `tray.set(items)` | Shows `items` as the plugin's own group of the tray menu, replacing what it set before. Each item is `{ label, enabled?, click }`; a `click` that throws is caught and logged, naming the plugin |
 | `tray.clear()` | Removes the plugin's group from the tray menu |
+| `tray.setTitle(text)` | Shows `text` beside the tray icon in the macOS menu bar, such as a countdown; `''` takes it off. Other systems show none. Every plugin's title shows, in manifest order, joined with ` · `. Throws for anything but one line of at most 40 characters with no control characters |
 | `signIn(provider, options?)` | Signs the user in through the system browser (OAuth with PKCE, see below) and resolves with the tokens |
 | `secrets.get(key)` / `secrets.set(key, value)` / `secrets.delete(key)` | The plugin's own encrypted string values (see below) |
 | `storage.get(key)` / `storage.set(key, value)` / `storage.delete(key)` | The plugin's own plain JSON values, for state that is not secret (see below) |
