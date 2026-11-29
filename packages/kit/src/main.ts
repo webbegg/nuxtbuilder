@@ -88,14 +88,18 @@ export interface DesktopTray {
 export const TRAY_TITLE_MAX_LENGTH = 40
 
 /**
- * Throws unless `value` is a title `DesktopTray.setTitle` accepts: a string of one line, at most
- * `TRAY_TITLE_MAX_LENGTH` characters. The host and `fakeDesktopMainContext` both check with it.
+ * Throws unless `value` is a title `DesktopTray.setTitle` accepts: a string of one line, with no
+ * control characters or bidi overrides, at most `TRAY_TITLE_MAX_LENGTH` characters. The host and `fakeDesktopMainContext` both check with it.
  */
 export function checkTrayTitle(value: unknown): asserts value is string {
   if (typeof value !== 'string') {
     throw new TypeError(`Tray title must be a string, got ${JSON.stringify(value) ?? String(value)}.`)
   }
-  if (/[\r\n\u2028\u2029]/.test(value)) throw new TypeError('Tray title must be one line.')
+  // Control characters (line breaks, tabs, ANSI escapes), line and paragraph separators, and
+  // bidi overrides, which could make the menu bar show text in another order than it was set.
+  if (/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value)) {
+    throw new TypeError('Tray title must be one line of text, with no control characters.')
+  }
   if ([...value].length > TRAY_TITLE_MAX_LENGTH) {
     throw new TypeError(`Tray title must be at most ${TRAY_TITLE_MAX_LENGTH} characters.`)
   }

@@ -146,7 +146,7 @@ export interface RegisteredPlugins {
   trayGroups(): TrayMenuGroup[]
   /** Calls `listener` whenever a plugin sets or clears its tray items. */
   onTrayChange(listener: () => void): void
-  /** Every plugin's tray title, in manifest order, joined with ` · `; `''` when none set one. */
+  /** Every plugin's tray title, trimmed, in manifest order, joined with ` · `; blank ones are left out. */
   trayTitle(): string
   /** Calls `listener` whenever a plugin sets its tray title. */
   onTrayTitleChange(listener: () => void): void
@@ -533,7 +533,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
     },
     trayTitle: () =>
       plugins
-        .map((plugin) => plugin.trayTitle)
+        .map((plugin) => plugin.trayTitle.trim())
         .filter((title) => title !== '')
         .join(' · '),
     onTrayTitleChange(listener) {

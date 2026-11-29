@@ -837,6 +837,8 @@ describe('registerPluginContributions: tray title', () => {
     expect(plugins.trayTitle()).toBe('Standup 12m · Focus 25m')
     trays[0]?.setTitle('')
     expect(plugins.trayTitle()).toBe('Focus 25m')
+    trays[1]?.setTitle('   ')
+    expect(plugins.trayTitle()).toBe('Focus 25m')
   })
 
   it('notifies title listeners on every change, not the menu listeners', async () => {
