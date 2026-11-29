@@ -340,11 +340,12 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
   between uses. It opens above an icon in a taskbar at the bottom, and stays on the display. On
   macOS it has the system's popover material behind a page with a transparent background, and
   showing it activates the app, so the page gets the keyboard. Activating also brings an open main
-  window in front of other apps' windows. The desktop module checks the `tray` section when the
-  app builds (`checkTrayConfig`). `src/main/popover-window.ts` holds it. Checked on macOS only,
-  and that the page gets the keyboard is not checked yet. A click on the icon while the popover
-  shows first takes its focus, which hides it; for 300 ms after that a click does not open it
-  again. On Windows the click may arrive before the focus change, so this may differ there.
+  window in front of other apps' windows. When a click on the icon hides it and no other window
+  of the app shows, the app hides, so the app used before it gets the keyboard back. The desktop
+  module checks the `tray` section when the app builds (`checkTrayConfig`).
+  `src/main/popover-window.ts` holds it. Checked on macOS only. A click on the icon while the
+  popover shows first takes its focus, which hides it; for 300 ms after that a click does not
+  open it again. On Windows the click may arrive before the focus change, so this may differ there.
 - It creates no main window at start, and closing every window does not quit the app.
 
 Without background mode nothing changes: one main window at start, and closing every window quits

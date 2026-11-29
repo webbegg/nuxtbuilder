@@ -241,6 +241,13 @@ function createTrayPopover(request: PopoverRequest): Popover {
     createWindow: (options) => createAlertBrowserWindow(options, origin),
     now: () => Date.now(),
     activate: () => app.focus({ steal: true }),
+    // Hiding the app makes the one used before it active again. Only with no window showing, so
+    // an open main window or alert is never hidden with it.
+    deactivate: () => {
+      if (process.platform !== 'darwin') return
+      if (BrowserWindow.getAllWindows().some((window) => window.isVisible())) return
+      app.hide()
+    },
     log: console
   })
   return popover

@@ -83,6 +83,7 @@ interface Setup {
   popover: ReturnType<typeof createPopover>
   windows: FakeWindow[]
   activate: Mock
+  deactivate: Mock
   createWindow: Mock
   log: { error: Mock }
   advance(ms: number): void
@@ -93,6 +94,7 @@ function setup(options: { loadError?: Error } = {}): Setup {
   const windows: FakeWindow[] = []
   const log = { error: vi.fn() }
   const activate = vi.fn()
+  const deactivate = vi.fn()
   const createWindow = vi.fn((windowOptions: BrowserWindowConstructorOptions): FakeWindow => {
     const listeners: Record<string, (() => void)[]> = {}
     const on = (event: string, listener: () => void): void => {
@@ -135,12 +137,14 @@ function setup(options: { loadError?: Error } = {}): Setup {
     createWindow,
     now: () => time,
     activate,
+    deactivate,
     log
   })
   return {
     popover,
     windows,
     activate,
+    deactivate,
     createWindow,
     log,
     advance: (ms: number) => void (time += ms)
@@ -181,6 +185,20 @@ describe('createPopover', () => {
     advance(BLUR_CLICK_MS + 1)
     popover.toggle()
     expect(activate).toHaveBeenCalledTimes(2)
+  })
+
+  // The app was made active to show it: without this, the keyboard goes nowhere after a hide.
+  it('hands the app back when a toggle hides it, but not when a click elsewhere did', () => {
+    const { popover, windows, deactivate, advance } = setup()
+    popover.toggle()
+    windows[0]?.emit('ready-to-show')
+    popover.toggle()
+    expect(deactivate).toHaveBeenCalledOnce()
+    advance(BLUR_CLICK_MS + 1)
+    popover.toggle()
+    windows[0]?.emit('blur')
+    expect(windows[0]?.isVisible()).toBe(false)
+    expect(deactivate).toHaveBeenCalledOnce()
   })
 
   it('a toggle while it shows hides it, and the next shows the same window again', () => {

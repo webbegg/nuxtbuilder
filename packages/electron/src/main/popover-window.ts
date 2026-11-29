@@ -119,6 +119,12 @@ export interface PopoverOptions {
    * not active, so the shown popover would have focus but get no keystrokes.
    */
   activate: () => void
+  /**
+   * Hands the app back when a tray click hid the popover: the app it activated would otherwise
+   * stay in front with no window, and the keyboard would go nowhere. Not called when a click
+   * elsewhere hid it, since that click already made another app the active one.
+   */
+  deactivate: () => void
   log: Pick<Console, 'error'>
 }
 
@@ -203,7 +209,10 @@ export function createPopover(options: PopoverOptions): Popover {
       const current = window && !window.isDestroyed() ? window : undefined
       if (!current) return create()
       if (loading) return
-      if (current.isVisible()) return current.hide()
+      if (current.isVisible()) {
+        current.hide()
+        return options.deactivate()
+      }
       if (options.now() - hiddenByBlurAt < BLUR_CLICK_MS) return
       const { x, y } = position()
       current.setPosition(x, y)
