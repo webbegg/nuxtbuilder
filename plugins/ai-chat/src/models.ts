@@ -44,6 +44,25 @@ export const EFFORT_LABELS: Record<EffortLevel, string> = {
 
 const ADAPTIVE_THINKING = { type: 'adaptive', display: 'summarized' } as const
 
+/**
+ * The pick when the user made none (or theirs is no longer listed): Haiku 5.5, through the
+ * CLI's `haiku` alias, at medium effort. The CLI's own default is its costliest model.
+ */
+export const DEFAULT_PICK = { model: 'haiku', effort: 'medium' } as const satisfies ModelSettings
+
+/** The default pick's query options, for a run with no model listing (`ask`, a send with no pick). */
+export const DEFAULT_MODEL_OPTIONS: ModelOptions = {
+  ...DEFAULT_PICK,
+  thinking: ADAPTIVE_THINKING
+}
+
+/** The default pick as `models` offers it; `undefined` when it does not list it. */
+function listedDefault(models: ModelEntry[]): { entry: ModelEntry; effort?: EffortLevel } | undefined {
+  const entry = models.find((model) => model.value === DEFAULT_PICK.model)
+  if (!entry) return undefined
+  return { entry, effort: entry.efforts.find((level) => level === DEFAULT_PICK.effort) }
+}
+
 /** Reduces the SDK's `ModelInfo` list to what the picker shows and the channels check. */
 export function toModelList(sdkModels: ModelInfo[]): ModelEntry[] {
   return sdkModels.map((model) => ({
@@ -60,12 +79,20 @@ const pickOf = (value: unknown): { model?: unknown; effort?: unknown } =>
   typeof value === 'object' && value !== null ? value : {}
 
 /**
- * Query options for a pick. Only listed models and their listed effort levels pass;
- * anything else falls back to the CLI's default model (the first entry).
+ * Query options for a pick. Only listed models and their listed effort levels pass; anything
+ * else falls back to the default pick when listed, else the CLI's default model (the first entry).
  */
 export function modelOptions(models: ModelEntry[], settings: unknown): ModelOptions {
   const pick = pickOf(settings)
   const chosen = models.find((model) => model.value === pick.model)
+  const fallback = chosen ? undefined : listedDefault(models)
+  if (fallback) {
+    return {
+      model: fallback.entry.value,
+      ...(fallback.effort ? { effort: fallback.effort } : {}),
+      ...(fallback.entry.adaptiveThinking ? { thinking: ADAPTIVE_THINKING } : {})
+    }
+  }
   const effective = chosen ?? models[0]
   if (!effective) return { thinking: ADAPTIVE_THINKING }
   const effort = effective.efforts.find((level) => level === pick.effort)
@@ -76,10 +103,13 @@ export function modelOptions(models: ModelEntry[], settings: unknown): ModelOpti
   }
 }
 
-/** Keeps a saved pick only while `models` still offers it; otherwise the first model. */
+/** Keeps a saved pick only while `models` still offers it; otherwise the default pick, or the first model. */
 export function normalizeSettings(models: ModelEntry[], saved: unknown): ModelSettings {
   const pick = pickOf(saved)
-  const model = models.find((entry) => entry.value === pick.model) ?? models[0]
+  const kept = models.find((entry) => entry.value === pick.model)
+  const fallback = kept ? undefined : listedDefault(models)
+  if (fallback) return { model: fallback.entry.value, effort: fallback.effort ?? null }
+  const model = kept ?? models[0]
   if (!model) return { model: null, effort: null }
   return {
     model: model.value,

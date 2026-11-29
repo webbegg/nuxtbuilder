@@ -15,6 +15,7 @@ import { HISTORY_CHANNELS } from './history'
 import { agentProgramPath, withAgentProgram } from './agent-program'
 import { createModelCatalog } from './model-catalog'
 import {
+  DEFAULT_MODEL_OPTIONS,
   MODEL_CHANNELS,
   modelOptions,
   modelSettingsProblem,
@@ -155,7 +156,9 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
         'send the message'
       )
       const page = context === undefined ? undefined : { text: context, name: contextName }
-      if (settings === undefined) return engine.send(chatId, prompt, images, {}, page)
+      if (settings === undefined) {
+        return engine.send(chatId, prompt, images, DEFAULT_MODEL_OPTIONS, page)
+      }
       // Only a model and an effort the SDK listed reach it.
       const listed = await models.list()
       accepted(settings, modelSettingsProblem(listed, settings), 'send the message')
@@ -164,8 +167,13 @@ export const createAiChatMain = ({ query }: AiChatMainDependencies): DesktopMain
 
     // One-off answers for other plugins' pages (see `ask.ts`): no tools, so the text it is
     // given (messages from other services, say) can make Claude say things, never do them.
+    // Like a send with no pick, it runs on the default pick unchecked: listing the models first
+    // would start one more agent process before the answer.
     handle(ASK_CHANNELS.ask, (_event, request) =>
-      engine.ask(accepted<AskRequest>(request, askRequestProblem(request), 'answer'))
+      engine.ask(
+        accepted<AskRequest>(request, askRequestProblem(request), 'answer'),
+        DEFAULT_MODEL_OPTIONS
+      )
     )
 
     /** `chatId`, checked to be a chat id, or an error saying `action` is refused. */

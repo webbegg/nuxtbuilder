@@ -376,8 +376,12 @@ export function createChatEngine({
    * settings, in a folder of its own; resolves with its text and session, and the output
    * matching `schema`, if given. `session` resumes an earlier answer. Rejects with the reason
    * it failed, without the key, or when the agent has not answered within the deadline.
+   * `model` holds the model's query options (`DEFAULT_MODEL_OPTIONS` from the main module).
    */
-  async function ask({ system, prompt, session, schema }: AskRequest): Promise<AskResult> {
+  async function ask(
+    { system, prompt, session, schema }: AskRequest,
+    model: ModelOptions = {}
+  ): Promise<AskResult> {
     const apiKey = await readApiKey()
     const errors = createTurnErrorExplainer(apiKey === undefined ? 'claude-code' : 'api-key')
     // The errors already explained, so the catch below passes them on as they are.
@@ -409,6 +413,7 @@ export function createChatEngine({
           systemPrompt: system,
           env: agentEnvironment(apiKey, configDirectory),
           abortController: controller,
+          ...model,
           ...(session === undefined ? {} : { resume: session }),
           ...(schema === undefined ? {} : { outputFormat: { type: 'json_schema', schema } })
         }
