@@ -4,12 +4,30 @@ import {
   BLUR_CLICK_MS,
   buildPopoverWindowOptions,
   createPopover,
+  hidesAppAfterPopover,
   popoverPosition,
   type PopoverWindowLike
 } from './popover-window'
 
 const WORK_AREA = { x: 0, y: 25, width: 1440, height: 875 }
 const SIZE = { width: 360, height: 480 }
+
+describe('hidesAppAfterPopover', () => {
+  it('on macOS, hides the app when the popover is its only window', () => {
+    expect(hidesAppAfterPopover('darwin', 0)).toBe(true)
+  })
+
+  // Hiding the app would hide a minimized main window too, or an alert that is about to show:
+  // the caller counts every other window, not just the ones that show.
+  it('keeps the app when it has any other window', () => {
+    expect(hidesAppAfterPopover('darwin', 1)).toBe(false)
+  })
+
+  it('elsewhere, never hides the app', () => {
+    expect(hidesAppAfterPopover('win32', 0)).toBe(false)
+    expect(hidesAppAfterPopover('linux', 0)).toBe(false)
+  })
+})
 
 describe('popoverPosition', () => {
   it('opens just below a menu-bar icon, centered on it', () => {

@@ -48,7 +48,7 @@ import { buildApplicationMenu, MENU_ACTION_CHANNEL, type MenuAction } from './ap
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
 import { startMain, type IpcRegistration, type PopoverRequest } from './startup'
-import { createPopover, type Popover } from './popover-window'
+import { createPopover, hidesAppAfterPopover, type Popover } from './popover-window'
 import { DEEP_LINK_CHANNEL } from './deep-link'
 import { COMMAND_DONE_CHANNEL, SET_COMMANDS_CHANNEL } from './page-commands'
 import { createMainWindowCommands } from './main-window-commands'
@@ -229,6 +229,15 @@ let windowTheme: () => ThemeId = () => 'default'
 // The tray popover (`desktop.tray.leftClick: 'popover'`), made once the tray exists.
 let popover: Popover | undefined
 
+// Set when hiding the popover hid the app. The app had no other window then, so the next one is
+// new: unhide the app first, or that window would stay hidden with it.
+let appHiddenByPopover = false
+app.on('browser-window-created', () => {
+  if (!appHiddenByPopover) return
+  appHiddenByPopover = false
+  app.show()
+})
+
 function createTrayPopover(request: PopoverRequest): Popover {
   const origin = new URL(request.url).origin
   popover = createPopover({
@@ -240,13 +249,16 @@ function createTrayPopover(request: PopoverRequest): Popover {
     // Alert windows and the popover get the same guards: links leave for the browser.
     createWindow: (options) => createAlertBrowserWindow(options, origin),
     now: () => Date.now(),
-    activate: () => app.focus({ steal: true }),
-    // Hiding the app makes the one used before it active again. Only with no window showing, so
-    // an open main window or alert is never hidden with it.
+    activate: () => {
+      appHiddenByPopover = false
+      app.focus({ steal: true })
+    },
+    // Hiding the app makes the one used before it active again.
     deactivate: () => {
-      if (process.platform !== 'darwin') return
-      if (BrowserWindow.getAllWindows().some((window) => window.isVisible())) return
+      const others = BrowserWindow.getAllWindows().filter((window) => !popover?.owns(window))
+      if (!hidesAppAfterPopover(process.platform, others.length)) return
       app.hide()
+      appHiddenByPopover = true
     },
     log: console
   })

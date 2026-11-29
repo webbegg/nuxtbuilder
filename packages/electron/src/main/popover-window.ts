@@ -16,6 +16,15 @@ export interface PopoverSize {
  * half of the display (the macOS menu bar), else just above it (a taskbar at the bottom), and
  * kept inside `workArea`, the display without its menu bar, Dock or taskbar.
  */
+/**
+ * Whether hiding the popover with a tray click should hide the app, so the app used before it is
+ * active again. macOS only, and only when the popover is the app's only window: hiding the app
+ * hides every window, a minimized one or an alert that is about to show included.
+ */
+export function hidesAppAfterPopover(platform: NodeJS.Platform, otherWindows: number): boolean {
+  return platform === 'darwin' && otherWindows === 0
+}
+
 export function popoverPosition(
   icon: Rectangle,
   size: PopoverSize,
