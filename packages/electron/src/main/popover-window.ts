@@ -16,6 +16,15 @@ export interface PopoverSize {
  * half of the display (the macOS menu bar), else just above it (a taskbar at the bottom), and
  * kept inside `workArea`, the display without its menu bar, Dock or taskbar.
  */
+/**
+ * Whether hiding the popover with a tray click should hide the app, so the app used before it is
+ * active again. macOS only, and only when the popover is the app's only window: hiding the app
+ * hides every window, a minimized one or an alert that is about to show included.
+ */
+export function hidesAppAfterPopover(platform: NodeJS.Platform, otherWindows: number): boolean {
+  return platform === 'darwin' && otherWindows === 0
+}
+
 export function popoverPosition(
   icon: Rectangle,
   size: PopoverSize,
@@ -119,6 +128,12 @@ export interface PopoverOptions {
    * not active, so the shown popover would have focus but get no keystrokes.
    */
   activate: () => void
+  /**
+   * Hands the app back when a tray click hid the popover: the app it activated would otherwise
+   * stay in front with no window, and the keyboard would go nowhere. Not called when a click
+   * elsewhere hid it, since that click already made another app the active one.
+   */
+  deactivate: () => void
   log: Pick<Console, 'error'>
 }
 
@@ -203,7 +218,10 @@ export function createPopover(options: PopoverOptions): Popover {
       const current = window && !window.isDestroyed() ? window : undefined
       if (!current) return create()
       if (loading) return
-      if (current.isVisible()) return current.hide()
+      if (current.isVisible()) {
+        current.hide()
+        return options.deactivate()
+      }
       if (options.now() - hiddenByBlurAt < BLUR_CLICK_MS) return
       const { x, y } = position()
       current.setPosition(x, y)

@@ -4,12 +4,30 @@ import {
   BLUR_CLICK_MS,
   buildPopoverWindowOptions,
   createPopover,
+  hidesAppAfterPopover,
   popoverPosition,
   type PopoverWindowLike
 } from './popover-window'
 
 const WORK_AREA = { x: 0, y: 25, width: 1440, height: 875 }
 const SIZE = { width: 360, height: 480 }
+
+describe('hidesAppAfterPopover', () => {
+  it('on macOS, hides the app when the popover is its only window', () => {
+    expect(hidesAppAfterPopover('darwin', 0)).toBe(true)
+  })
+
+  // Hiding the app would hide a minimized main window too, or an alert that is about to show:
+  // the caller counts every other window, not just the ones that show.
+  it('keeps the app when it has any other window', () => {
+    expect(hidesAppAfterPopover('darwin', 1)).toBe(false)
+  })
+
+  it('elsewhere, never hides the app', () => {
+    expect(hidesAppAfterPopover('win32', 0)).toBe(false)
+    expect(hidesAppAfterPopover('linux', 0)).toBe(false)
+  })
+})
 
 describe('popoverPosition', () => {
   it('opens just below a menu-bar icon, centered on it', () => {
@@ -83,6 +101,7 @@ interface Setup {
   popover: ReturnType<typeof createPopover>
   windows: FakeWindow[]
   activate: Mock
+  deactivate: Mock
   createWindow: Mock
   log: { error: Mock }
   advance(ms: number): void
@@ -93,6 +112,7 @@ function setup(options: { loadError?: Error } = {}): Setup {
   const windows: FakeWindow[] = []
   const log = { error: vi.fn() }
   const activate = vi.fn()
+  const deactivate = vi.fn()
   const createWindow = vi.fn((windowOptions: BrowserWindowConstructorOptions): FakeWindow => {
     const listeners: Record<string, (() => void)[]> = {}
     const on = (event: string, listener: () => void): void => {
@@ -135,12 +155,14 @@ function setup(options: { loadError?: Error } = {}): Setup {
     createWindow,
     now: () => time,
     activate,
+    deactivate,
     log
   })
   return {
     popover,
     windows,
     activate,
+    deactivate,
     createWindow,
     log,
     advance: (ms: number) => void (time += ms)
@@ -181,6 +203,20 @@ describe('createPopover', () => {
     advance(BLUR_CLICK_MS + 1)
     popover.toggle()
     expect(activate).toHaveBeenCalledTimes(2)
+  })
+
+  // The app was made active to show it: without this, the keyboard goes nowhere after a hide.
+  it('hands the app back when a toggle hides it, but not when a click elsewhere did', () => {
+    const { popover, windows, deactivate, advance } = setup()
+    popover.toggle()
+    windows[0]?.emit('ready-to-show')
+    popover.toggle()
+    expect(deactivate).toHaveBeenCalledOnce()
+    advance(BLUR_CLICK_MS + 1)
+    popover.toggle()
+    windows[0]?.emit('blur')
+    expect(windows[0]?.isVisible()).toBe(false)
+    expect(deactivate).toHaveBeenCalledOnce()
   })
 
   it('a toggle while it shows hides it, and the next shows the same window again', () => {
