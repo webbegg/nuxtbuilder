@@ -48,7 +48,7 @@ interface Ctx {
   nuxt: NuxtServer
   setWindowTotal(n: number): void
   /** Every tray the host registered, with the menus it set, latest last. */
-  trays: { options: TrayOptions; menus: TrayMenuItem[][] }[]
+  trays: { options: TrayOptions; menus: TrayMenuItem[][]; titles: string[] }[]
   /** Clicks the item with this label in the latest menu of the only tray. */
   clickTray(label: string): void
   /** Closes the last window, as Electron does: without a listener, the app quits. */
@@ -258,9 +258,12 @@ function setup(options: SetupOptions = {}): Ctx {
     tray: {
       create: vi.fn((trayOptions: TrayOptions) => {
         calls.push('tray.create')
-        const tray = { options: trayOptions, menus: [] as TrayMenuItem[][] }
+        const tray = { options: trayOptions, menus: [] as TrayMenuItem[][], titles: [] as string[] }
         trays.push(tray)
-        return { setMenu: (items: TrayMenuItem[]) => tray.menus.push(items) }
+        return {
+          setMenu: (items: TrayMenuItem[]) => tray.menus.push(items),
+          setTitle: (title: string) => tray.titles.push(title)
+        }
       })
     },
     log
@@ -1435,7 +1438,26 @@ describe('startup: plugin tray items', () => {
   it('without background mode, accepts tray items and shows nothing', async () => {
     const { ctx, trays } = await withTrays(['a'], {})
     expect(() => trays.a?.set([{ label: 'A', click: () => {} }])).not.toThrow()
+    expect(() => trays.a?.setTitle('3m')).not.toThrow()
     expect(ctx.deps.tray.create).not.toHaveBeenCalled()
+  })
+
+  it("shows the plugins' title beside the icon, without rebuilding the menu", async () => {
+    const { ctx, trays } = await withTrays(['a', 'b'])
+    const menus = ctx.trays[0]?.menus.length
+    trays.b?.setTitle('Focus 25m')
+    trays.a?.setTitle('Standup 12m')
+    trays.a?.setTitle('')
+    expect(ctx.trays[0]?.titles).toEqual(['', 'Focus 25m', 'Standup 12m · Focus 25m', 'Focus 25m'])
+    expect(ctx.trays[0]?.menus.length).toBe(menus)
+  })
+
+  it('shows a title a plugin set while registering', async () => {
+    const ctx = await started({
+      desktop: BACKGROUND,
+      plugins: [plugin('timer', ({ tray }) => tray.setTitle('25m'))]
+    })
+    expect(ctx.trays[0]?.titles).toEqual(['25m'])
   })
 })
 

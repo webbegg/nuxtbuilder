@@ -74,6 +74,31 @@ export interface DesktopTray {
   set(items: readonly DesktopTrayItem[]): void
   /** Removes the plugin's items from the tray. */
   clear(): void
+  /**
+   * Shows `title` beside the tray icon, in the macOS menu bar (other systems show none), such
+   * as a countdown; `''` takes it off. One title per plugin, replacing the one set before; the
+   * menu bar shows every plugin's title, in manifest order, joined with ` · `. Digits keep one
+   * width, so a countdown does not shift the icons beside it. `checkTrayTitle` is the check:
+   * anything but one line of at most `TRAY_TITLE_MAX_LENGTH` characters throws.
+   */
+  setTitle(title: string): void
+}
+
+/** The longest title a plugin can show beside the tray icon; the menu bar has little room. */
+export const TRAY_TITLE_MAX_LENGTH = 40
+
+/**
+ * Throws unless `value` is a title `DesktopTray.setTitle` accepts: a string of one line, at most
+ * `TRAY_TITLE_MAX_LENGTH` characters. The host and `fakeDesktopMainContext` both check with it.
+ */
+export function checkTrayTitle(value: unknown): asserts value is string {
+  if (typeof value !== 'string') {
+    throw new TypeError(`Tray title must be a string, got ${JSON.stringify(value) ?? String(value)}.`)
+  }
+  if (/[\r\n\u2028\u2029]/.test(value)) throw new TypeError('Tray title must be one line.')
+  if ([...value].length > TRAY_TITLE_MAX_LENGTH) {
+    throw new TypeError(`Tray title must be at most ${TRAY_TITLE_MAX_LENGTH} characters.`)
+  }
 }
 
 /** The plugin's one tray group split into parts, from `createTrayParts`. */
@@ -106,7 +131,9 @@ export function createTrayParts(tray: DesktopTray): DesktopTrayParts {
         clear() {
           parts[index] = []
           show()
-        }
+        },
+        // The plugin has one title: every part sets that same one.
+        setTitle: (title) => tray.setTitle(title)
       }
     }
   }
@@ -350,7 +377,7 @@ export interface DesktopMainContext {
    * channel. Usable at any time.
    */
   push(channel: string, data: unknown): void
-  /** The plugin's own items in the tray menu; usable at any time. */
+  /** The plugin's own items in the tray menu, and its title beside the icon; usable at any time. */
   tray: DesktopTray
   /** The plugin's own alert window; usable at any time. */
   alerts: DesktopAlerts

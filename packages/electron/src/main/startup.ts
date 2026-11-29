@@ -313,6 +313,10 @@ export async function startMain(deps: StartupDeps): Promise<void> {
       )
     renderTray()
     registered.onTrayChange(renderTray)
+    // The title changes apart from the menu (a countdown, each second): the menu is not rebuilt.
+    const renderTitle = (): void => tray.setTitle(registered.trayTitle())
+    renderTitle()
+    registered.onTrayTitleChange(renderTitle)
   }
 
   // Deep links: each valid one brings up the main window and opens its page there. A link

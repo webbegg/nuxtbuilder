@@ -819,6 +819,49 @@ describe('registerPluginContributions: tray items', () => {
   })
 })
 
+describe('registerPluginContributions: tray title', () => {
+  it('shows no title until a plugin sets one', async () => {
+    const { plugins } = await registered([plugin('a', [], () => {})])
+    expect(plugins.trayTitle()).toBe('')
+  })
+
+  it("joins the plugins' titles in manifest order, leaving out empty ones", async () => {
+    const trays: DesktopMainContext['tray'][] = []
+    const { plugins } = await registered([
+      plugin('a', [], ({ tray }) => void trays.push(tray)),
+      plugin('b', [], ({ tray }) => void trays.push(tray)),
+      plugin('c', [], ({ tray }) => void trays.push(tray))
+    ])
+    trays[2]?.setTitle('Focus 25m')
+    trays[0]?.setTitle('Standup 12m')
+    expect(plugins.trayTitle()).toBe('Standup 12m · Focus 25m')
+    trays[0]?.setTitle('')
+    expect(plugins.trayTitle()).toBe('Focus 25m')
+  })
+
+  it('notifies title listeners on every change, not the menu listeners', async () => {
+    let tray: DesktopMainContext['tray'] | undefined
+    const { plugins } = await registered([plugin('a', [], (ctx) => void (tray = ctx.tray))])
+    const title = vi.fn()
+    const menu = vi.fn()
+    plugins.onTrayTitleChange(title)
+    plugins.onTrayChange(menu)
+    tray?.setTitle('3m')
+    tray?.setTitle('2m')
+    expect(title).toHaveBeenCalledTimes(2)
+    expect(menu).not.toHaveBeenCalled()
+  })
+
+  it('refuses a title that is not one short line, naming the plugin and keeping the last one', async () => {
+    let tray: DesktopMainContext['tray'] | undefined
+    const { plugins } = await registered([plugin('a', [], (ctx) => void (tray = ctx.tray))])
+    tray?.setTitle('3m')
+    expect(() => tray?.setTitle('a\nb')).toThrow('Plugin "a": Tray title must be one line')
+    expect(() => tray?.setTitle(7 as never)).toThrow('Plugin "a": Tray title must be a string')
+    expect(plugins.trayTitle()).toBe('3m')
+  })
+})
+
 describe('registerPluginContributions: badge', () => {
   it('shows nothing until a plugin sets a count', async () => {
     const { plugins } = await registered([plugin('a', [], () => {})])

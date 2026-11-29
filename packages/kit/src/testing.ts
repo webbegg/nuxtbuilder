@@ -12,7 +12,13 @@ import type {
   DesktopTimers,
   DesktopTrayItem
 } from './main'
-import { checkBadgeCount, checkDesktopAction, checkDesktopNotification, runDesktopAction } from './main'
+import {
+  checkBadgeCount,
+  checkDesktopAction,
+  checkDesktopNotification,
+  checkTrayTitle,
+  runDesktopAction
+} from './main'
 
 /** A `DesktopMainContext` that works in memory and records what the plugin did with it. */
 export interface FakeDesktopMainContext extends DesktopMainContext {
@@ -32,6 +38,8 @@ export interface FakeDesktopMainContext extends DesktopMainContext {
   pushed: { channel: string; data: unknown }[]
   /** The tray items as last set (none once cleared). */
   trayItems: readonly DesktopTrayItem[]
+  /** The tray title as last set; `''` when none was set or it was taken off. */
+  trayTitle: string
   /**
    * The open alert's route, latest data and the options it was opened with, or
    * `undefined` when it is closed: `size` holds the width and height (when options were
@@ -142,6 +150,7 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     hooks: { start: [], stop: [], resume: [], clockChange: [] },
     pushed: [],
     trayItems: [],
+    trayTitle: '',
     alert: undefined,
     badgeCount: 0,
     openedUrls: [],
@@ -174,7 +183,11 @@ export function fakeDesktopMainContext<O extends Partial<DesktopMainContext> = o
     },
     tray: {
       set: (items) => void (ctx.trayItems = [...items]),
-      clear: () => void (ctx.trayItems = [])
+      clear: () => void (ctx.trayItems = []),
+      setTitle: (title) => {
+        checkTrayTitle(title)
+        ctx.trayTitle = title
+      }
     },
     alerts: {
       open: (route, data, options) => void (ctx.alert = recordAlert(route, data, options)),

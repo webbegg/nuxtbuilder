@@ -61,6 +61,15 @@ describe('fakeDesktopMainContext', () => {
     expect(ctx.alert).toBeUndefined()
   })
 
+  it('keeps the tray title, checked as the host checks it', () => {
+    const ctx = fakeDesktopMainContext()
+    expect(ctx.trayTitle).toBe('')
+    ctx.tray.setTitle('12m')
+    expect(ctx.trayTitle).toBe('12m')
+    expect(() => ctx.tray.setTitle('a\nb')).toThrow('one line')
+    expect(ctx.trayTitle).toBe('12m')
+  })
+
   it('records the notifications it shows, and shows none once they are turned off', () => {
     const ctx = fakeDesktopMainContext()
     expect(ctx.notify({ title: 'New ticket', body: 'ABC-1' })).toBe(true)

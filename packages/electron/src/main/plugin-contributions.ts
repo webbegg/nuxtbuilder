@@ -20,6 +20,7 @@ import {
   checkBadgeCount,
   checkDesktopAction,
   checkDesktopNotification,
+  checkTrayTitle,
   errorMessage,
   runDesktopAction
 } from '@nuxtbuilder/kit/main'
@@ -145,6 +146,10 @@ export interface RegisteredPlugins {
   trayGroups(): TrayMenuGroup[]
   /** Calls `listener` whenever a plugin sets or clears its tray items. */
   onTrayChange(listener: () => void): void
+  /** Every plugin's tray title, in manifest order, joined with ` · `; `''` when none set one. */
+  trayTitle(): string
+  /** Calls `listener` whenever a plugin sets its tray title. */
+  onTrayTitleChange(listener: () => void): void
   /** The total of every plugin's badge count, for the app icon; 0 when none set one. */
   badgeCount(): number
   /** Calls `listener` whenever a plugin sets or clears its badge count. */
@@ -159,6 +164,7 @@ interface PluginState {
   resume: DesktopLifecycleHook[]
   clockChange: DesktopLifecycleHook[]
   tray: TrayMenuGroup['items']
+  trayTitle: string
   badge: number
   /** The plugin's actions, by name; listed once its registration has succeeded. */
   actions: Map<string, DesktopAction>
@@ -217,6 +223,8 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
   const plugins: PluginState[] = []
   const trayListeners: (() => void)[] = []
   const trayChanged = (): void => trayListeners.forEach((listener) => listener())
+  const titleListeners: (() => void)[] = []
+  const titleChanged = (): void => titleListeners.forEach((listener) => listener())
   const badgeListeners: (() => void)[] = []
   const badgeChanged = (): void => badgeListeners.forEach((listener) => listener())
 
@@ -256,6 +264,7 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
       resume: [],
       clockChange: [],
       tray: [],
+      trayTitle: '',
       badge: 0,
       actions: new Map()
     }
@@ -356,6 +365,15 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         clear: () => {
           state.tray = []
           trayChanged()
+        },
+        setTitle: (title) => {
+          try {
+            checkTrayTitle(title)
+          } catch (error) {
+            throw new PluginContributionError(`Plugin "${id}": ${errorMessage(error)}`)
+          }
+          state.trayTitle = title
+          titleChanged()
         }
       },
       alerts: services.alerts ?? unavailableAlerts(id),
@@ -512,6 +530,14 @@ export async function registerPluginContributions<E extends IpcMainInvokeEventLi
         .map((plugin) => ({ id: plugin.id, items: [...plugin.tray] })),
     onTrayChange(listener) {
       trayListeners.push(listener)
+    },
+    trayTitle: () =>
+      plugins
+        .map((plugin) => plugin.trayTitle)
+        .filter((title) => title !== '')
+        .join(' · '),
+    onTrayTitleChange(listener) {
+      titleListeners.push(listener)
     },
     // Only registered plugins count: a plugin whose registration failed shows nothing.
     badgeCount: () => plugins.reduce((total, plugin) => total + plugin.badge, 0),
