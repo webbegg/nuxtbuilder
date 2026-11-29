@@ -11,7 +11,7 @@ import type {
   DesktopSettingsSection
 } from '@nuxtbuilder/kit'
 import { APP_MAIN_ID, resolveAppMain } from '@nuxtbuilder/kit'
-import { checkProtocolScheme, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
+import { checkProtocolScheme, checkTrayConfig, checkUpdatesConfig } from '@nuxtbuilder/kit/shared'
 import {
   assertSingleAssistantPanel,
   assertUniqueNavItems,
@@ -58,9 +58,11 @@ const ELECTRON_FILES = new Set([
 export default defineNuxtModule<DesktopAppConfig>({
   meta: { name: '@nuxtbuilder/core/desktop', configKey: 'desktop' },
   setup(options, nuxt) {
-    // A wrong scheme or repository fails the build, not the packaged app's deep links or update checks.
+    // A wrong scheme, repository or tray fails the build, not the packaged app's deep links,
+    // update checks or tray clicks.
     if (options.protocol !== undefined) checkProtocolScheme(options.protocol)
     if (options.updates !== undefined) checkUpdatesConfig(options.updates)
+    if (options.tray !== undefined) checkTrayConfig(options.tray)
     // The app's own main code (ADR 0013): one more contribution, after the plugins'.
     const { main, ...hostConfig } = options
     const appMain = main === undefined ? undefined : resolveAppMain(nuxt.options.rootDir, main)

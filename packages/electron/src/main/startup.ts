@@ -1,4 +1,4 @@
-import type { DesktopAppConfig } from '@nuxtbuilder/kit/main'
+import { TRAY_POPOVER_SIZE, type DesktopAppConfig } from '@nuxtbuilder/kit/main'
 import { watchClockChanges, type ClockSources } from './clock-watch'
 import type { Appearance, AppearanceStore } from './appearance-store'
 import { checkProtocolScheme, errorMessage } from '@nuxtbuilder/kit/main'
@@ -13,7 +13,7 @@ import {
   type ShutdownPart
 } from './nuxt-server'
 import type { RegisteredPlugins } from './plugin-contributions'
-import { buildTrayMenu, type TrayHandle, type TrayOptions } from './tray-menu'
+import { buildTrayMenu, type TrayBounds, type TrayHandle, type TrayOptions } from './tray-menu'
 import type { MenuAction } from './app-menu'
 
 const SHUTDOWN_TIMEOUT_MS = 5000
@@ -24,6 +24,15 @@ export interface IpcRegistration {
   onApplied: (appearance: Appearance) => void
   /** Backs the open-at-login channels; in dev it reports `unsupported` and never registers. */
   loginItem: LoginItem
+}
+
+/** What the host asks for when it makes the tray popover (`desktop.tray.leftClick: 'popover'`). */
+export interface PopoverRequest {
+  /** The page it shows: `desktop.tray.popover.route` on the app's origin. */
+  url: string
+  size: { width: number; height: number }
+  /** The tray icon's bounds now, to open under it. */
+  anchor: () => TrayBounds
 }
 
 /** Everything `startMain` needs from Electron, injected so it can be faked. */
@@ -97,6 +106,8 @@ export interface StartupDeps {
   onMainWindowClosed: (listener: () => void) => void
   /** The host's single system tray, registered in background mode. */
   tray: { create(options: TrayOptions): TrayHandle }
+  /** The tray popover (`popover-window.ts`), made once the tray exists. */
+  popover: { create(request: PopoverRequest): { toggle(): void } }
   /** Electron's `powerMonitor`: `resume` fires when the system wakes from sleep. */
   powerMonitor: { on(event: 'resume', listener: () => void): void }
   /** The clocks watched for wall-clock and time zone changes (`systemClockSources`). */
@@ -294,18 +305,38 @@ export async function startMain(deps: StartupDeps): Promise<void> {
 
   if (background) {
     // `toggle-window`: a left click opens the main window, or closes it when it has focus.
-    // Linux trays often report no clicks at all, so there the menu stays on every click.
-    const toggles = deps.desktop.tray?.leftClick === 'toggle-window' && deps.platform !== 'linux'
+    // `popover`: a left click opens or closes the popover under the icon. Linux trays often
+    // report no clicks at all, so there the menu stays on every click.
+    const config = deps.desktop.tray
+    const leftClick = deps.platform === 'linux' ? 'menu' : (config?.leftClick ?? 'menu')
     const toggleMainWindow = (): void => {
       if (deps.isMainWindowFocused()) deps.closeMainWindow()
       else openMainWindow()
     }
+    // Made once the tray exists, since it opens under the icon; a click before cannot happen.
+    let popover: { toggle(): void } | undefined
+    const onClick = {
+      menu: undefined,
+      'toggle-window': toggleMainWindow,
+      popover: () => popover?.toggle()
+    }[leftClick]
     const tray = deps.tray.create({
-      icon: deps.desktop.tray?.icon,
-      tooltip: deps.desktop.tray?.tooltip,
-      template: deps.platform === 'darwin' && deps.desktop.tray?.icon !== undefined,
-      ...(toggles ? { onClick: toggleMainWindow } : {})
+      icon: config?.icon,
+      tooltip: config?.tooltip,
+      template: deps.platform === 'darwin' && config?.icon !== undefined,
+      ...(onClick ? { onClick } : {})
     })
+    if (leftClick === 'popover' && config?.popover !== undefined) {
+      const { route, width, height } = config.popover
+      popover = deps.popover.create({
+        url: new URL(route, origin).href,
+        size: {
+          width: width ?? TRAY_POPOVER_SIZE.width,
+          height: height ?? TRAY_POPOVER_SIZE.height
+        },
+        anchor: () => tray.bounds()
+      })
+    }
     // Host items first, then each plugin's group; re-rendered whenever a plugin changes its items.
     const renderTray = (): void =>
       tray.setMenu(

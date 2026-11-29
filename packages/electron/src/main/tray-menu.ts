@@ -32,6 +32,16 @@ export interface TrayHandle {
   setMenu(items: TrayMenuItem[]): void
   /** Text beside the icon (macOS menu bar only); `''` shows none. */
   setTitle(title: string): void
+  /** The icon's bounds on screen, for the popover to open under it. */
+  bounds(): TrayBounds
+}
+
+/** A rectangle on screen, in pixels. */
+export interface TrayBounds {
+  x: number
+  y: number
+  width: number
+  height: number
 }
 
 /** The host's own actions, always at the top of the menu. */
