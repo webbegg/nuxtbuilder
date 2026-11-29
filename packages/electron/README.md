@@ -334,6 +334,17 @@ With `desktop.backgroundMode`, `startMain` runs the app as a tray app:
   and a right click opens the menu. On Linux every click opens the menu, since Linux trays often
   report no clicks. Checked on macOS only: on Windows a tray click may take focus from the window
   first, so a second click may bring the window forward instead of closing it.
+- With `leftClick: 'popover'` a left click opens `desktop.tray.popover`, a small window under the
+  icon showing the app page `popover.route` (360 × 480 by default), and a right click opens the
+  menu. A click while it shows hides it, and so does a click anywhere else. It keeps its page
+  between uses. It opens above an icon in a taskbar at the bottom, and stays on the display. On
+  macOS it has the system's popover material behind a page with a transparent background, and
+  showing it activates the app, so the page gets the keyboard. Activating also brings an open main
+  window in front of other apps' windows. The desktop module checks the `tray` section when the
+  app builds (`checkTrayConfig`). `src/main/popover-window.ts` holds it. Checked on macOS only,
+  and that the page gets the keyboard is not checked yet. A click on the icon while the popover
+  shows first takes its focus, which hides it; for 300 ms after that a click does not open it
+  again. On Windows the click may arrive before the focus change, so this may differ there.
 - It creates no main window at start, and closing every window does not quit the app.
 
 Without background mode nothing changes: one main window at start, and closing every window quits

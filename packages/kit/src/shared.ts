@@ -31,6 +31,67 @@ export function checkUpdatesConfig(updates: unknown): asserts updates is { githu
   }
 }
 
+/** The size the tray popover opens at when the app gives none (`desktop.tray.popover`). */
+export const TRAY_POPOVER_SIZE = { width: 360, height: 480 } as const
+
+/** The sizes `desktop.tray.popover` may set, in pixels. */
+export const TRAY_POPOVER_BOUNDS = {
+  min: { width: 240, height: 160 },
+  max: { width: 640, height: 800 }
+} as const
+
+const LEFT_CLICKS = ['menu', 'toggle-window', 'popover']
+
+// A path of the app: one `/`, then no second `/` or `\` (which would name another host), no space.
+const APP_PAGE = /^\/(?![/\\])[^\s\\]*$/
+
+/**
+ * Throws unless `tray` is a valid `desktop.tray`: a known `leftClick`, and with `'popover'` a
+ * `popover.route` that is a page path of the app and sizes within `TRAY_POPOVER_BOUNDS`. A
+ * `popover` without `leftClick: 'popover'` throws too, since nothing would open it. The desktop
+ * module checks it when the app builds.
+ */
+export function checkTrayConfig(tray: unknown): void {
+  if (typeof tray !== 'object' || tray === null) {
+    throw new Error(`desktop.tray must be an object, got ${JSON.stringify(tray)}.`)
+  }
+  const { leftClick, popover } = tray as { leftClick?: unknown; popover?: unknown }
+  if (leftClick !== undefined && !LEFT_CLICKS.includes(leftClick as string)) {
+    throw new Error(
+      `desktop.tray.leftClick must be "menu", "toggle-window" or "popover"; got ${JSON.stringify(leftClick)}.`
+    )
+  }
+  if (leftClick !== 'popover') {
+    if (popover !== undefined) {
+      throw new Error('desktop.tray.popover is set, but only opens with desktop.tray.leftClick: "popover".')
+    }
+    return
+  }
+  const { route, width, height } = (typeof popover === 'object' && popover !== null ? popover : {}) as {
+    route?: unknown
+    width?: unknown
+    height?: unknown
+  }
+  if (typeof route !== 'string' || !APP_PAGE.test(route)) {
+    throw new Error(
+      `desktop.tray.popover.route must be a page of the app, a path such as "/nudge"; got ${JSON.stringify(route)}.`
+    )
+  }
+  for (const [name, value] of [
+    ['width', width],
+    ['height', height]
+  ] as const) {
+    const { min, max } = TRAY_POPOVER_BOUNDS
+    if (value === undefined) continue
+    if (!Number.isInteger(value) || (value as number) < min[name] || (value as number) > max[name]) {
+      throw new Error(
+        `desktop.tray.popover.${name} must be a whole number of pixels from ${min[name]} to ${max[name]}; ` +
+          `got ${JSON.stringify(value)}.`
+      )
+    }
+  }
+}
+
 // Schemes the system, the browser engine or the web own: an app claiming one would take over
 // the user's links or the app's own pages.
 const RESERVED = new Set([

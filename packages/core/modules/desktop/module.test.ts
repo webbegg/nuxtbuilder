@@ -296,6 +296,18 @@ describe('desktop collector module', () => {
     )
   }, 60_000)
 
+  it('refuses a tray left click mode it does not know, when the app builds', async () => {
+    await expect(generateWith({ desktop: { tray: { leftClick: 'window' as 'menu' } } })).rejects.toThrow(
+      /desktop\.tray\.leftClick must be "menu", "toggle-window" or "popover"/
+    )
+  }, 60_000)
+
+  it('refuses a tray popover route that is not a page of the app, when the app builds', async () => {
+    await expect(
+      generateWith({ desktop: { tray: { leftClick: 'popover', popover: { route: 'https://evil.example/' } } } })
+    ).rejects.toThrow(/desktop\.tray\.popover\.route must be a page of the app/)
+  }, 60_000)
+
   it('refuses a deep-link scheme the app may not own, when the app builds', async () => {
     await expect(generateWith({ desktop: { protocol: 'https' } })).rejects.toThrow(
       /desktop\.protocol "https" belongs to the system or the web/

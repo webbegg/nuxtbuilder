@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { Appearance } from './appearance-store'
 import type { NuxtServer } from './nuxt-server'
 import type { WindowLike } from './native-appearance'
-import { startMain, type StartupDeps } from './startup'
+import { startMain, type PopoverRequest, type StartupDeps } from './startup'
 import type { TrayMenuItem, TrayOptions } from './tray-menu'
 import type {
   DesktopAppConfig,
@@ -18,6 +18,7 @@ import {
 const STORED: Appearance = { colorMode: 'dark', theme: 'mono' }
 const URL_ = 'http://127.0.0.1:4000'
 const APP_ID = 'com.acme.notes'
+const TRAY_BOUNDS = { x: 1000, y: 0, width: 24, height: 24 }
 
 type Listener = (...args: never[]) => void
 
@@ -49,6 +50,8 @@ interface Ctx {
   setWindowTotal(n: number): void
   /** Every tray the host registered, with the menus it set, latest last. */
   trays: { options: TrayOptions; menus: TrayMenuItem[][]; titles: string[] }[]
+  /** Every popover the host asked for, with its toggle. */
+  popovers: { request: PopoverRequest; toggle: Mock }[]
   /** Clicks the item with this label in the latest menu of the only tray. */
   clickTray(label: string): void
   /** Closes the last window, as Electron does: without a listener, the app quits. */
@@ -125,6 +128,7 @@ function setup(options: SetupOptions = {}): Ctx {
   } = options
   const log = { log: vi.fn(), error: vi.fn() }
   const trays: Ctx['trays'] = []
+  const popovers: Ctx['popovers'] = []
   const calls: string[] = []
   const listeners: Record<string, Listener> = {}
   const windows: WindowLike[] = []
@@ -262,8 +266,17 @@ function setup(options: SetupOptions = {}): Ctx {
         trays.push(tray)
         return {
           setMenu: (items: TrayMenuItem[]) => tray.menus.push(items),
-          setTitle: (title: string) => tray.titles.push(title)
+          setTitle: (title: string) => tray.titles.push(title),
+          bounds: () => TRAY_BOUNDS
         }
+      })
+    },
+    popover: {
+      create: vi.fn((request: PopoverRequest) => {
+        calls.push('popover.create')
+        const toggle = vi.fn()
+        popovers.push({ request, toggle })
+        return { toggle }
       })
     },
     log
@@ -279,6 +292,7 @@ function setup(options: SetupOptions = {}): Ctx {
     nuxt,
     setWindowTotal: (n: number) => (windowTotal = n),
     trays,
+    popovers,
     clickTray: (label: string) => {
       expect(trays).toHaveLength(1)
       const item = trays[0].menus.at(-1)?.find((i) => i.type === 'normal' && i.label === label)
@@ -876,6 +890,62 @@ describe('startup: tray', () => {
   it('with leftClick toggle-window on Linux, keeps the menu on every click (tray clicks are unreliable there)', async () => {
     const ctx = await started({ desktop: TOGGLE, platform: 'linux' })
     expect(ctx.trays[0].options.onClick).toBeUndefined()
+  })
+
+  const POPOVER: DesktopAppConfig = {
+    ...BACKGROUND,
+    tray: { ...BACKGROUND.tray, leftClick: 'popover', popover: { route: '/nudge/today' } }
+  }
+
+  it.each(['darwin', 'win32'] as const)(
+    'with leftClick popover on %s, a left click toggles the popover on the app page, under the icon',
+    async (platform) => {
+      const ctx = await started({ desktop: POPOVER, platform })
+      expect(ctx.popovers).toHaveLength(1)
+      const [popover] = ctx.popovers
+      expect(popover?.request).toMatchObject({
+        url: `${URL_}/nudge/today`,
+        size: { width: 360, height: 480 }
+      })
+      expect(popover?.request.anchor()).toEqual(TRAY_BOUNDS)
+      expect(popover?.toggle).not.toHaveBeenCalled()
+      ctx.trays[0].options.onClick?.()
+      expect(popover?.toggle).toHaveBeenCalledOnce()
+      expect(ctx.deps.createWindow).not.toHaveBeenCalled()
+      expect(ctx.deps.dock.show).not.toHaveBeenCalled()
+    }
+  )
+
+  it('with leftClick popover, opens at the size the app gives and still offers the menu', async () => {
+    const desktop: DesktopAppConfig = {
+      ...POPOVER,
+      tray: { leftClick: 'popover', popover: { route: '/nudge', width: 320, height: 600 } }
+    }
+    const ctx = await started({ desktop, platform: 'darwin' })
+    expect(ctx.popovers[0]?.request.size).toEqual({ width: 320, height: 600 })
+    expect(trayLabels(ctx)).toEqual(['Open', 'Quit'])
+  })
+
+  it('with leftClick popover on Linux, keeps the menu on every click and makes no popover', async () => {
+    const ctx = await started({ desktop: POPOVER, platform: 'linux' })
+    expect(ctx.trays[0].options.onClick).toBeUndefined()
+    expect(ctx.deps.popover.create).not.toHaveBeenCalled()
+  })
+
+  // The desktop module refuses this when the app builds; the host must not leave a dead icon.
+  it('with leftClick popover but no popover page, keeps the menu on the left click and says why', async () => {
+    const desktop: DesktopAppConfig = { ...BACKGROUND, tray: { leftClick: 'popover' } }
+    const ctx = await started({ desktop, platform: 'darwin' })
+    expect(ctx.trays[0].options.onClick).toBeUndefined()
+    expect(ctx.deps.popover.create).not.toHaveBeenCalled()
+    expect(ctx.deps.log.error).toHaveBeenCalledWith(
+      '[tray] desktop.tray.leftClick is "popover" but desktop.tray.popover is not set: the left click opens the menu.'
+    )
+  })
+
+  it('without background mode, makes no popover', async () => {
+    const ctx = await started({ desktop: { tray: POPOVER.tray }, platform: 'darwin' })
+    expect(ctx.deps.popover.create).not.toHaveBeenCalled()
   })
 
   it('without a declared icon, asks for the framework icon, never as a template', async () => {

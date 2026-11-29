@@ -167,9 +167,23 @@ export interface DesktopAppConfig {
     /**
      * What a left click on the tray icon does. `'menu'` (the default) opens the tray menu.
      * `'toggle-window'` opens the main window, or closes it when it has focus; a right click
-     * then opens the menu. On Linux every click opens the menu: tray clicks are unreliable there.
+     * then opens the menu. `'popover'` opens or closes `popover`, a small window under the icon; a
+     * right click then opens the menu. On Linux every click opens the menu: tray clicks are
+     * unreliable there.
      */
-    leftClick?: 'menu' | 'toggle-window'
+    leftClick?: 'menu' | 'toggle-window' | 'popover'
+    /**
+     * The small window a left click opens under the tray icon, with `leftClick: 'popover'`. It
+     * shows the app page `route`, such as `'/nudge'`, and hides when it loses focus, keeping its
+     * page. Its size defaults to 360 × 480 pixels (`TRAY_POPOVER_SIZE`, within
+     * `TRAY_POPOVER_BOUNDS`). The page usually sets `definePageMeta({ shell: false })`; on macOS
+     * a page with a transparent background shows the system's popover material behind it.
+     */
+    popover?: {
+      route: string
+      width?: number
+      height?: number
+    }
   }
   /**
    * Tell the user of a newer release: the packaged app checks the latest published release of

@@ -14,7 +14,8 @@ import {
   session,
   Tray,
   type BrowserWindowConstructorOptions,
-  type IpcMainInvokeEvent
+  type IpcMainInvokeEvent,
+  type Rectangle
 } from 'electron'
 import { join } from 'path'
 import { homedir } from 'node:os'
@@ -24,7 +25,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { resolveNuxtUrl } from './nuxt-server'
 import { isTrustedSender } from './trusted-sender'
 import { createAppearanceHandlers } from './appearance-ipc'
-import { createAppearanceStore, type Appearance } from './appearance-store'
+import { createAppearanceStore, type Appearance, type ThemeId } from './appearance-store'
 import { autostartDirectory, createLoginItem, createLoginItemDefaultMarker } from './login-item'
 import { createLoginItemHandlers } from './login-item-ipc'
 import { createNotifications } from './notifications'
@@ -46,7 +47,8 @@ import { createWindowStateStore, initialWindowBounds, type WindowStateStore } fr
 import { buildApplicationMenu, MENU_ACTION_CHANNEL, type MenuAction } from './app-menu'
 import { createAlertWindows, type AlertWindows } from './alert-window'
 import { createPluginPush } from './plugin-push'
-import { startMain, type IpcRegistration } from './startup'
+import { startMain, type IpcRegistration, type PopoverRequest } from './startup'
+import { createPopover, type Popover } from './popover-window'
 import { DEEP_LINK_CHANNEL } from './deep-link'
 import { COMMAND_DONE_CHANNEL, SET_COMMANDS_CHANNEL } from './page-commands'
 import { createMainWindowCommands } from './main-window-commands'
@@ -221,6 +223,29 @@ function createAlertBrowserWindow(
   return window
 }
 
+// The appearance's theme, once IPC registration loaded it (the popover is made after that).
+let windowTheme: () => ThemeId = () => 'default'
+
+// The tray popover (`desktop.tray.leftClick: 'popover'`), made once the tray exists.
+let popover: Popover | undefined
+
+function createTrayPopover(request: PopoverRequest): Popover {
+  const origin = new URL(request.url).origin
+  popover = createPopover({
+    ...request,
+    platform: process.platform,
+    preloadPath: join(__dirname, '../preload/index.cjs'),
+    appearance: () => ({ dark: nativeTheme.shouldUseDarkColors, theme: windowTheme() }),
+    workAreaNear: (point) => screen.getDisplayNearestPoint(point).workArea,
+    // Alert windows and the popover get the same guards: links leave for the browser.
+    createWindow: (options) => createAlertBrowserWindow(options, origin),
+    now: () => Date.now(),
+    activate: () => app.focus({ steal: true }),
+    log: console
+  })
+  return popover
+}
+
 // Held at module level: a Tray that is garbage-collected disappears from the menu bar.
 let tray: Tray | undefined
 
@@ -238,8 +263,13 @@ function createTray({ icon: iconPath, tooltip, template, onClick }: TrayOptions)
   // macOS only (Electron ignores it elsewhere). Digits keep one width, so a countdown in the
   // title does not shift the menu-bar icons beside it.
   const setTitle = (title: string): void => tray?.setTitle(title, { fontType: 'monospacedDigit' })
+  const bounds = (): Rectangle => tray?.getBounds() ?? { x: 0, y: 0, width: 0, height: 0 }
   if (!onClick) {
-    return { setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items)), setTitle }
+    return {
+      setMenu: (items) => tray?.setContextMenu(Menu.buildFromTemplate(items)),
+      setTitle,
+      bounds
+    }
   }
   // A context menu would open on every click, so keep the menu and pop it up on a right click.
   let menu = Menu.buildFromTemplate([])
@@ -249,7 +279,8 @@ function createTray({ icon: iconPath, tooltip, template, onClick }: TrayOptions)
     setMenu: (items) => {
       menu = Menu.buildFromTemplate(items)
     },
-    setTitle
+    setTitle,
+    bounds
   }
 }
 
@@ -279,8 +310,9 @@ async function registerIpcHandlers(
     }
   }
 
-  // Alert windows paint the latest theme background before their page loads.
+  // Alert windows and the popover paint the latest theme background before their page loads.
   let theme = initial.theme
+  windowTheme = () => theme
   const appearance = createAppearanceHandlers({
     store: appearanceStore,
     guard,
@@ -442,9 +474,11 @@ function applyContentSecurityPolicy(appOrigin: string): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-/** The open windows, alert windows excluded. */
+/** The open windows, alert windows and the tray popover excluded. */
 function appWindows(): BrowserWindow[] {
-  return BrowserWindow.getAllWindows().filter((window) => !alertWindows?.owns(window))
+  return BrowserWindow.getAllWindows().filter(
+    (window) => !alertWindows?.owns(window) && !popover?.owns(window)
+  )
 }
 
 app.whenReady().then(async () => {
@@ -560,6 +594,7 @@ app.whenReady().then(async () => {
     setBadgeCount: (count) => void app.setBadgeCount(count),
     onMainWindowClosed: (listener) => mainWindowClosedListeners.push(listener),
     tray: { create: createTray },
+    popover: { create: createTrayPopover },
     powerMonitor,
     clock: systemClockSources,
     log: console

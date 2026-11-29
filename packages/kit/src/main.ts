@@ -9,8 +9,11 @@ export type { DesktopAppConfig, DesktopMainContribution, DesktopPluginOptionValu
 export { isPluginId } from './namespace'
 export {
   checkProtocolScheme,
+  checkTrayConfig,
   checkUpdatesConfig,
   errorMessage,
+  TRAY_POPOVER_BOUNDS,
+  TRAY_POPOVER_SIZE,
   isPluginPagePath,
   pluginPagePrefix,
   type OAuthAccount,
