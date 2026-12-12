@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/checkpoint.test.js`: each test builds a real git repository
+// Git checkpoints: each test builds a real git repository
 // in a temporary directory.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'

@@ -1,7 +1,6 @@
 // The @ menu of a linked chat's prompt: it follows the "@query" word at the caret, lists what
 // the search answers for it and handles the menu's keys. Free of Vue: the page hands it a
-// reactive `state` and applies the prompt edits it answers. Ported from cclient's
-// `useMentions.js`.
+// reactive `state` and applies the prompt edits it answers.
 import { findMention, insertMention, type Mention, type MentionEntry, type PromptEdit } from './mentions'
 
 /** What the menu shows; the page renders it. */

@@ -1,5 +1,5 @@
-// What the question card keeps of the user's replies before sending them, ported from
-// cclient's `QuestionCard.vue`. Pure: the card component stays thin.
+// What the question card keeps of the user's replies before sending them.
+// Pure: the card component stays thin.
 import type { Question, QuestionReply } from './questions'
 
 /** The card's reply to one question, with the typed text always present. */

@@ -101,7 +101,7 @@ export function branchNameProblem(name: unknown): string | undefined {
 
 /**
  * The branch picker's search: a case-insensitive substring match, plus the name to create
- * when the typed one is not a local branch yet. Ported from cclient's `chat/branches.js`.
+ * when the typed one is not a local branch yet.
  */
 export function filterBranches(
   branches: Branch[],

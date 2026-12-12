@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-github",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Your GitHub pull requests from the gh CLI: reviews requested from you and your own open pull requests",
   "type": "module",
   "exports": {

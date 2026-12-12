@@ -11,8 +11,9 @@ reference for every command, option and driver gotcha). `up` starts both process
 background with Chrome DevTools Protocol (CDP) enabled. Every other command connects to the
 running window, does one thing, and exits: no REPL, no tmux, no Playwright, only Node built-ins.
 
-All paths are relative to `apps/quickstart/`; the driver drives the app in the working directory. Verified on macOS (x64, Node 26.11.1,
-pnpm 12.9.1). Not run on Linux: CI builds on Ubuntu but never launches the app.
+All paths are relative to `apps/quickstart/`; the driver drives the app in the working directory. Verified on macOS. Not run on Linux: CI builds on Ubuntu
+(Node 24) but never launches the app. Below, `pnpm exec nuxtbuilder-run <command>` is the run
+driver.
 
 ## Prerequisites
 
@@ -31,18 +32,17 @@ Nothing to build: `up` runs the dev servers.
 
 ```bash
 cd apps/quickstart
-dr() { pnpm exec nuxtbuilder-run "$@"; }
-dr up                  # ~25s; repairs Electron if needed
-dr status
-dr ss 01-home
-dr click-text Settings
-dr click-text Light
-dr eval 'document.documentElement.className'   # "light"
-dr click-text System                           # restore
-dr goto /hello
-dr invoke plugin:hello:greet '"Agent"'
-dr console 4000
-dr down
+pnpm exec nuxtbuilder-run up                  # ~25s; repairs Electron if needed
+pnpm exec nuxtbuilder-run status
+pnpm exec nuxtbuilder-run ss 01-home
+pnpm exec nuxtbuilder-run click-text Settings
+pnpm exec nuxtbuilder-run click-text Light
+pnpm exec nuxtbuilder-run eval 'document.documentElement.className'   # "light"
+pnpm exec nuxtbuilder-run click-text System                           # restore
+pnpm exec nuxtbuilder-run goto /hello
+pnpm exec nuxtbuilder-run invoke plugin:hello:greet '"Agent"'
+pnpm exec nuxtbuilder-run console 4000
+pnpm exec nuxtbuilder-run down
 ```
 
 `up` prints `electron: window ready, CDP on 127.0.0.1:9333` once the Vue app is mounted
@@ -87,7 +87,7 @@ The driver drives the app in its working directory (or the one `APP_DIR` names).
 driver's README covers this, and window selection with `PAGE`.
 
 To run next to another `pnpm dev` (another worktree), move all three ports:
-`NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 dr up`, and pass
+`NUXT_PORT=3012 NUXT_DEV_URL=http://localhost:3012 CDP_PORT=9342 pnpm exec nuxtbuilder-run up`, and pass
 the same `NUXT_DEV_URL` and `CDP_PORT` to every later command.
 
 ## Run (human path)
@@ -107,7 +107,7 @@ linted and tested with `@nuxtbuilder/electron` (`pnpm lint`, `pnpm test` in `pac
 
 ## Gotchas
 
-- **Electron binary silently missing on Node 26.** Electron's `install.js` finds its cached
+- **Electron binary silently missing on Node 26** (seen on 26.11; CI uses Node 24). Electron's `install.js` finds its cached
   zip, then exits 0 without unpacking `Electron.app` or writing `path.txt`. The extract-zip
   step does not finish under Node 26.11. Re-running the installer does the same.
   `up`/`ensure-electron` falls back to `ditto -x -k <cached zip> node_modules/electron/dist`
@@ -133,12 +133,11 @@ linted and tested with `@nuxtbuilder/electron` (`pnpm lint`, `pnpm test` in `pac
 ## Troubleshooting
 
 - **`Error: Electron uninstall`** from electron-vite: the binary is missing (first gotcha).
-  Run `dr ensure-electron`.
+  Run `pnpm exec nuxtbuilder-run ensure-electron`.
 - **`ERROR: http://localhost:3000 is already served by another process`**: a `pnpm dev`
   is already running. Stop it (and any stray Electron), then `up`.
 - **zsh: `no such file or directory: pnpm exec ...`**: you put the command in a variable
-  (`$DR ss`). zsh does not word-split variables. Use a function:
-  `dr() { pnpm exec nuxtbuilder-run "$@"; }`.
+  (`$RUN ss`). zsh does not word-split variables. Use a shell function instead.
 - **`Command "nuxtbuilder-run" not found`**: the workspace was installed before the bin existed.
   Run `pnpm install --force` from the repo root (a plain install with an unchanged lockfile does
-  not link it), then `dr ensure-electron`.
+  not link it), then `pnpm exec nuxtbuilder-run ensure-electron`.

@@ -2,7 +2,7 @@
 // The @ menu of a linked chat's prompt: a popover over the prompt with the files and folders of
 // its folder that match what follows the @, best first, with the highlighted one marked. The
 // prompt keeps the focus: the page moves the highlight with the arrow keys and picks with
-// Enter or Tab (`mention-menu.ts`); a click picks an entry (from cclient's `MentionMenu.vue`).
+// Enter or Tab (`mention-menu.ts`); a click picks an entry.
 import type { MentionEntry } from '../../mentions'
 
 const props = defineProps<{

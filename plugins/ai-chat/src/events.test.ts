@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/claudeEvents.test.js`.
+// The translator from SDK messages to chat events.
 import { describe, expect, it } from 'vitest'
 import { createTranslator, MAX_OUTPUT_CHARS, type AgentMessage } from './events'
 

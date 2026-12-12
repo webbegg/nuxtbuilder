@@ -1,4 +1,4 @@
-// Ported from cclient's renderer `chat/mentions.test.js`.
+// The @ mentions: channels and prompt edits.
 import { describe, expect, it } from 'vitest'
 import { findMention, insertMention, insertReferences, type MentionEntry } from './mentions'
 

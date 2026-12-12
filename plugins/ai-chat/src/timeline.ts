@@ -1,7 +1,7 @@
 // How a turn's reply reads in the chat: consecutive tool calls become one group with a summary
 // ("Ran 3 commands, read 2 files"), and once the turn ends everything before its final answer
-// folds into "Worked for …". Ported from cclient's `src/renderer/src/chat/timeline.js` (its
-// reducer half is the conversation's `apply`). Pure: no Vue, Nuxt or Electron imports.
+// folds into "Worked for …". (The
+// reducer half is the conversation's `apply`.) Pure: no Vue, Nuxt or Electron imports.
 import type { ToolCall, ToolStatus, Turn, TurnItem } from './conversation'
 import { SHOW_UI_TOOL, surfaceOf, type Surface } from './a2ui'
 import { cardOf, SHOW_CARD_TOOL, type Card } from './card'

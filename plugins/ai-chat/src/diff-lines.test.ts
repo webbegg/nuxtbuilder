@@ -1,4 +1,4 @@
-// The diff view's lines, ported from cclient's `DiffView.vue`.
+// The diff view's lines.
 import { describe, expect, it } from 'vitest'
 import { diffLines } from './diff-lines'
 

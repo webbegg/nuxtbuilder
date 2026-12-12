@@ -1,4 +1,4 @@
-// What cclient's `QuestionCard.vue` did with the user's replies before sending them.
+// What the question card does with the user's replies before sending them.
 import { describe, expect, it } from 'vitest'
 import { choose, isAnswered, newReplies, typeOther } from './question-card'
 import type { Question } from './questions'

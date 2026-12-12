@@ -1,6 +1,6 @@
 // Translates Claude Agent SDK messages into the small event contract the chat page consumes.
 // Subagent traffic (`parent_tool_use_id` set) is skipped: only the main conversation is shown.
-// Ported from cclient's `src/main/claudeEvents.js`. Pure: no Node, Nuxt or Electron imports.
+// Pure: no Node, Nuxt or Electron imports.
 import type { ApprovalEvent } from './approval'
 import type { FilesChangedEvent } from './changes'
 

@@ -1,6 +1,6 @@
 // Files and folders dropped into a linked chat's prompt, in the main process: those in the
-// chat's folder become @ references relative to it; any other is refused. Ported from cclient's
-// `main/dropped.js`, which referenced paths outside the folder by their absolute path.
+// chat's folder become @ references relative to it; any other is refused, not
+// referenced by its absolute path.
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { DroppedEntries, MentionEntry } from './mentions'

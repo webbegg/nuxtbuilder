@@ -1,6 +1,5 @@
 // The models and effort levels the user picks from, their channels, and what a pick turns into
-// for the SDK. Ported from cclient's `src/main/models.js` and the renderer's
-// `chat/modelSettings.js`. Shared by the main module and the chat page, so it imports only
+// for the SDK. Shared by the main module and the chat page, so it imports only
 // types from the SDK and nothing from Nuxt, Node or Electron.
 import type { EffortLevel, ModelInfo, Options } from '@anthropic-ai/claude-agent-sdk'
 

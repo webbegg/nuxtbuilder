@@ -1,4 +1,4 @@
-// The changed-files tree, ported from cclient's `src/renderer/src/chat/fileTree.test.js`.
+// The changed-files tree.
 import { describe, expect, it } from 'vitest'
 import { buildFileTree, treeKey, type FileTreeNode } from './file-tree'
 

@@ -1,5 +1,5 @@
 // How the chat page reads attached images: the browser's FileReader, and a canvas to redraw
-// an oversized image smaller (from cclient's `useAttachments.js`).
+// an oversized image smaller.
 import type { ImageReader } from '../attachments'
 
 /** WebP quality of a shrunk image. */

@@ -1,5 +1,5 @@
-// What the chat page shows of a linked chat's git workspace. `filterBranches` is ported from
-// cclient's `src/renderer/src/chat/branches.test.js`.
+// What the chat page shows of a linked chat's git workspace. `filterBranches` is the branch
+// picker's search.
 import { describe, expect, it } from 'vitest'
 import { branchModeItems, filterBranches, type Branch } from './workspace'
 

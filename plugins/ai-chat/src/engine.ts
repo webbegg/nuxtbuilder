@@ -34,7 +34,7 @@ const noOtherTool: NonNullable<Options['canUseTool']> = async () => ({
 
 /**
  * Set when the app is launched from inside a Claude Code session (as in development): the
- * agent would join that session. From cclient's `claude.js`, plus the entry point, which the
+ * agent would join that session. The entry point is also set, which the
  * SDK sets for its own agent when it is unset.
  */
 const HOST_SESSION_VARIABLES = [
@@ -58,7 +58,7 @@ const OTHER_CREDENTIALS = ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
  * The agent's environment: the app's own, without the host session variables.
  * - With `apiKey`, it signs in with it, without other credentials, and keeps its local files
  *   in `configDirectory`.
- * - Without one, it signs in with the user's Claude Code login, as cclient does: no API key
+ * - Without one, it signs in with the user's Claude Code login: no API key
  *   (it would take precedence over the login), and Claude Code's own config folder, where the
  *   login is kept.
  */

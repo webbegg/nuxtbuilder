@@ -1,6 +1,6 @@
 // The images attached to the message the user is writing: which files can be attached, and
-// reading them as data URLs, shrinking the oversized ones first. Ported from cclient's
-// `chat/attachments.js` and `components/chat/useAttachments.js`. Pure: the chat page passes
+// reading them as data URLs, shrinking the oversized ones first.
+// Pure: the chat page passes
 // the browser's way of reading and redrawing images (`ImageReader`) and reactive state.
 import { IMAGE_TYPES, MAX_IMAGE_BASE64, MAX_IMAGES } from './user-message'
 

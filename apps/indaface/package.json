@@ -1,11 +1,12 @@
 {
   "name": "indaface",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "productName": "Indaface",
   "version": "1.1.0",
   "description": "Indaface desktop app built on NuxtBuilder",
-  "author": "example.com",
+  "author": "Marcos Juan",
   "main": "./out/main/index.cjs",
   "scripts": {
     "dev": "nuxtbuilder dev",

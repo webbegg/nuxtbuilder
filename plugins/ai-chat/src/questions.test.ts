@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/questions.test.js`.
+// The question card's questions and the answers it returns.
 import { describe, expect, it } from 'vitest'
 import { toAnswers, toQuestions } from './questions'
 

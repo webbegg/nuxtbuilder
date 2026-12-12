@@ -1,5 +1,5 @@
 // Git checkpoints of a linked folder: a snapshot of its files before and after a turn, the
-// files the turn changed and their diffs. Ported from cclient's `src/main/checkpoint.js`.
+// files the turn changed and their diffs.
 // Main module only: it runs the `git` program (`git.ts`).
 import { copyFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

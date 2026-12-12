@@ -1,5 +1,5 @@
-// The lines of a unified diff as the diff view shows them, ported from cclient's
-// `DiffView.vue`. Pure: no Vue, Nuxt or Electron imports.
+// The lines of a unified diff as the diff view shows them.
+// Pure: no Vue, Nuxt or Electron imports.
 
 /** What a diff line is: a file header, a hunk header, an added, removed or unchanged line. */
 export type DiffLineKind = 'meta' | 'hunk' | 'add' | 'del' | 'context'

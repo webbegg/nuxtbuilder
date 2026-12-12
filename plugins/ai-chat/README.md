@@ -19,38 +19,38 @@ are defined in its [glossary](GLOSSARY.md).
 | The open chats the page and the assistant panel share, on one push subscription | `src/chat-hub.ts`, `src/runtime/shared-chats.ts` |
 | Claude in the shell's assistant panel (`ctx.addAssistantPanel`): a compact chat, New chat and Expand | `src/runtime/panel/AssistantPanel.vue` |
 | A chat's messages, shown by the page and the panel | `src/runtime/components/ChatMessages.vue` |
-| Event translator: SDK messages → chat events (ported from cclient) | `src/events.ts` |
+| Event translator: SDK messages → chat events | `src/events.ts` |
 | Chat channels, their requests and the pushed events | `src/chat.ts` |
-| Models and effort: their channels, checks and query options (ported from cclient) | `src/models.ts` |
+| Models and effort: their channels, checks and query options | `src/models.ts` |
 | The models the key can use, listed once from the SDK | `src/model-catalog.ts` |
 | Why a turn failed: a bad key, a rate limit, a network failure... | `src/turn-errors.ts` |
 | The prompt's model and effort selects | `src/model-picker.ts`, `src/runtime/components/ModelPicker.vue` |
 | The page's conversation: chat events → Nuxt UI `{ id, role, parts }` messages | `src/conversation.ts` |
-| The user's message for the SDK, with its images checked again (ported from cclient) | `src/user-message.ts` |
-| Image attachments: which files attach, shrinking oversized ones (ported from cclient) | `src/attachments.ts` |
+| The user's message for the SDK, with its images checked again | `src/user-message.ts` |
+| Image attachments: which files attach, shrinking oversized ones | `src/attachments.ts` |
 | Reply markdown: marked, then DOMPurify; web links open in the system browser, images show as links | `src/markdown.ts` |
 | Code highlighting: Shiki, JS regex engine, a theme of Nuxt UI's CSS variables | `src/highlight.ts` |
 | The final reply's copy text and the working indicator's elapsed time | `src/reply.ts` |
-| The tool timeline: tool groups and their summaries, the "Worked for ..." fold (ported from cclient) | `src/timeline.ts` |
+| The tool timeline: tool groups and their summaries, the "Worked for ..." fold | `src/timeline.ts` |
 | Reply components: markdown, code block, copy button, working indicator | `src/runtime/components/` |
-| @ mentions: channels and prompt edits (ported from cclient) | `src/mentions.ts` |
-| A linked folder's files for the @ menu, ranked and cached (ported from cclient) | `src/entries.ts` |
-| Dropped files of a linked folder as @ references (ported from cclient) | `src/dropped.ts` |
+| @ mentions: channels and prompt edits | `src/mentions.ts` |
+| A linked folder's files for the @ menu, ranked and cached | `src/entries.ts` |
+| Dropped files of a linked folder as @ references | `src/dropped.ts` |
 | The mention channels of the main module | `src/mention-channels.ts` |
 | The prompt's @ menu: following the caret and its keys | `src/mention-menu.ts`, `src/runtime/components/ChatMentionMenu.vue` |
 | Its own Settings page, Claude (`ctx.addSettingsPage`): whether a key is set, with Save, Replace and Remove | `src/runtime/settings/SettingsPage.vue` |
 | Chat page `/ai-chat`: the chat | `src/runtime/pages/chat.vue` |
 | History controls: New chat, and the saved chats to reopen or delete | `src/runtime/components/ChatHistory.vue` |
 | A linked chat's branches and branch mode: channels, types, the branch picker's search | `src/workspace.ts` |
-| Branches (list, switch, create) and worktrees, run with git without a shell (ported from cclient) | `src/branches.ts`, `src/worktrees.ts` |
+| Branches (list, switch, create) and worktrees, run with git without a shell | `src/branches.ts`, `src/worktrees.ts` |
 | The branch channels in the main module | `src/workspace-main.ts` |
 | The prompt's branch mode select and branch menu | `src/runtime/components/BranchModePicker.vue`, `src/runtime/components/BranchMenu.vue` |
-| Git checkpoints: snapshots before and after a turn, changed files, diffs (ported from cclient) | `src/checkpoint.ts` |
+| Git checkpoints: snapshots before and after a turn, changed files, diffs | `src/checkpoint.ts` |
 | The changed-files event, the diff channel and its checks | `src/changes.ts` |
-| Changed files: tree (ported from cclient) and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
+| Changed files: tree and diff view | `src/file-tree.ts`, `src/diff-lines.ts`, `src/runtime/components/ChangedFiles.vue`, `DiffView.vue` |
 | The agent program each turn starts, and its packaging hook | `src/agent-program.ts`, `src/packaging.ts` |
 | Linking a folder and access modes: channels, types, the access select's items | `src/linking.ts` |
-| Access modes → SDK permission options (ported from cclient) | `src/access.ts` |
+| Access modes → SDK permission options | `src/access.ts` |
 | Approvals and questions: channels, events and their checks, what a card shows | `src/approval.ts`, `src/questions.ts`, `src/question-card.ts` |
 | The approvals and questions turns wait on, in the main process | `src/pending-approvals.ts` |
 | The chat's folder, access select and cards | `src/runtime/components/ChatFolder.vue`, `AccessPicker.vue`, `ApprovalCard.vue`, `QuestionCard.vue` |
@@ -222,7 +222,7 @@ in a child process:
 - With a key, it signs in with the user's key, passed only as `ANTHROPIC_API_KEY` in the child's
   environment. Other credentials (`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) are removed
   from it. An error that repeats the key is pushed with the key replaced.
-- Without one, it signs in with the user's Claude Code login, as cclient does: the inherited
+- Without one, it signs in with the user's Claude Code login: the inherited
   `ANTHROPIC_API_KEY` is removed (it would take precedence over the login), and Claude Code's own
   config folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is kept, since the login is kept there. An
   empty `CLAUDE_CONFIG_DIR` is removed: the agent would read it as a folder relative to the chat's
@@ -395,7 +395,7 @@ Nuxt UI renders text parts as plain text, so the page renders the reply through 
   Once the turn has ended, everything before its final answer folds into "Worked for 3m 4s" (or
   "Stopped after ..."). A chat reopened from history shows its tool calls with their outputs but
   doesn't fold: its turns' times are unknown.
-  The grouping and the fold are ported from cclient (`src/timeline.ts`).
+  The grouping and the fold live in `src/timeline.ts`.
 
 ## Model and effort
 

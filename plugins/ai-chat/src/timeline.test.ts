@@ -1,4 +1,4 @@
-// Ported from cclient's `src/renderer/src/chat/timeline.test.js`. The reducer half of cclient's
+// The tool timeline. The reducer half of the timeline's
 // `applyEvent` is the conversation's `apply`, so those cases run through `createConversation`.
 import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'

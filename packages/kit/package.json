@@ -2,6 +2,12 @@
   "name": "@nuxtbuilder/kit",
   "version": "0.0.0",
   "description": "Authoring API for NuxtBuilder desktop plugins",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webbegg/nuxtbuilder",
+    "directory": "packages/kit"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

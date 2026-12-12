@@ -1,5 +1,5 @@
-// The branches of a linked folder, in the main process: list, switch and create. Ported from
-// cclient's `src/main/branches.js`. Git runs through `git.ts`, and only on names that are listed
+// The branches of a linked folder, in the main process: list, switch and create.
+// Git runs through `git.ts`, and only on names that are listed
 // branches or that git accepts as new ones.
 import { git } from './git'
 import { branchNameProblem, type Branch, type BranchList } from './workspace'

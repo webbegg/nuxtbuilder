@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-ai-chat",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "NuxtBuilder plugin: a Claude chat that signs in with the user's own Anthropic API key",
   "type": "module",
   "exports": {

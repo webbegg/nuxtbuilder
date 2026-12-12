@@ -1,11 +1,12 @@
 {
   "name": "agentic-app",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "productName": "agentic-app",
   "version": "0.0.0",
   "description": "NuxtBuilder agentic app: the assistant panel runs the app's actions (kit ADR 0009)",
-  "author": "example.com",
+  "author": "Marcos Juan",
   "main": "./out/main/index.cjs",
   "scripts": {
     "dev": "nuxtbuilder dev",

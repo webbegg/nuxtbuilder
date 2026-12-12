@@ -1,5 +1,5 @@
 // The user's message as the SDK takes it: the text, with the attached images before it.
-// Ported from cclient's `src/main/userMessage.js`. Pure: the chat page shares its limits.
+// Pure: the chat page shares its limits.
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 
 /** The image types Claude accepts. */

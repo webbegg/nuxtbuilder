@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/models.test.js` and `src/renderer/src/chat/modelSettings.test.js`.
+// The models and effort levels: their channels, checks and query options.
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_MODEL_OPTIONS,

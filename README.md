@@ -1,35 +1,136 @@
 # NuxtBuilder
 
-A plugin-based framework for Nuxt desktop apps. An app is composed at build time from a core
-framework and feature plugins; **everything is a plugin**. A plugin is a Nuxt module, added through
-`@nuxtbuilder/kit`, that can contribute pages, components, composables, Nitro API routes and
-Electron main-process IPC handlers as one unit.
+A plugin-based framework for building Nuxt + Electron desktop apps.
+
+[![CI](https://github.com/webbegg/nuxtbuilder/actions/workflows/ci.yml/badge.svg)](https://github.com/webbegg/nuxtbuilder/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Nuxt 4](https://img.shields.io/badge/Nuxt-4-00DC82?logo=nuxt.js&logoColor=white)
+![Electron](https://img.shields.io/badge/Electron-desktop-47848F?logo=electron&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+
+<!-- screenshot -->
+
+## Why
+
+Everything is a plugin. An app is composed at build time from a core framework and feature plugins,
+and one plugin contributes pages, components, composables, Nitro API routes and Electron
+main-process IPC handlers as a single unit: add it to `modules` and all of its parts come with it.
+A plugin is a Nuxt module, added through `@nuxtbuilder/kit`.
+
+## Features
+
+- **One plugin, every layer**: pages, components, composables, Nitro routes and Electron IPC handlers
+  declared in one place, under a namespace derived from the plugin's id.
+- **Embedded server**: the Electron main process starts the Nitro server on `127.0.0.1`; the Nuxt app
+  runs as a SPA (`ssr: false`).
+- **Guarded IPC**: the sandboxed preload only allows the channels that plugins declare, and handlers
+  run behind a trusted-sender check.
+- **Host capabilities for plugins**: system-browser OAuth sign-in (PKCE), an encrypted secret store
+  per plugin backed by the OS keychain, plain JSON storage per plugin, and frameless alert windows.
+- **App shell**: appearance settings, window chrome, settings sections that plugins add, tray and
+  background mode, open at login.
+- **Assistant actions**: plugins can expose actions that the assistant (ai-chat) runs, with approval
+  for the ones that change things.
+- **Shared tooling**: an electron-vite config factory, a packaging base config for electron-builder,
+  and a run driver (`nuxtbuilder-run`) that agents use to start and drive an app.
+
+## Quick start
+
+Prerequisites: Node.js 22.18 or newer (CI runs Node 24) and the pnpm version pinned in
+`packageManager` in [package.json](package.json).
+
+```bash
+git clone https://github.com/webbegg/nuxtbuilder.git
+cd nuxtbuilder
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` starts `nuxt dev` and `electron-vite dev` together for the quickstart app and opens its
+window (Ctrl-C stops both).
+
+## Write a plugin
+
+A plugin is a Nuxt module built with `defineDesktopPlugin`. This is [`plugins/hello`](plugins/hello),
+trimmed to its essentials:
+
+```ts
+// plugins/hello/src/module.ts
+import { addImportsDir } from 'nuxt/kit'
+import { defineDesktopPlugin } from '@nuxtbuilder/kit'
+
+export default defineDesktopPlugin({
+  meta: { id: 'hello', url: import.meta.url },
+  // The Electron main-process half; `channels` is the allowlist for the preload.
+  main: { entry: './main.ts', channels: ['plugin:hello:greet', 'plugin:hello:greeted'] },
+  setup(_options, _nuxt, ctx) {
+    ctx.addComponentsDir('./runtime/components') // <HelloGreeting>
+    ctx.addServerRoute(`${ctx.apiPrefix}greeting`, './runtime/server/greeting.get.ts', { method: 'get' })
+    ctx.addPage('', './runtime/pages/hello.vue') // /hello
+    addImportsDir(ctx.resolve('./runtime/composables'))
+  }
+})
+```
+
+```ts
+// plugins/hello/src/main.ts: runs in the Electron main process
+import { defineDesktopMain } from '@nuxtbuilder/kit/main'
+
+export default defineDesktopMain(({ handle, push }) => {
+  let greetings = 0
+  handle('plugin:hello:greet', (_event, name) => {
+    const who = typeof name === 'string' && name.trim() !== '' ? name.trim() : 'world'
+    push('plugin:hello:greeted', { count: ++greetings })
+    return `Hello, ${who}! This greeting came from the Electron main process.`
+  })
+})
+```
+
+An app then lists the plugin in `modules`: `export default defineNuxtConfig({ modules: ['@nuxtbuilder/plugin-hello'] })`.
+The full guide is [docs/writing-a-plugin.md](docs/writing-a-plugin.md).
+
+## Packages
 
 This repository is a pnpm workspace. The packages are consumed from source (`workspace:*`); nothing
 is published yet.
 
-- **`@nuxtbuilder/kit`**: the plugin authoring API (`defineDesktopPlugin`, `defineDesktopMain`).
-- **`@nuxtbuilder/core`**: a Nuxt layer with the app shell, appearance settings, window chrome,
-  `useDesktop()` and the Electron Nitro preset. It sets `ssr: false` (SPA), and its framework module
-  collects plugin contributions and generates the manifest the Electron build imports.
-- **`@nuxtbuilder/electron`**: the Electron main process (embedded Nitro server on `127.0.0.1`),
-  the sandboxed preload, the `defineDesktopConfig` electron-vite config factory and the
-  `nuxtbuilder-build-nuxt` bin.
+| Package | What it is |
+| --- | --- |
+| [`@nuxtbuilder/kit`](packages/kit/README.md) | The plugin authoring API (`defineDesktopPlugin`, `defineDesktopMain`) |
+| [`@nuxtbuilder/core`](packages/core/README.md) | A Nuxt layer with the app shell, appearance settings, window chrome, `useDesktop()` and the Electron Nitro preset. It sets `ssr: false` (SPA), and its framework module collects plugin contributions and generates the manifest the Electron build imports |
+| [`@nuxtbuilder/electron`](packages/electron/README.md) | The Electron main process (embedded Nitro server on `127.0.0.1`), the sandboxed preload, the `defineDesktopConfig` electron-vite config factory and the `nuxtbuilder-build-nuxt` bin |
+
+## Plugins
+
+| Plugin | What it does |
+| --- | --- |
+| [hello](plugins/hello/README.md) | The example to copy: a page, a component, a composable, an API route, an IPC handler and a settings section |
+| [tasks](plugins/tasks/README.md) | A task list the user and the assistant both work on, through actions |
+| [ai-chat](plugins/ai-chat/README.md) | A Claude agent chat on the user's own API key (or Claude Code login): history, linked folders, access modes |
+| [assistant](plugins/assistant/README.md) | A day assistant: a briefing of the calendar and the unread GitHub and Jira items, and a plan for the free time |
+| [composio](plugins/composio/README.md) | Third-party apps through Composio, with the user's own key, and their tools for the assistant |
+| [github](plugins/github/README.md) | Your open GitHub pull requests, from the `gh` CLI: reviews requested from you and your own |
+| [google-calendar](plugins/google-calendar/README.md) | Meeting alerts: Google sign-in, Calendar sync, an always-on-top alert window and an agenda card |
+| [jira](plugins/jira/README.md) | The open Jira tickets assigned to you: API token in Settings, Atlassian CLI as a fallback |
+| [planner](plugins/planner/README.md) | Plans Jira tickets and GitHub pull requests on the free time of the day |
+
+## Apps
+
+| App | What it is |
+| --- | --- |
+| [quickstart](apps/quickstart/README.md) | The reference app: extends core, uses the hello and ai-chat plugins and owns its Electron config. Copy it to start an app |
+| [agentic-app](apps/agentic-app/README.md) | The assistant runs the app's actions: ai-chat with the tasks and composio plugins |
+| [indaface](apps/indaface/README.md) | A personal day-dashboard desktop app built on the framework (calendar, Jira, GitHub, planner, assistant). macOS releases are built by [release-mac.yml](.github/workflows/release-mac.yml) |
 
 ## Layout
 
 ```
-apps/quickstart/   reference app: extends core, uses the hello and ai-chat plugins, owns the Electron config
-apps/agentic-app/  the assistant runs the app's actions (kit ADR 0009): ai-chat and the tasks plugin
+apps/              quickstart, agentic-app, indaface
 packages/kit/      plugin authoring API
 packages/core/     Nuxt layer + plugin contribution collector
 packages/electron/ main process, preload, electron-vite factory and the shared packaging base
                    (src/builder/base-config.ts) each app's electron-builder.yml extends
-plugins/hello/     example plugin: page, component, composable, API route, IPC handler
-plugins/tasks/     example plugin: a task list the user and the assistant both work on, through actions
-plugins/google-calendar/  meeting alerts for Indaface: Google sign-in, Calendar sync, an alert window and its page
-plugins/ai-chat/   a Claude agent chat on the user's own API key: history, linked folders, access modes
-plugins/jira/      the open Jira tickets assigned to you (Indaface Home): API token, Atlassian CLI fallback
+plugins/           feature plugins (see above)
 docs/              guides
 ```
 
@@ -80,8 +181,8 @@ The writing guide covers the plugin side in detail: [docs/writing-a-plugin.md](d
 
 ## Commands
 
-Requires Node.js 22.18 or newer and the pnpm version pinned in `packageManager`. Run from the
-repository root:
+Requires Node.js 22.18 or newer (CI runs Node 24) and the pnpm version pinned in `packageManager`.
+Run from the repository root:
 
 | Command | What it does |
 | --- | --- |
@@ -92,6 +193,14 @@ repository root:
 | `pnpm test` | Runs every package's tests (`pnpm -r test`) |
 | `pnpm typecheck` | Type-checks every package |
 | `pnpm lint` | Lints every package |
+
+## Testing
+
+`pnpm test` runs each package's Vitest suite (`pnpm -r test`); `@nuxtbuilder/kit/testing` has the
+helpers plugin tests use. `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests,
+on Ubuntu with Node 24: a frozen-lockfile install, then `pnpm lint`, `pnpm typecheck`,
+`pnpm test`, and the quickstart's `build:nuxt` and `build:electron`. It does not package the app
+or run on Windows or macOS.
 
 ## Documentation
 
@@ -108,8 +217,7 @@ repository root:
   access modes ([glossary](plugins/ai-chat/GLOSSARY.md))
 - [plugins/jira](plugins/jira/README.md): the open Jira tickets assigned to you (Indaface)
 
-## Continuous integration
+## License
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests, on Ubuntu with Node 24:
-a frozen-lockfile install, then `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the quickstart's
-`build:nuxt` and `build:electron`. It does not package the app or run on Windows or macOS.
+[MIT](LICENSE) © 2026 Marcos Juan. `apps/quickstart` and `apps/indaface` derive from a Nuxt UI
+template and also carry its MIT notice in their own `LICENSE` files.

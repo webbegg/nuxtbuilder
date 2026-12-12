@@ -1,5 +1,5 @@
-// Ported from cclient's `main/dropped.test.js`; unlike cclient, paths outside the folder are
-// refused instead of referenced by their absolute path.
+// Dropped files: paths outside the folder are refused instead of referenced by their absolute
+// path.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

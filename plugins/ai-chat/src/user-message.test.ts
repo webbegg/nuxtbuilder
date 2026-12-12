@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/userMessage.test.js`.
+// The user's message as the SDK takes it.
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it } from 'vitest'
 import { imagesProblem, MAX_IMAGES, parseImage, toPrompt } from './user-message'

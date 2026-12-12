@@ -1,5 +1,5 @@
 // Claude's AskUserQuestion tool: what the question card shows, and the answers it returns.
-// Ported from cclient's `src/main/questions.js`. Pure: the chat page shares the types.
+// Pure: the chat page shares the types.
 
 /** One option of a question. */
 export interface QuestionOption {

@@ -1,5 +1,5 @@
-// A linked chat's access mode: how much Claude may do in the folder without asking. Ported
-// from cclient's `src/main/access.js`. Pure: the chat page shares the modes.
+// A linked chat's access mode: how much Claude may do in the folder without asking.
+// Pure: the chat page shares the modes.
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 
 /** The access modes, safest first. */

@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/branches.test.js`, on real repositories in temporary folders.
+// Listing, switching and creating branches, on real repositories in temporary folders.
 import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

@@ -2,6 +2,12 @@
   "name": "@nuxtbuilder/core",
   "version": "0.0.0",
   "description": "NuxtBuilder core: a Nuxt layer with the desktop app shell and the plugin contribution collector",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webbegg/nuxtbuilder",
+    "directory": "packages/core"
+  },
   "type": "module",
   "main": "./nuxt.config.ts",
   "exports": {

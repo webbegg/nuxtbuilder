@@ -3,7 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "description": "Electron main process, sandboxed preload and electron-vite config factory for NuxtBuilder apps",
-  "author": "example.com",
+  "author": "Marcos Juan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webbegg/nuxtbuilder",
+    "directory": "packages/electron"
+  },
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

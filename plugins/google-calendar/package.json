@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-google-calendar",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "NuxtBuilder plugin that alerts you when a Google Calendar meeting is about to start",
   "type": "module",
   "exports": {

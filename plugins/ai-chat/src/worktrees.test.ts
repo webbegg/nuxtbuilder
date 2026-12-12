@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/worktrees.test.js`, plus removing a chat's worktree.
+// A chat's worktree: creating it, and removing it with its chat.
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

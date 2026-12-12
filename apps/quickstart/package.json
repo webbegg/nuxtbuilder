@@ -1,11 +1,12 @@
 {
   "name": "quickstart",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "productName": "nxdesktop-app",
   "version": "1.0.0",
   "description": "NuxtBuilder quickstart: the reference desktop app built on the framework",
-  "author": "example.com",
+  "author": "Marcos Juan",
   "main": "./out/main/index.cjs",
   "scripts": {
     "dev": "nuxtbuilder dev",

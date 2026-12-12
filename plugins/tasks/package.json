@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-tasks",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Example NuxtBuilder plugin: a task list the user and the assistant both work on, through channels and actions",
   "type": "module",
   "exports": {

@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-planner",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Plan Jira tickets and GitHub pull requests on the free time of the day's hour grid",
   "type": "module",
   "exports": {

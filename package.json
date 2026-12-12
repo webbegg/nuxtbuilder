@@ -1,6 +1,7 @@
 {
   "name": "nuxtbuilder",
   "private": true,
+  "license": "MIT",
   "description": "NuxtBuilder: a plugin-based framework for Nuxt desktop apps",
   "scripts": {
     "dev": "pnpm --filter quickstart dev",

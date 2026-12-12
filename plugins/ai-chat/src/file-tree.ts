@@ -1,4 +1,4 @@
-// The changed-files tree, ported from cclient's `src/renderer/src/chat/fileTree.js`: a flat list
+// The changed-files tree: a flat list
 // of changed files as a folder tree like t3code's changed-files panel, shaped as Nuxt UI's
 // `UTree` items. Pure: no Vue, Nuxt or Electron imports.
 import type { ChangedFile } from './changes'

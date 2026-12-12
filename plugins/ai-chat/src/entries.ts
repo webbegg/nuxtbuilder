@@ -1,6 +1,6 @@
 // The files and folders a linked chat's @ menu offers, in the main process: listed from the
 // chat's folder (what git would track, or a plain walk outside git), ranked by how well they
-// match what follows the @. Ported from cclient's `main/entries.js`. The query only filters the
+// match what follows the @. The query only filters the
 // listing: it never names a path to read, so it cannot reach outside the folder.
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'

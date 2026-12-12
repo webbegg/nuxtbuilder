@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-assistant",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "A day assistant: a briefing of the calendar and the unread GitHub and Jira items, a plan for the planner, and local snooze and discard",
   "type": "module",
   "exports": {

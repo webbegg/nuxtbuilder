@@ -1,4 +1,4 @@
-// Ported from cclient's `main/entries.test.js`, plus the file limit and the cache.
+// The folder listing for the @ menu, with the file limit and the cache.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

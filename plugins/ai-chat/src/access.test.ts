@@ -1,4 +1,4 @@
-// Ported from cclient's `src/main/access.test.js`.
+// The access modes and the SDK permission options they turn into.
 import { describe, expect, it } from 'vitest'
 import { accessOptions, isAccessMode, DEFAULT_ACCESS_MODE } from './access'
 

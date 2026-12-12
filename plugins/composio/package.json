@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-composio",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Third-party connections through Composio, with the user's own key: connected apps in Settings, and their tools for the assistant (kit ADR 0014)",
   "type": "module",
   "exports": {

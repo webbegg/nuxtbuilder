@@ -1,8 +1,7 @@
 // @ mentions of a linked chat's files, shared by the main module and the chat page, so it stays
 // free of Nuxt, Node and Electron imports. Typing @ in the prompt of a linked chat lists the
 // files and folders of its folder (searched in the main module, `entries.ts`); files dropped
-// from the folder become @ references too (`dropped.ts`). Ported from cclient's
-// `chat/mentions.js`.
+// from the folder become @ references too (`dropped.ts`).
 
 import { isChatId } from './chat'
 

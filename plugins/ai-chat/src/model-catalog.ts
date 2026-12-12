@@ -1,6 +1,6 @@
 // The models the agent offers, read from the Claude Agent SDK once and kept until the key
 // changes. The SDK answers them without signing in, so a missing or refused login only shows
-// on a turn (`turn-errors.ts`). Ported from cclient's `listModels` in `src/main/claude.js`.
+// on a turn (`turn-errors.ts`).
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'

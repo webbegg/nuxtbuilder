@@ -1,6 +1,6 @@
 // A chat's own worktree, in the main process: created in the plugin's data directory so the
-// chat's changes leave the user's checkout alone. Ported from cclient's `src/main/worktrees.js`,
-// plus removing it again when its chat is deleted.
+// chat's changes leave the user's checkout alone, and
+// removed again when its chat is deleted.
 import { randomBytes } from 'node:crypto'
 import { readdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'

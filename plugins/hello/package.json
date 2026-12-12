@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-hello",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Example NuxtBuilder plugin: a page, a component, a composable, an API route and an IPC handler",
   "type": "module",
   "exports": {

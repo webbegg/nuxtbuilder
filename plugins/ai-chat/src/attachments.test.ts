@@ -1,5 +1,4 @@
-// `checkImages` is ported from cclient's `src/renderer/src/chat/attachments.test.js`; the
-// rest covers what its `useAttachments.js` did: reading, shrinking and keeping the images.
+// `checkImages`, and the rest of the attachment flow: reading, shrinking and keeping the images.
 import { describe, expect, it, vi } from 'vitest'
 import {
   checkImages,

@@ -2,6 +2,7 @@
   "name": "@nuxtbuilder/plugin-jira",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Jira Cloud tickets assigned to you: an API token in Settings, with the Atlassian CLI as a fallback",
   "type": "module",
   "exports": {
