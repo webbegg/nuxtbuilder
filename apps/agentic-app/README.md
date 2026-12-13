@@ -1,5 +1,25 @@
 # Agentic App
 
+A desktop app where Claude works in the app with you: it reads and changes your tasks through the actions the plugins expose, and asks before it changes anything.
+
+## Screenshots
+
+Dark mode, from the app running in development.
+
+![Home: the app's intro, the note and prompts to try](screenshots/home.png)
+
+Home: what the app is, the note the assistant can read and write, and prompts to try.
+
+![The assistant panel asking approval to add a task](screenshots/approval.png)
+
+The prompt "Add a task to draft the Q3 roadmap" on `/tasks`: Claude calls `tasks__add` and shows an approval card with the input.
+
+![The task added after approval](screenshots/task-added.png)
+
+After Allow, the task appears on the page and Claude confirms.
+
+## What it shows
+
 A NuxtBuilder app where the assistant works with you: the assistant panel's plugin (ai-chat) runs
 the actions every plugin adds (kit [ADR 0009](../../packages/kit/docs/adr/0009-assistant-actions.md)).
 It is the place to develop and try that feature. It is built like [quickstart](../quickstart/README.md),

@@ -1,5 +1,45 @@
 # Indaface
 
+A personal day dashboard for the desktop: your calendar, Jira tickets and GitHub pull requests in one place, with meeting alerts and a Claude day assistant.
+
+## Screenshots
+
+Dark mode, from a fresh run with nothing connected (an empty profile, no Google, Jira or GitHub account). Home is empty, and the alert is for a sample meeting.
+
+![Home on first run: the day assistant, Google sign-in not configured, and the Jira tab asking to connect](screenshots/home.png)
+
+Home before anything is connected: the day assistant card, the Google Calendar notice and the Jira / GitHub tabs.
+
+![A meeting alert for a sample meeting](screenshots/meeting-alert.png)
+
+A meeting alert for a sample meeting (`NUXTBUILDER_DEV_SEED=google-calendar`): Join, OK and Snooze.
+
+## What it shows
+
+Indaface is a background (tray) app. Home is a day dashboard: Now / Next, the day at a glance, an
+hour grid, the Jira and GitHub lists, and the day assistant. Its plugins:
+
+| Plugin | What it brings |
+| --- | --- |
+| [google-calendar](../../plugins/google-calendar/README.md) | Google sign-in, Calendar sync, meeting alerts and Home's agenda |
+| [jira](../../plugins/jira/README.md) | The open Jira tickets assigned to you |
+| [github](../../plugins/github/README.md) | Your pull requests, from the GitHub CLI |
+| [planner](../../plugins/planner/README.md) | Your tickets and pull requests placed on the day's free time |
+| [ai-chat](../../plugins/ai-chat/README.md) | Claude, with your own Anthropic API key or Claude Code login |
+| [assistant](../../plugins/assistant/README.md) | Home's day assistant: a briefing of your calendar and unread GitHub and Jira items, and a plan |
+
+## Run it
+
+```bash
+pnpm install                  # from the workspace root
+pnpm --filter indaface dev    # nuxt dev + electron-vite dev; Ctrl-C stops both
+```
+
+It starts in the tray with no window: use the tray's Open. Google sign-in needs an OAuth client (see
+[Google sign-in](#google-sign-in)); without one the app still runs.
+
+## About this app
+
 The Indaface desktop app: a Nuxt app that extends the `@nuxtbuilder/core` layer and owns its
 Electron config. It started as a copy of [`apps/quickstart`](../quickstart/README.md), without the
 hello example plugin.
