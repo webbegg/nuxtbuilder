@@ -1,7 +1,44 @@
 # Quickstart
 
+The reference NuxtBuilder desktop app, with an example plugin and a Claude chat: copy it to start your own.
+
 The reference NuxtBuilder desktop app: a Nuxt app that extends the `@nuxtbuilder/core` layer, uses
 the `@nuxtbuilder/plugin-hello` and `@nuxtbuilder/plugin-ai-chat` plugins and owns its Electron config. Copy it to start an app.
+
+## Screenshots
+
+Dark mode, from the app running in development.
+
+![The hello plugin page: a Nitro route, an Electron IPC call and an Electron push](screenshots/hello-plugin.png)
+
+The hello plugin's page: a Nitro API route, an Electron IPC call and an Electron push, all from one plugin.
+
+![Settings, Appearance: color mode and theme](screenshots/settings.png)
+
+The Settings modal from the core layer: Appearance switches color mode and theme, and plugins add their own sections.
+
+![The Claude chat page, empty](screenshots/ai-chat.png)
+
+The `/ai-chat` page from the ai-chat plugin: a Claude chat with no folder linked yet.
+
+## What it shows
+
+- **Home** (`app/pages/index.vue`) is the app's own page, with links to the hello page and the chat.
+- **`/hello`** is the [hello plugin](../../plugins/hello/README.md): one plugin contributing a page, a
+  component, a composable, an API route, an IPC handler and a settings section.
+- **`/ai-chat`** and the assistant panel come from the [ai-chat plugin](../../plugins/ai-chat/README.md).
+  Claude signs in with an Anthropic API key from Settings → Claude, or with your Claude Code login.
+- **Settings, window chrome and appearance** come from the `@nuxtbuilder/core` layer.
+
+## Run it
+
+```bash
+pnpm install   # from the workspace root
+pnpm dev       # from the root, or from apps/quickstart
+```
+
+See [Development](#development) for what `pnpm dev` starts. An agent can run and drive the app with
+the run driver; see [`.claude/skills/run-quickstart`](.claude/skills/run-quickstart/SKILL.md).
 
 | File | Role |
 | --- | --- |

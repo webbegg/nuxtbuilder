@@ -8,7 +8,7 @@ A plugin-based framework for building Nuxt + Electron desktop apps.
 ![Electron](https://img.shields.io/badge/Electron-desktop-47848F?logo=electron&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
-![The hello plugin page in the quickstart app](docs/screenshots/hello-plugin.png)
+![The hello plugin page in the quickstart app](apps/quickstart/screenshots/hello-plugin.png)
 
 ## Why
 
@@ -122,13 +122,14 @@ is published yet.
 | [agentic-app](apps/agentic-app/README.md) | The assistant runs the app's actions: ai-chat with the tasks and composio plugins |
 | [indaface](apps/indaface/README.md) | A personal day-dashboard desktop app built on the framework (calendar, Jira, GitHub, planner, assistant). macOS releases are built by [release-mac.yml](.github/workflows/release-mac.yml) |
 
-## Screenshots
+## Apps showcase
 
-The screenshot at the top is the hello plugin's page in the quickstart app: a Nitro route, an Electron IPC call and an Electron push, all from one plugin.
+The screenshot at the top is the hello plugin's page in the quickstart app: a Nitro route, an Electron IPC call and an Electron push, all from one plugin. Each app below has more screenshots (dark mode) in its README.
 
-![Appearance settings](docs/screenshots/settings.png)
-
-The Settings modal from core: plugins add their own sections, and Appearance switches color mode and theme.
+| [quickstart](apps/quickstart/README.md) | [agentic-app](apps/agentic-app/README.md) | [indaface](apps/indaface/README.md) |
+| :---: | :---: | :---: |
+| <a href="apps/quickstart/README.md"><img src="apps/quickstart/screenshots/settings.png" alt="quickstart: the Settings modal" width="280"></a> | <a href="apps/agentic-app/README.md"><img src="apps/agentic-app/screenshots/approval.png" alt="agentic-app: the assistant asking approval to add a task" width="280"></a> | <a href="apps/indaface/README.md"><img src="apps/indaface/screenshots/home.png" alt="indaface: Home on first run" width="280"></a> |
+| The reference app: hello plugin, Claude chat, Settings | The assistant runs the app's actions, with approval | A personal day dashboard (calendar, Jira, GitHub), shown on first run |
 
 ## Layout
 
