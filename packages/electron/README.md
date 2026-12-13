@@ -99,8 +99,9 @@ Gotchas:
 - **`ERROR: http://localhost:3000 is already served by another process`**: a `pnpm dev` is
   already running. Stop it (and any stray Electron), then `up`.
 
-Tests: `src/cli/run-driver.test.ts` covers the commands that need no running app; driving a real
-app is checked by hand through the apps' run skills.
+Tests: `src/cli/run-driver.test.ts` covers the commands that need no running app,
+`src/cli/run-driver-cdp.test.ts` drives the bin against a fake CDP renderer (e.g. `goto` while the
+Nuxt app is still mounting); driving a real app is checked by hand through the apps' run skills.
 
 ### Script CLI (`nuxtbuilder`)
 

@@ -387,7 +387,22 @@ async function consoleOnReload(ms) {
   console.log(lines.length ? lines.join('\n') : '(nothing logged)')
 }
 
-const nuxtApp = 'document.querySelector("#__nuxt").__vue_app__'
+// How long `goto` waits for the Nuxt app to mount. The page can still be loading: right after a
+// reload, `up`, or a full navigation `#__nuxt` is in the SSR HTML but `__vue_app__` is only set
+// once the app mounts.
+const MOUNT_WAIT_MS = 15_000
+
+// Renderer expression: wait for the mounted app's router, then push `route` through it.
+const gotoExpression = (route) => `(async () => {
+  const router = () =>
+    document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$router
+  const deadline = Date.now() + ${MOUNT_WAIT_MS}
+  while (!router()) {
+    if (Date.now() > deadline) throw new Error('the Nuxt app did not mount within ${MOUNT_WAIT_MS / 1000}s')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  await router().push(${JSON.stringify(route)})
+})()`
 
 // ---------------------------------------------------------------- commands
 
@@ -430,10 +445,10 @@ const COMMANDS = {
   },
   goto: {
     usage: 'goto <path>',
-    help: 'client-side navigation through the Nuxt router (e.g. /, /hello)',
+    help: 'client-side navigation through the Nuxt router (e.g. /, /hello); waits for the app to mount',
     run: async ([route]) => {
       if (!route) throw new Error('usage: goto <path>')
-      await evaluate(`${nuxtApp}.config.globalProperties.$router.push(${JSON.stringify(route)})`)
+      await evaluate(gotoExpression(route))
       await sleep(500)
       console.log(await evaluate('location.href'))
     }
