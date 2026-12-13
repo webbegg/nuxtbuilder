@@ -8,7 +8,7 @@ A plugin-based framework for building Nuxt + Electron desktop apps.
 ![Electron](https://img.shields.io/badge/Electron-desktop-47848F?logo=electron&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
-<!-- screenshot -->
+![The hello plugin page in the quickstart app](docs/screenshots/hello-plugin.png)
 
 ## Why
 
@@ -121,6 +121,14 @@ is published yet.
 | [quickstart](apps/quickstart/README.md) | The reference app: extends core, uses the hello and ai-chat plugins and owns its Electron config. Copy it to start an app |
 | [agentic-app](apps/agentic-app/README.md) | The assistant runs the app's actions: ai-chat with the tasks and composio plugins |
 | [indaface](apps/indaface/README.md) | A personal day-dashboard desktop app built on the framework (calendar, Jira, GitHub, planner, assistant). macOS releases are built by [release-mac.yml](.github/workflows/release-mac.yml) |
+
+## Screenshots
+
+The screenshot at the top is the hello plugin's page in the quickstart app: a Nitro route, an Electron IPC call and an Electron push, all from one plugin.
+
+![Appearance settings](docs/screenshots/settings.png)
+
+The Settings modal from core: plugins add their own sections, and Appearance switches color mode and theme.
 
 ## Layout
 
